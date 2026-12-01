@@ -440,6 +440,18 @@ func TestHostMaps(t *testing.T) {
 	if e.Cursor().Col != 1 {
 		t.Fatalf("flushed keys: %+v", e.Cursor())
 	}
+	// `Space ;` (lumi's command line); Space with another key still moves.
+	opts.HostMaps = map[string]string{"<Space>;": "cmdline"}
+	e = New("abc", opts)
+	effs = e.FeedKeys("<Space>;")
+	if len(effs) != 1 || effs[0].Kind != EffHostMap || effs[0].Arg != "cmdline" || e.Cursor().Col != 0 {
+		t.Fatalf("space ; host map: %+v at %+v", effs, e.Cursor())
+	}
+	e = New("abc", opts)
+	e.FeedKeys("<Space>l")
+	if e.Cursor().Col != 2 {
+		t.Fatalf("space then l should move twice: %+v", e.Cursor())
+	}
 }
 
 func TestVimrcDiagnostics(t *testing.T) {

@@ -170,6 +170,11 @@ func (m Model) updatePalette(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if strings.HasPrefix(m.paletteQuery, ":") && !strings.HasPrefix(v, ":") && m.paletteNotes == nil {
 			m.paletteNotes = collectNotes(m.rootDir)
 		}
+		// `Space ;`: a leading ";" turns the palette into lumi's command
+		// line (":" is vim only, owner 2026-12-01).
+		if m.paletteQuery == "" && v == ";" {
+			v = ":"
+		}
 		m.paletteQuery = v
 		m.paletteCursor = 0
 	}

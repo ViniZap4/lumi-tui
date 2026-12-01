@@ -110,7 +110,8 @@ var keymapHelp = []keymapSection{
 		{"canvas: j k ⏎", "outline nodes · open file node"},
 	}},
 	{"App", [][2]string{
-		{"space  :", "command palette (: = commands)"},
+		{"space", "command palette"},
+		{"space ;", "command line (: is vim only)"},
 		{"[  ]", "previous / next book"},
 		{"g1–9", "book by number"},
 		{"gb", "books (in the explorer)"},

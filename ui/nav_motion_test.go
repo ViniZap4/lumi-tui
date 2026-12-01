@@ -31,7 +31,7 @@ func TestFreshBookShowsEmptyHomeWithExplorerOpen(t *testing.T) {
 		}
 	}
 	// every way in reopens the same overlay
-	for _, seq := range [][]string{{"-"}, {`\`, "e"}, {":", "e", "x", "p", "l", "o", "r", "e", "enter"}} {
+	for _, seq := range [][]string{{"-"}, {`\`, "e"}, {" ", ";", "e", "x", "p", "l", "o", "r", "e", "enter"}} {
 		m2 := keys(t, m, seq...)
 		if !m2.floatExp || m2.bk != nil {
 			t.Fatalf("%v should open the explorer", seq)

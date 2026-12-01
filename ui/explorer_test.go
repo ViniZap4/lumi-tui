@@ -338,9 +338,14 @@ func TestHistoryRootAndParent(t *testing.T) {
 
 func TestPaletteRunsCommandsAndOpensNotes(t *testing.T) {
 	m, root := explorer(t)
+	// ":" is vim only (owner 2026-12-01): unbound in the shell.
 	m = keys(t, m, ":")
+	if m.showPalette {
+		t.Fatal(": must not open the palette")
+	}
+	m = keys(t, m, " ", ";")
 	if !m.showPalette || m.paletteQuery != ":" {
-		t.Fatal(": should open the command palette")
+		t.Fatal("space ; should open the command line")
 	}
 	for _, e := range m.paletteResults() {
 		if e.kind != palCommand {

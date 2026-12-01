@@ -26,7 +26,7 @@ import (
 //	                          move picker, hidden, refresh
 //	⏎ ⌃v ⌃s  e i E            open here / in a split, edit
 //	⌃h ⌃l  ⌃j ⌃k              pane focus, preview scroll
-//	space :  ?  ,  [ ]  gb gs g1–9  zp  Esc q (close)
+//	space (space ; = command line; ":" is vim only)  ?  ,  [ ]  gb gs g1–9  zp  Esc q (close)
 //
 // Keys are dispatched in layers: overlays (palette, help, prompt,
 // confirm, filter) → a pending chord (g/z) → a count → the focused
@@ -100,9 +100,6 @@ func (m Model) globalKey(key string) (Model, tea.Cmd, bool) {
 		return m, tea.Quit, true
 	case " ":
 		m.openPalette("")
-		return m, nil, true
-	case ":":
-		m.openPalette(":")
 		return m, nil, true
 	case "?":
 		m.showHelp = true

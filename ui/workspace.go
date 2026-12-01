@@ -182,7 +182,9 @@ func (m Model) engineOptions() vim.Options {
 			o.ClipboardUnnamed = rc.Options.ClipboardUnnamed
 		}
 	}
-	o.HostMaps = map[string]string{"<leader>e": "explorer", "<leader>z": "zen"}
+	// `Space ;` / `<leader>;`: lumi's command line (":" stays vim's ex,
+	// owner 2026-12-01). Space with any other key still moves right.
+	o.HostMaps = map[string]string{"<leader>e": "explorer", "<leader>z": "zen", "<leader>;": "cmdline", "<Space>;": "cmdline"}
 	return o
 }
 
