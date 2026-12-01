@@ -1,0 +1,17 @@
+Mídia
+
+Texto antes.
+
+                ▣ foto.png · 400px · centro
+
+▶ aula.mp4 · 640px × 360px · esquerda
+
+                ▤ manual.pdf · 100% × 800px
+
+                                ▣ Diagrama · 200px · direita
+
+             ▶ youtube abc123 · 560px · centro
+
+Um Image: inline → /x.png fica no texto.
+
+ ![[codigo.png|400|center]]

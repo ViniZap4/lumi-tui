@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -706,42 +707,62 @@ func (m Model) renderCanvas(p *notePane, w, h int) []string {
 	return out
 }
 
-// --- inline images (reader) --------------------------------------------
+// --- block embeds: images, media, sizes (reader / preview) -----------
 
-// imagePlaceholders swaps local image lines for tokens the prose
-// renderer keeps intact; expandImages puts the rendered image there.
-// Only ANSI-text renderers (timg/chafa/viu) are used inside panes;
-// otherwise glamour shows the image as a link.
-func imagePlaceholders(body, notePath string) (string, []string) {
-	if !strings.Contains(body, "![") || !image.TextRenderer() {
+// mediaBlock is one whole-line embed taken out of the markdown before
+// glamour: a local image drawn inline (when a text renderer exists), or
+// a one-line caption (`▣ foto.png · 400px · centro`). Size and alignment
+// (`![[foto.png|400|center]]`) place it within the measure.
+type mediaBlock struct {
+	embed image.Embed
+	path  string // local image to draw; "" = caption only
+}
+
+// mediaPlaceholders swaps whole-line embeds (outside code fences) for
+// tokens the prose renderer keeps intact; expandImages puts the image or
+// the caption there. Images are drawn only with renderImages (ANSI-text
+// renderers: timg/chafa/viu, which can be laid out inside panes).
+func mediaPlaceholders(body, notePath string, renderImages bool) (string, []mediaBlock) {
+	if !strings.Contains(body, "![") {
 		return body, nil
 	}
-	var imgs []string
+	var blocks []mediaBlock
 	lines := strings.Split(body, "\n")
+	inFence := false
 	for i, l := range lines {
-		if !image.HasImage(l) {
+		if fenceLine.MatchString(l) {
+			inFence = !inFence
 			continue
 		}
-		src := image.ExtractImagePath(l)
-		if image.IsEmbed(src) || image.IsVideo(src) || image.IsPdf(src) {
+		if inFence || !strings.Contains(l, "![") {
 			continue
 		}
-		path := image.GetImagePath(l, notePath)
-		if path == "" {
+		e, ok := image.ParseEmbed(l)
+		if !ok {
 			continue
 		}
-		if _, err := os.Stat(path); err != nil {
-			continue
+		b := mediaBlock{embed: e}
+		if renderImages && e.Kind == image.KindImage {
+			src := strings.SplitN(e.Src, "|", 2)[0]
+			if p := image.GetImagePath("![]("+src+")", notePath); p != "" {
+				if dec, err := url.PathUnescape(p); err == nil {
+					p = dec
+				}
+				if _, err := os.Stat(p); err == nil {
+					b.path = p
+				}
+			}
 		}
-		lines[i] = fmt.Sprintf("LUMIIMG%dX", len(imgs))
-		imgs = append(imgs, path)
+		lines[i] = fmt.Sprintf("LUMIIMG%dX", len(blocks))
+		blocks = append(blocks, b)
 	}
-	return strings.Join(lines, "\n"), imgs
+	return strings.Join(lines, "\n"), blocks
 }
 
 var imageRenders sync.Map // "path@width" → rendered lines
 
-func expandImages(lines, imgs []string, w int) []string {
+func expandImages(lines []string, blocks []mediaBlock, w int) []string {
+	t := theme.Current
 	var out []string
 	for _, l := range lines {
 		plain := stripAnsi(l)
@@ -749,17 +770,49 @@ func expandImages(lines, imgs []string, w int) []string {
 		if i := strings.Index(plain, "LUMIIMG"); i >= 0 {
 			fmt.Sscanf(plain[i:], "LUMIIMG%dX", &idx)
 		}
-		if idx < 0 || idx >= len(imgs) {
+		if idx < 0 || idx >= len(blocks) {
 			out = append(out, l)
 			continue
 		}
-		key := fmt.Sprintf("%s@%d", imgs[idx], w)
-		v, ok := imageRenders.Load(key)
-		if !ok {
-			v = strings.Split(strings.TrimRight(image.Render(imgs[idx], w), "\n"), "\n")
-			imageRenders.Store(key, v)
+		b := blocks[idx]
+		margin := len(plain) - len(strings.TrimLeft(plain, " "))
+		measure := max(1, w-margin)
+		var rows []string
+		if b.path != "" {
+			cw, ch := measure, 0
+			if s := b.embed.Size; s != nil {
+				if s.Width != nil {
+					cw = s.Width.Cells(measure)
+				}
+				if s.Height != nil {
+					ch = s.Height.Rows(measure)
+				}
+			}
+			key := fmt.Sprintf("%s@%dx%d", b.path, cw, ch)
+			v, ok := imageRenders.Load(key)
+			if !ok {
+				var r string
+				if b.embed.Size == nil {
+					r = image.Render(b.path, cw)
+				} else {
+					r = image.RenderSize(b.path, cw, ch)
+				}
+				v = strings.Split(strings.TrimRight(r, "\n"), "\n")
+				imageRenders.Store(key, v)
+			}
+			rows = v.([]string)
+		} else {
+			caption := truncate(b.embed.Caption(), measure)
+			rows = []string{lipgloss.NewStyle().Foreground(t.TextDim).Render(caption)}
 		}
-		out = append(out, v.([]string)...)
+		width := 0
+		for _, r := range rows {
+			width = max(width, lipgloss.Width(r))
+		}
+		pad := strings.Repeat(" ", margin+b.embed.Offset(width, measure))
+		for _, r := range rows {
+			out = append(out, pad+r)
+		}
 	}
 	return out
 }

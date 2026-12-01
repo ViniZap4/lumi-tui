@@ -173,25 +173,36 @@ func GetImagePath(line, notePath string) string {
 // Render renders an image for terminal display at the given width.
 // Height is computed proportionally, capped at a reasonable max.
 func Render(imagePath string, width int) string {
+	return RenderSize(imagePath, max(10, min(width, 80)), 0)
+}
+
+// RenderSize renders an image fitted into width × height cells; height 0
+// derives it from the width. The text renderers keep the aspect ratio, so
+// the result can be narrower than width.
+func RenderSize(imagePath string, width, height int) string {
 	if _, err := os.Stat(imagePath); err != nil {
 		return fmt.Sprintf("[Image not found: %s]", filepath.Base(imagePath))
 	}
 
-	if width < 10 {
-		width = 10
+	if width < 4 {
+		width = 4
 	}
-	if width > 80 {
-		width = 80
+	if width > 160 {
+		width = 160
 	}
 
-	// Height: roughly 1/4 of width, accounting for terminal cell aspect ratio.
-	// Terminal cells are ~2:1 (width:height), so width/4 gives a balanced image.
-	height := width / 4
-	if height < 6 {
-		height = 6
-	}
-	if height > 20 {
-		height = 20
+	if height <= 0 {
+		// Roughly 1/4 of width, accounting for terminal cell aspect ratio.
+		// Terminal cells are ~2:1 (width:height), so width/4 gives a balanced image.
+		height = width / 4
+		if height < 6 {
+			height = 6
+		}
+		if height > 20 {
+			height = 20
+		}
+	} else if height > 60 {
+		height = 60
 	}
 
 	detectRenderer()

@@ -9,6 +9,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/mattn/go-runewidth"
+	"github.com/vinizap/lumi/tui-client/image"
 	"github.com/vinizap/lumi/tui-client/theme"
 	"github.com/vinizap/lumi/tui-client/vim"
 )
@@ -73,6 +74,18 @@ func (m Model) previewDoc(p *notePane) (*readerDoc, int) {
 	return p.pv, max(1, h-1)
 }
 
+// renderBody renders a note body for a column of the given width, with
+// block embeds as inline images (renderImages) or captions, placed by
+// their size and alignment.
+func renderBody(c *proseCache, body, notePath string, width int, renderImages bool) []string {
+	md, blocks := mediaPlaceholders(body, notePath, renderImages)
+	lines := strings.Split(strings.TrimRight(c.render(md, width), "\n"), "\n")
+	if len(blocks) > 0 {
+		lines = expandImages(lines, blocks, width)
+	}
+	return lines
+}
+
 func (m Model) buildDoc(p *notePane, old *readerDoc, width int, images bool) *readerDoc {
 	t := theme.Current
 	key := fmt.Sprintf("%s|%d|%d|%v|%s|%s", p.buf.path, p.buf.eng.Gen(), width, images, t.Background, t.Text)
@@ -80,14 +93,7 @@ func (m Model) buildDoc(p *notePane, old *readerDoc, width int, images bool) *re
 		return old
 	}
 	body := p.buf.eng.Text()
-	md, imgs := body, []string(nil)
-	if images {
-		md, imgs = imagePlaceholders(body, p.buf.path)
-	}
-	lines := strings.Split(strings.TrimRight(m.prose.render(md, width), "\n"), "\n")
-	if len(imgs) > 0 {
-		lines = expandImages(lines, imgs, width)
-	}
+	lines := renderBody(m.prose, body, p.buf.path, width, images && image.TextRenderer())
 	d := &readerDoc{key: key, lines: lines, plain: make([][]rune, len(lines))}
 	texts := make([]string, len(lines))
 	for i, l := range lines {
