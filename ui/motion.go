@@ -60,14 +60,27 @@ const (
 	springCount
 )
 
-// springParams are §6.1's ω0 (rad/s) and ζ per named spring.
-var springParams = [springCount]struct{ omega, zeta float64 }{
-	springSnappy: {26.5, 0.72},
-	springGlide:  {19.5, 0.67},
-	springGentle: {16.1, 0.87},
-	springBouncy: {20.0, 0.50},
-	springSoft:   {12.2, 0.90},
+// springTable is §6.1's one table for web, Mac and TUI (mass 1),
+// pinned by spec/vectors/motion/springs.json (design_port_test.go):
+// snappy ζ .794 1.7 % overshoot, glide ζ .732 3.4 %, gentle ζ .930,
+// bouncy ζ .634 7.6 %, soft ζ .898.
+var springTable = [springCount]struct{ stiffness, damping float64 }{
+	springSnappy: {700, 42},
+	springGlide:  {420, 30},
+	springGentle: {260, 30},
+	springBouncy: {420, 26},
+	springSoft:   {150, 22},
 }
+
+// springParams are the table's ω0 = √k (rad/s) and ζ = c / (2√k), the
+// form harmonica takes.
+var springParams = func() (out [springCount]struct{ omega, zeta float64 }) {
+	for i, p := range springTable {
+		w := math.Sqrt(p.stiffness)
+		out[i].omega, out[i].zeta = w, p.damping/(2*w)
+	}
+	return out
+}()
 
 func (n springName) String() string {
 	return [...]string{"snappy", "glide", "gentle", "bouncy", "soft"}[n]

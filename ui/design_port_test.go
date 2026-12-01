@@ -1,6 +1,9 @@
 package ui
 
 import (
+	"encoding/json"
+	"math"
+	"os"
 	"strings"
 	"testing"
 
@@ -9,16 +12,48 @@ import (
 	"github.com/vinizap/lumi/tui-client/vim"
 )
 
-// DESIGN-LANGUAGE §6.1: five named springs, the doc's ω0 and ζ, and
-// each animated value rides one of them.
-func TestNamedSpringsMatchTheDesignLanguage(t *testing.T) {
-	want := map[springName][2]float64{
-		springSnappy: {26.5, 0.72}, springGlide: {19.5, 0.67}, springGentle: {16.1, 0.87},
-		springBouncy: {20.0, 0.50}, springSoft: {12.2, 0.90},
+// springsVector loads spec/vectors/motion/springs.json from this repo's
+// spec/ submodule, else the umbrella's spec/ (this repo checked out
+// inside it).
+func springsVector(t *testing.T) (tol map[string]float64, springs map[string]map[string]any) {
+	t.Helper()
+	for _, p := range []string{"../spec/vectors/motion/springs.json", "../../spec/vectors/motion/springs.json"} {
+		data, err := os.ReadFile(p)
+		if err != nil {
+			continue
+		}
+		var v struct {
+			Tolerance map[string]float64        `json:"tolerance"`
+			Springs   map[string]map[string]any `json:"springs"`
+		}
+		if err := json.Unmarshal(data, &v); err != nil {
+			t.Fatal(err)
+		}
+		return v.Tolerance, v.Springs
 	}
-	for n, p := range want {
-		if got := springParams[n]; got.omega != p[0] || got.zeta != p[1] {
-			t.Errorf("%s: ω0 %v ζ %v, want %v", n, got.omega, got.zeta, p)
+	t.Skip("spec/vectors/motion/springs.json not found (spec submodule or umbrella checkout)")
+	return nil, nil
+}
+
+// DESIGN-LANGUAGE §6.1 (Q6): five named springs, ONE table for web, Mac
+// and TUI, and each animated value rides one of them.
+func TestNamedSpringsMatchTheDesignLanguage(t *testing.T) {
+	tol, springs := springsVector(t)
+	if len(springs) != int(springCount) {
+		t.Fatalf("vector has %d springs, TUI %d", len(springs), springCount)
+	}
+	for n := springName(0); n < springCount; n++ {
+		want, ok := springs[n.String()]
+		if !ok {
+			t.Errorf("%s: not in the vector", n)
+			continue
+		}
+		num := func(k string) float64 { f, _ := want[k].(float64); return f }
+		if got := springTable[n]; got.stiffness != num("stiffness") || got.damping != num("damping") {
+			t.Errorf("%s: k %v c %v, want %v / %v", n, got.stiffness, got.damping, num("stiffness"), num("damping"))
+		}
+		if got := springParams[n]; math.Abs(got.omega-num("omega0")) > tol["omega0"] || math.Abs(got.zeta-num("zeta")) > tol["zeta"] {
+			t.Errorf("%s: ω0 %.3f ζ %.4f, want %v / %v", n, got.omega, got.zeta, num("omega0"), num("zeta"))
 		}
 	}
 	// overshoot and settle, integrated at 60 Hz like the frame tick
@@ -32,17 +67,15 @@ func TestNamedSpringsMatchTheDesignLanguage(t *testing.T) {
 		}
 		return peak, frames
 	}
-	// §6.1: bouncy ≈ 16 % overshoot, glide ≈ 6 %, gentle ≈ 0.2 %, soft 0
-	for n, lim := range map[springName][2]float64{
-		springBouncy: {1.12, 1.20}, springGlide: {1.03, 1.09}, springSnappy: {1.02, 1.06},
-		springGentle: {1.0, 1.01}, springSoft: {1.0, 1.001},
-	} {
+	// The 60 Hz peak lands near the vector's overshoot (sampling can only
+	// miss the true peak, by at most half a point here) and never past 8 %.
+	for n := springName(0); n < springCount; n++ {
+		ov, _ := springs[n.String()]["overshoot_pct"].(float64)
 		peak, frames := run(n)
-		if peak < lim[0] || peak > lim[1] {
-			t.Errorf("%s overshoot peak %.3f, want %.3f–%.3f", n, peak, lim[0], lim[1])
+		if got := (peak - 1) * 100; got > ov+tol["overshoot_pct"] || got < ov-0.5 || got > 8 {
+			t.Errorf("%s overshoot %.2f %%, vector %.2f %%", n, got, ov)
 		}
-		// settles well under a second (the doc's settle ≤ 560 ms, plus
-		// the tight rest threshold)
+		// settles well under a second (soft's 687 ms plus the rest threshold)
 		if frames > 60 {
 			t.Errorf("%s settles in %d frames", n, frames)
 		}
