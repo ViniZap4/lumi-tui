@@ -31,7 +31,7 @@ func (c *Client) IssueDeviceLink(ctx context.Context, challenge, label string) (
 // this client. No token needed.
 func (c *Client) RedeemDeviceLink(ctx context.Context, code, verifier, label string) (*SessionResponse, error) {
 	var out SessionResponse
-	body := map[string]string{"code": code, "verifier": verifier, "label": label}
+	body := map[string]string{"code": code, "verifier": verifier, "label": label, "client": ClientKind}
 	err := c.do(ctx, "POST", "/api/auth/device-links/redeem", body, false, &out)
 	if errors.Is(err, ErrUnauthorized) {
 		return nil, ErrInvalidLink

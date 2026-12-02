@@ -2,7 +2,9 @@ package account
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -69,6 +71,31 @@ func TestLoginSuccessDecodesEnvelope(t *testing.T) {
 	}
 	if resp.ExpiresAt.IsZero() {
 		t.Errorf("expires_at should be parsed")
+	}
+}
+
+// Every session this binary mints declares client "tui" (SPEC-OPS §10.5),
+// so the server derives op:tui for its ops.
+func TestSignInDeclaresClientKind(t *testing.T) {
+	var got []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		got = append(got, r.URL.Path+"="+fmt.Sprint(body["client"]))
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"token":"t","user":{"id":"u","username":"alice"}}`))
+	}))
+	defer srv.Close()
+	c, _ := NewClient(srv.URL)
+	if _, err := c.Login(context.Background(), "alice", "pw"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.RedeemDeviceLink(context.Background(), "code", "verifier", "lumi TUI"); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"/api/auth/login=tui", "/api/auth/device-links/redeem=tui"}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("client kinds %v, want %v", got, want)
 	}
 }
 

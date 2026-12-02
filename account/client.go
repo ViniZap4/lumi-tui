@@ -14,10 +14,18 @@ import (
 	"time"
 )
 
+// ClientKind is the client kind every session this binary mints declares
+// at sign-in (`client` in login and device-link redeem, SPEC-OPS §10.5):
+// the server derives the op origin (`op:tui`) from it. The TUI and the
+// CLI verbs share one session (tokens.yaml), so both are "tui". Servers
+// before the ops layer ignore the field.
+const ClientKind = "tui"
+
 // LoginRequest matches the server's `POST /api/auth/login` body.
 type loginRequest struct {
 	Username string `json:"username"`
 	Password string `json:"password"`
+	Client   string `json:"client,omitempty"`
 }
 
 // SessionResponse matches the server's session envelope returned by
@@ -121,7 +129,7 @@ func (c *Client) BaseURL() *url.URL {
 // HTTP 401 surfaces as ErrUnauthorized; other 4xx/5xx as *APIError.
 func (c *Client) Login(ctx context.Context, username, password string) (*SessionResponse, error) {
 	var resp SessionResponse
-	if err := c.do(ctx, "POST", "/api/auth/login", loginRequest{Username: username, Password: password}, false, &resp); err != nil {
+	if err := c.do(ctx, "POST", "/api/auth/login", loginRequest{Username: username, Password: password, Client: ClientKind}, false, &resp); err != nil {
 		return nil, err
 	}
 	return &resp, nil
