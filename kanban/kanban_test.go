@@ -51,9 +51,6 @@ func TestParse(t *testing.T) {
 	if !b.Columns[1].Cards[0].Done {
 		t.Fatal("done")
 	}
-	if !strings.HasPrefix(sample[b.Settings:], "%% kanban:settings") {
-		t.Fatal("settings offset")
-	}
 }
 
 func apply(t *testing.T, text string, es []Edit) string {
@@ -63,7 +60,7 @@ func apply(t *testing.T, text string, es []Edit) string {
 	}
 	out := Apply(text, es)
 	// settings and frontmatter always survive byte for byte
-	if !strings.HasSuffix(out, sample[Parse(sample).Settings:]) || !strings.HasPrefix(out, "---\nkanban-plugin: board\ntags: [x]\n---\n") {
+	if !strings.HasSuffix(out, sample[strings.Index(sample, "%% kanban:settings"):]) || !strings.HasPrefix(out, "---\nkanban-plugin: board\ntags: [x]\n---\n") {
 		t.Fatalf("preserved parts changed:\n%s", out)
 	}
 	return out
@@ -72,7 +69,7 @@ func apply(t *testing.T, text string, es []Edit) string {
 func TestToggleIsOneByte(t *testing.T) {
 	b := Parse(sample)
 	es := b.Toggle(0, 0)
-	if len(es) != 1 || es[0].End-es[0].Start != 1 {
+	if len(es) != 1 || es[0].To-es[0].From != 1 || len(es[0].Insert) != 1 {
 		t.Fatalf("edits %+v", es)
 	}
 	out := apply(t, sample, es)
@@ -143,7 +140,9 @@ func TestInsertDeleteEditAddColumn(t *testing.T) {
 func TestNoTrailingNewline(t *testing.T) {
 	src := "---\nkanban-plugin: basic\n---\n## A\n- [ ] one"
 	out := Apply(src, Parse(src).Insert(0, 1, "two"))
-	if out != src+"\n- [ ] two\n" {
+	// canonical (kanban.ts): the line break goes before the new card; the
+	// file keeps ending without one
+	if out != src+"\n- [ ] two" {
 		t.Fatalf("%q", out)
 	}
 	out = Apply(src, Parse(src).AddColumn("B"))

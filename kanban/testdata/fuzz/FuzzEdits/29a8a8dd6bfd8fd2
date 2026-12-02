@@ -1,0 +1,8 @@
+go test fuzz v1
+string("##\n* \n* \n* \n* ")
+byte('T')
+int(0)
+int(3)
+int(59)
+int(121)
+string("0")

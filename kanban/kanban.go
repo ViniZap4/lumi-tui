@@ -1,188 +1,116 @@
-// Package kanban reads and edits Obsidian Kanban boards (SPEC-PARTE2
-// §5): a note whose frontmatter has `kanban-plugin: board` (or `basic`)
-// is a board, each `## Heading` is a column and each `- [ ] text` /
-// `- [x] text` list item under it is a card; indented lines below a
-// card belong to it.
+// Package kanban is the TUI's view of an Obsidian Kanban board
+// (SPEC-PARTE2 §5) on top of the canonical lumi-ops/1 planners
+// (github.com/ViniZap4/lumi-spec/go/ops, SPEC-OPS WP 2.2).
 //
-// Every operation returns minimal byte-range edits of the markdown, so
-// unknown content (the `%% kanban:settings … %%` block, notes between
-// cards, the frontmatter) is preserved byte for byte, and the edits map
-// to ranged CRDT operations. A move is one delete plus one insert.
+// Parsing and every edit come from go/ops: the board's lanes and cards
+// are ops.ParseKanban's, and Toggle / SetText / Delete / Insert / Move /
+// AddColumn plan the registry ops card.toggle / card.edit / card.delete /
+// card.add / card.move / lane.add against the text. So the TUI edits a
+// board byte for byte like the web, the Mac app, the server executor and
+// the CLI (`lumi card move`), and the edits stay minimal ranged ops.
+//
+// This package only adapts the parsed board to the shape the board view
+// draws (Columns → Cards with a title and body lines) and turns screen
+// positions (column, card index) into content addresses.
 package kanban
 
 import (
-	"regexp"
-	"sort"
+	"encoding/json"
 	"strings"
+	"time"
+
+	"github.com/ViniZap4/lumi-spec/go/ops"
 )
 
-// Card is one list item.
+// Card is one board card.
 type Card struct {
 	Done  bool
-	Title string   // first-line text after the checkbox
-	Body  []string // nested lines (as written)
-	Start int      // byte offset of the line start
-	End   int      // byte offset just past the last line (incl. its newline)
-	// TextStart/TextEnd delimit Title in the source.
-	TextStart, TextEnd int
-	Box                int // byte offset of the checkbox mark (' ' or 'x')
+	Title string   // first line after the marker and checkbox
+	Body  []string // non-blank continuation lines, as written
+	// Text is the card content (first line plus de-indented continuation
+	// lines, "\n"-joined), what card.edit replaces.
+	Text string
+	addr ops.CardAddr
 }
 
-// Column is one `## Heading` section.
+// Column is one `## ` lane.
 type Column struct {
-	Title       string
-	HeadStart   int // start of the heading line
-	HeadEnd     int // just past the heading line (incl. newline)
-	End         int // end of the column region
-	Cards       []Card
-	lastContent int // end of the last non-blank line in the region
+	Title    string
+	Complete bool
+	Cards    []Card
 }
 
 // Board is a parsed board.
 type Board struct {
 	Columns []Column
-	// Settings is the byte offset where the `%% kanban:settings` block
-	// starts (len(text) when absent).
-	Settings int
-	Text     string
+	Text    string
+	// Meta is the note's frontmatter when the text is a body without it
+	// (the TUI keeps frontmatter outside the editor buffer): it drives
+	// the `lumi: sprint` date stamps and WIP limits like on the server.
+	Meta map[string]any
 }
 
-// Edit replaces Text[Start:End] with New.
-type Edit struct {
-	Start, End int
-	New        string
-}
+// Edit is a planned change in the UTF-16 wire form of lumi-ops/1.
+type Edit = ops.WireEdit
 
-var (
-	reFront   = regexp.MustCompile(`(?m)^kanban-plugin:\s*["']?(board|basic)["']?\s*$`)
-	reCard    = regexp.MustCompile(`^(\s*)[-*+] \[([ xX])\] ?(.*)$`)
-	reHeading = regexp.MustCompile(`^##\s+(.*?)\s*$`)
-)
+// Today is the local date planners stamp with (✅ / ➕ on sprint boards).
+// Tests pin it.
+var Today = func() string { return time.Now().Format("2006-01-02") }
 
-// IsBoard reports whether text is a kanban note (frontmatter flag).
-func IsBoard(text string) bool {
-	fm, _ := frontmatter(text)
-	return fm != "" && reFront.MatchString(fm)
-}
+// IsBoard reports whether text (a whole file or its frontmatter head) is
+// a kanban note: `kanban-plugin: board|basic` in the frontmatter.
+func IsBoard(text string) bool { return ops.IsKanbanText(text) }
 
-func frontmatter(text string) (string, int) {
-	if !strings.HasPrefix(text, "---\n") && !strings.HasPrefix(text, "---\r\n") {
-		return "", 0
+// Parse reads a board. text is a whole file or a body; meta (optional)
+// is the frontmatter of a body.
+func Parse(text string, meta ...map[string]any) *Board {
+	b := &Board{Text: text}
+	if len(meta) > 0 {
+		b.Meta = meta[0]
 	}
-	i := strings.Index(text, "\n") + 1
-	for i < len(text) {
-		j := strings.Index(text[i:], "\n")
-		line := text[i:]
-		next := len(text)
-		if j >= 0 {
-			line = text[i : i+j]
-			next = i + j + 1
-		}
-		if strings.TrimRight(line, "\r") == "---" {
-			return text[:i], next
-		}
-		i = next
+	pb := parseKanban(text)
+	if pb == nil {
+		return b
 	}
-	return "", 0
-}
-
-type lineInfo struct {
-	start, end int // end excludes the newline
-	next       int // start of the next line
-	text       string
-}
-
-func lines(text string, from int) []lineInfo {
-	var out []lineInfo
-	i := from
-	for i < len(text) {
-		j := strings.IndexByte(text[i:], '\n')
-		if j < 0 {
-			out = append(out, lineInfo{i, len(text), len(text), text[i:]})
-			break
-		}
-		out = append(out, lineInfo{i, i + j, i + j + 1, strings.TrimRight(text[i:i+j], "\r")})
-		i += j + 1
-	}
-	return out
-}
-
-// Parse reads a board (works on any text; non-boards just have no
-// frontmatter flag).
-func Parse(text string) *Board {
-	b := &Board{Text: text, Settings: len(text)}
-	_, body := frontmatter(text)
-	ls := lines(text, body)
-	inFence := false
-	var col *Column
-	var card *Card
-	closeCard := func() {
-		if card != nil && col != nil {
-			col.Cards = append(col.Cards, *card)
-		}
-		card = nil
-	}
-	closeCol := func(end int) {
-		closeCard()
-		if col != nil {
-			col.End = end
-			b.Columns = append(b.Columns, *col)
-		}
-		col = nil
-	}
-	for _, l := range ls {
-		trim := strings.TrimSpace(l.text)
-		if strings.HasPrefix(trim, "%% kanban:settings") {
-			closeCol(l.start)
-			b.Settings = l.start
-			break
-		}
-		if strings.HasPrefix(trim, "```") || strings.HasPrefix(trim, "~~~") {
-			inFence = !inFence
-		}
-		if !inFence {
-			if m := reHeading.FindStringSubmatch(l.text); m != nil {
-				closeCol(l.start)
-				col = &Column{Title: m[1], HeadStart: l.start, HeadEnd: l.next, lastContent: l.next}
-				continue
+	for _, l := range pb.Lanes {
+		col := Column{Title: l.Title, Complete: l.Complete}
+		for _, c := range l.Cards {
+			lines := strings.Split(c.Text, "\n")
+			cd := Card{Done: c.Checked, Title: lines[0], Text: c.Text,
+				addr: ops.CardAddr{Lane: l.Title, H: ops.CardHash(pb, c), I: c.Index}}
+			raw := strings.Split(strings.TrimRight(c.Raw, "\r\n"), "\n")
+			for _, r := range raw[1:] {
+				if r = strings.TrimRight(r, "\r"); strings.TrimSpace(r) != "" {
+					cd.Body = append(cd.Body, r)
+				}
 			}
+			col.Cards = append(col.Cards, cd)
 		}
-		if col == nil {
-			continue
-		}
-		if trim != "" {
-			col.lastContent = l.next
-		}
-		if !inFence {
-			if m := reCard.FindStringSubmatchIndex(l.text); m != nil && m[3]-m[2] == 0 {
-				closeCard()
-				off := l.start
-				card = &Card{Done: l.text[m[4]] != ' ', Title: l.text[m[6]:m[7]], Start: l.start, End: l.next,
-					TextStart: off + m[6], TextEnd: off + m[7], Box: off + m[4]}
-				continue
-			}
-		}
-		if card != nil && trim != "" && (strings.HasPrefix(l.text, " ") || strings.HasPrefix(l.text, "\t")) {
-			card.Body = append(card.Body, l.text)
-			card.End = l.next
-			continue
-		}
-		if trim != "" {
-			closeCard()
-		}
+		b.Columns = append(b.Columns, col)
 	}
-	closeCol(b.Settings)
 	return b
 }
 
-// Apply applies non-overlapping edits.
+// parseKanban is ops.ParseKanban that never takes the TUI down: a
+// settings line on the last line of a frontmatter-less text panics the
+// lumi-spec 0d2dfc6 parser (reported upstream). nil on a panic.
+func parseKanban(text string) (b *ops.Board) {
+	defer func() {
+		if recover() != nil {
+			b = nil
+		}
+	}()
+	return ops.ParseKanban(text)
+}
+
+// Apply applies planned edits (as returned by the methods below) to text.
+// Edits that do not fit text leave it unchanged.
 func Apply(text string, edits []Edit) string {
-	es := append([]Edit(nil), edits...)
-	sort.SliceStable(es, func(i, j int) bool { return es[i].Start > es[j].Start })
-	for _, e := range es {
-		text = text[:e.Start] + e.New + text[e.End:]
+	out, err := ops.ApplyWire(text, edits)
+	if err != nil {
+		return text
 	}
-	return text
+	return out
 }
 
 func (b *Board) card(c, i int) (*Card, bool) {
@@ -192,133 +120,101 @@ func (b *Board) card(c, i int) (*Card, bool) {
 	return &b.Columns[c].Cards[i], true
 }
 
-// Toggle flips a card's done state (one-byte edit).
+func laneRef(b *Board, c int) any {
+	return map[string]any{"title": b.Columns[c].Title, "i": c}
+}
+
+// Plan runs a registry op against the board's text. A failed plan (or a
+// no-op) returns nil.
+func (b *Board) Plan(op string, args map[string]any) []Edit {
+	raw, err := json.Marshal(args)
+	if err != nil {
+		return nil
+	}
+	ctx := ops.Ctx{Kind: "board", Today: Today(), Meta: b.Meta, Frontmatter: ops.FrontmatterExternal}
+	if b.Meta == nil && ops.IsKanbanText(b.Text) {
+		// a whole file: frontmatter changes are lowered into the text
+		ctx.Frontmatter = ops.FrontmatterInline
+	}
+	return runSafe(op, b.Text, raw, ctx)
+}
+
+func runSafe(op, text string, raw json.RawMessage, ctx ops.Ctx) (es []Edit) {
+	defer func() {
+		if recover() != nil {
+			es = nil
+		}
+	}()
+	out, oerr := ops.Run(op, text, raw, ctx)
+	if oerr != nil || len(out.Edits) == 0 {
+		return nil
+	}
+	return out.Edits
+}
+
+// Toggle flips a card's done state (card.toggle: one character).
 func (b *Board) Toggle(c, i int) []Edit {
 	cd, ok := b.card(c, i)
 	if !ok {
 		return nil
 	}
-	mark := "x"
-	if cd.Done {
-		mark = " "
-	}
-	return []Edit{{cd.Box, cd.Box + 1, mark}}
+	return b.Plan("card.toggle", map[string]any{"card": cd.addr})
 }
 
-// SetText replaces a card's first-line text.
+// SetText replaces a card's first line, keeping its continuation lines
+// (card.edit).
 func (b *Board) SetText(c, i int, text string) []Edit {
 	cd, ok := b.card(c, i)
 	if !ok {
 		return nil
 	}
-	text = strings.ReplaceAll(text, "\n", " ")
-	if text == cd.Title {
+	text = strings.TrimSpace(strings.ReplaceAll(text, "\n", " "))
+	if text == "" || text == cd.Title {
 		return nil
 	}
-	return []Edit{{cd.TextStart, cd.TextEnd, text}}
+	if nl := strings.IndexByte(cd.Text, '\n'); nl >= 0 {
+		text += cd.Text[nl:]
+	}
+	return b.Plan("card.edit", map[string]any{"card": cd.addr, "text": text})
 }
 
-// Delete removes a card (with its nested lines).
+// Delete removes a card with its continuation lines (card.delete).
 func (b *Board) Delete(c, i int) []Edit {
 	cd, ok := b.card(c, i)
 	if !ok {
 		return nil
 	}
-	return []Edit{{cd.Start, cd.End, ""}}
+	return b.Plan("card.delete", map[string]any{"card": cd.addr})
 }
 
-// cardSource is a card's full source, ending in a newline.
-func (b *Board) cardSource(cd *Card) string {
-	s := b.Text[cd.Start:cd.End]
-	if !strings.HasSuffix(s, "\n") {
-		s += "\n"
-	}
-	return s
-}
-
-// insertAt is the offset where a card lands at index i of column c, and
-// a prefix needed to start a new line there.
-func (b *Board) insertAt(c, i int) (int, string) {
-	col := &b.Columns[c]
-	if i < len(col.Cards) {
-		return col.Cards[i].Start, ""
-	}
-	pos := col.HeadEnd
-	if n := len(col.Cards); n > 0 {
-		pos = col.Cards[n-1].End
-	} else {
-		// after the heading and one blank line, when present
-		ls := lines(b.Text, col.HeadEnd)
-		if len(ls) > 0 && strings.TrimSpace(ls[0].text) == "" && ls[0].start < col.End {
-			pos = ls[0].next
-		}
-		// Indented lines with no card above them would become the new
-		// card's body; land after them (same fix as the web planner).
-		for _, l := range ls {
-			if l.start >= col.End {
-				break
-			}
-			if l.next <= pos || strings.TrimSpace(l.text) == "" {
-				continue
-			}
-			if l.text[0] != ' ' && l.text[0] != '\t' {
-				break
-			}
-			pos = l.next
-		}
-	}
-	prefix := ""
-	if pos > 0 && b.Text[pos-1] != '\n' {
-		prefix = "\n"
-	}
-	return pos, prefix
-}
-
-// Insert adds a new card at index i of column c.
+// Insert adds a card at index i of column c (card.add; i is clamped).
 func (b *Board) Insert(c, i int, text string) []Edit {
 	if c < 0 || c >= len(b.Columns) {
 		return nil
 	}
+	text = strings.TrimSpace(strings.ReplaceAll(text, "\n", " "))
+	if text == "" {
+		return nil
+	}
 	i = max(0, min(i, len(b.Columns[c].Cards)))
-	pos, pre := b.insertAt(c, i)
-	return []Edit{{pos, pos, pre + "- [ ] " + strings.ReplaceAll(text, "\n", " ") + "\n"}}
+	return b.Plan("card.add", map[string]any{"lane": laneRef(b, c), "text": text, "index": i})
 }
 
-// Move moves card (c, i) to index ti of column tc (ti is the index in the
-// target column after removal). It is one delete plus one insert.
+// Move moves card (c, i) to index ti of column tc; ti counts positions
+// with the card removed (card.move: one delete plus one insert).
 func (b *Board) Move(c, i, tc, ti int) []Edit {
 	cd, ok := b.card(c, i)
 	if !ok || tc < 0 || tc >= len(b.Columns) {
 		return nil
 	}
-	if c == tc {
-		if ti == i {
-			return nil
-		}
-		if ti > i {
-			ti++ // index in the column before removal
-		}
-	}
-	ti = max(0, min(ti, len(b.Columns[tc].Cards)))
-	pos, pre := b.insertAt(tc, ti)
-	src := b.cardSource(cd)
-	if pos == cd.Start || pos == cd.End && c == tc && ti == i+1 {
-		return nil
-	}
-	return []Edit{{cd.Start, cd.End, ""}, {pos, pos, pre + src}}
+	return b.Plan("card.move", map[string]any{"card": cd.addr, "to_lane": laneRef(b, tc), "to_index": max(0, ti)})
 }
 
-// AddColumn appends a column before the settings block.
+// AddColumn appends a lane (lane.add).
 func (b *Board) AddColumn(title string) []Edit {
-	pos := b.Settings
-	pre := ""
-	if pos > 0 && b.Text[pos-1] != '\n' {
-		pre = "\n"
+	title = strings.TrimSpace(title)
+	if title == "" {
+		return nil
 	}
-	if pos > 1 && b.Text[pos-1] == '\n' && b.Text[pos-2] != '\n' {
-		pre = "\n"
-	} else if pos > 0 && b.Text[pos-1] != '\n' {
-		pre = "\n\n"
-	}
-	return []Edit{{pos, pos, pre + "## " + strings.TrimSpace(title) + "\n\n"}}
+	return b.Plan("lane.add", map[string]any{"title": title})
 }

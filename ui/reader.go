@@ -519,7 +519,8 @@ func (m Model) toggleTaskAtCursor(p *notePane, d *readerDoc) (Model, tea.Cmd, bo
 	return m, cmd, true
 }
 
-// toggleTask flips "[ ]" ↔ "[x]" on source line l of b and saves.
+// toggleTask flips "[ ]" ↔ "[x]" on source line l of b and saves,
+// through the canonical task.toggle planner (lumi-ops/1).
 func (m *Model) toggleTask(b *noteBuffer, l int) (tea.Cmd, bool) {
 	lines := strings.Split(b.eng.Text(), "\n")
 	if l < 0 || l >= len(lines) {
@@ -534,9 +535,14 @@ func (m *Model) toggleTask(b *noteBuffer, l int) (tea.Cmd, bool) {
 	if lines[l][at] != ' ' {
 		mark, done = " ", false
 	}
-	lines[l] = lines[l][:at] + mark + lines[l][at+1:]
+	next, ok := planTaskToggle(b.eng.Text(), l, b.meta)
+	if !ok {
+		// not a lumi-ops task line (a task inside a quote): flip the box
+		lines[l] = lines[l][:at] + mark + lines[l][at+1:]
+		next = strings.Join(lines, "\n")
+	}
 	cur := b.eng.Cursor()
-	b.eng.SetText(strings.Join(lines, "\n"))
+	b.eng.SetText(next)
 	b.eng.SetCursor(cur)
 	cmd := m.saveBuffer(b)
 	if done {

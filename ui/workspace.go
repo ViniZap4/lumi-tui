@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ViniZap4/lumi-spec/go/ops"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/vinizap/lumi/tui-client/canvas"
 	"github.com/vinizap/lumi/tui-client/config"
@@ -47,8 +48,11 @@ type noteBuffer struct {
 	savedBody string // body as on disk after the last load/save
 	isBoard   bool
 	isCanvas  bool
-	editSeq   int // bumps on every change (autosave debounce)
-	saveErr   string
+	// meta is the frontmatter read at load (boards plan in external mode
+	// against the body: `lumi: sprint` stamps, WIP limits).
+	meta    map[string]any
+	editSeq int // bumps on every change (autosave debounce)
+	saveErr string
 	// lastCanvas is the last valid parse (JSON may be invalid mid-edit).
 	lastCanvas *canvas.Canvas
 }
@@ -218,7 +222,7 @@ func (m *Model) bufferFor(note *domain.Note) (*noteBuffer, error) {
 	eng := vim.New(body, m.engineOptions())
 	eng.Clip = systemClipboard
 	b := &noteBuffer{path: note.Path, note: note, eng: eng, savedGen: eng.Gen(), savedBody: body,
-		isBoard: kanban.IsBoard(head), isCanvas: isCanvasPath(note.Path)}
+		isBoard: kanban.IsBoard(head), isCanvas: isCanvasPath(note.Path), meta: ops.ReadFrontmatter(head)}
 	m.ws.bufs[note.Path] = b
 	return b, nil
 }

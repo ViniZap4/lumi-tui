@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+
+	"github.com/ViniZap4/lumi-spec/go/ops"
 )
 
 // Node is one canvas node.
@@ -75,8 +77,10 @@ func Parse(data []byte) (*Canvas, error) {
 }
 
 // EmptyJSON is a new canvas's exact bytes, the same on every client (no
-// trailing newline).
-const EmptyJSON = "{\n\t\"nodes\":[],\n\t\"edges\":[]\n}"
+// trailing newline): the canonical lumi-ops/1 EMPTY_CANVAS (CRDT protocol
+// §13.1). Canvas edits are planned by go/ops (canvas.* ops, `lumi op`);
+// this package only reads.
+const EmptyJSON = ops.EmptyCanvas
 
 // HealMissingCommas is the one corruption tolerated on read: two array
 // elements that are objects with NO comma between them (`}` whitespace

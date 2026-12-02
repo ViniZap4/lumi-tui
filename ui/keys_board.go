@@ -12,7 +12,7 @@ import (
 
 // --- kanban board (SPEC-PARTE2 §5) -------------------------------------
 
-func (p *notePane) board() *kanban.Board { return kanban.Parse(p.buf.eng.Text()) }
+func (p *notePane) board() *kanban.Board { return kanban.Parse(p.buf.eng.Text(), p.buf.meta) }
 
 // visibleCards are the card indexes of column c that match the filter.
 func visibleCards(b *kanban.Board, c int, filter string) []int {
