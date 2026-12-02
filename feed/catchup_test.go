@@ -198,3 +198,23 @@ func TestCatchUpRejectsTraversal(t *testing.T) {
 		t.Fatal("traversal path must be rejected")
 	}
 }
+
+// A page of only attachment entries (SPEC.md "Files") with more=true
+// must still advance the cursor (it used to fail "without progress").
+func TestCatchUpAdvancesOverFileEntries(t *testing.T) {
+	root := t.TempDir()
+	api := &fakeAPI{
+		pages: map[int64]*account.ChangesPage{
+			0: {Files: []account.ChangedFile{{Kind: "file", Path: "a.png", Op: "put", Seq: 1}, {Kind: "file", Path: "b.png", Op: "put", Seq: 2}}, Head: 3, More: true},
+			2: {Notes: []account.ChangedNote{rn("a", "a.md", 3)}, Head: 3},
+		},
+		texts: map[string]string{"a": "alpha\n"},
+	}
+	c := newCache()
+	if _, err := CatchUp(context.Background(), api, "v", root, c); err != nil {
+		t.Fatal(err)
+	}
+	if c.Cursor != 3 || len(api.calls) != 2 || api.calls[1] != 2 {
+		t.Fatalf("cursor %d calls %v", c.Cursor, api.calls)
+	}
+}

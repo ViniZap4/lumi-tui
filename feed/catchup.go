@@ -111,17 +111,9 @@ func (s *Syncer) CatchUp(ctx context.Context, api ChangesAPI) (CatchUpResult, er
 				}
 			}
 		}
-		next := cache.Cursor
-		for _, n := range page.Notes {
-			if n.ChangeSeq > next {
-				next = n.ChangeSeq
-			}
-		}
-		for _, d := range page.Deleted {
-			if d.Seq > next {
-				next = d.Seq
-			}
-		}
+		// File entries (attachments) advance the cursor too; the files
+		// themselves are fetched by `lumi vault sync`.
+		next := max(cache.Cursor, page.MaxSeq())
 		if !page.More && page.Head > next {
 			next = page.Head
 		}

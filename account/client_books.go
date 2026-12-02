@@ -34,8 +34,26 @@ type DeletedNote struct {
 type ChangesPage struct {
 	Notes   []ChangedNote `json:"notes"`
 	Deleted []DeletedNote `json:"deleted"`
-	Head    int64         `json:"head"`
-	More    bool          `json:"more"`
+	// Files are attachment changes (SPEC.md "Files"); their seqs count
+	// for the cursor like the others.
+	Files []ChangedFile `json:"files"`
+	Head  int64         `json:"head"`
+	More  bool          `json:"more"`
+}
+
+// MaxSeq is the highest seq in the page (0 when empty).
+func (p *ChangesPage) MaxSeq() int64 {
+	var m int64
+	for _, n := range p.Notes {
+		m = max(m, n.ChangeSeq)
+	}
+	for _, d := range p.Deleted {
+		m = max(m, d.Seq)
+	}
+	for _, f := range p.Files {
+		m = max(m, f.Seq)
+	}
+	return m
 }
 
 // ResyncRequiredError is returned by Changes on `410 resync_required`:
