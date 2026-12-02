@@ -13,6 +13,7 @@ import (
 	"github.com/vinizap/lumi/tui-client/canvas"
 	"github.com/vinizap/lumi/tui-client/image"
 	"github.com/vinizap/lumi/tui-client/theme"
+	"github.com/vinizap/lumi/tui-client/transclude"
 	"github.com/vinizap/lumi/tui-client/vim"
 )
 
@@ -687,6 +688,13 @@ func (m Model) renderCanvas(p *notePane, w, h int) []string {
 		abs := filepath.Join(m.rootDir, filepath.FromSlash(r.File))
 		if pathIsInsideVault(m.rootDir, abs) {
 			if body, err := readBody(abs); err == nil {
+				if r.Subpath != "" {
+					if frag, ok := transclude.Fragment(body, r.Subpath); ok {
+						body = frag
+					} else {
+						body = "*não encontrado: " + r.Subpath + "*"
+					}
+				}
 				prev = strings.Split(m.prose.render(body, pw), "\n")
 			}
 		}

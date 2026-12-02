@@ -157,8 +157,10 @@ type Row struct {
 	Label  string
 	NodeID string
 	File   string // file nodes: vault-relative path
-	URL    string // link nodes
-	Color  string
+	// Subpath is a file node's "#Título" / "#^id" (JSON Canvas subpath)
+	Subpath string
+	URL     string // link nodes
+	Color   string
 }
 
 func contains(g, n Node) bool {
@@ -252,7 +254,7 @@ func (c *Canvas) Outline() []Row {
 			case "group":
 				r.Kind = RowGroup
 			case "file":
-				r.Kind, r.File = RowFile, n.File
+				r.Kind, r.File, r.Subpath = RowFile, n.File, n.Subpath
 			case "link":
 				r.Kind, r.URL = RowLink, n.URL
 			default:

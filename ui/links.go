@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -16,13 +17,16 @@ type noteLink struct {
 	line       int    // 0-based source line
 	start, end int    // rune columns [start, end)
 	text       string // visible text
-	target     string // note path/id or URL
-	external   bool
+	target     string // note path/id or URL ("" with an anchor: this note)
+	// anchor is the heading ("Título", "A#B", a slug) or block ("^id")
+	// after the `#` of a note link
+	anchor   string
+	external bool
 }
 
 var (
 	reMdLink   = regexp.MustCompile(`!?\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)`)
-	reWikiLink = regexp.MustCompile(`\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]+))?\]\]`)
+	reWikiLink = regexp.MustCompile(`\[\[([^\]|#]*)(?:#([^\]|]*))?(?:\|([^\]]+))?\]\]`)
 	reBareURL  = regexp.MustCompile(`https?://[^\s<>()\[\]]+[^\s<>()\[\].,;:!?'"]`)
 )
 
@@ -46,7 +50,7 @@ func findLinks(body string) []noteLink {
 			continue
 		}
 		taken := make([]bool, len(line)+1)
-		add := func(bs, be int, text, target string) {
+		add := func(bs, be int, text, target, anchor string) {
 			for k := bs; k < be; k++ {
 				if taken[k] {
 					return
@@ -56,15 +60,25 @@ func findLinks(body string) []noteLink {
 				taken[k] = true
 			}
 			out = append(out, noteLink{line: i, start: runeCol(line, bs), end: runeCol(line, be), text: text,
-				target: target, external: isExternal(target)})
+				target: target, anchor: anchor, external: isExternal(target)})
 		}
 		for _, m := range reWikiLink.FindAllStringSubmatchIndex(line, -1) {
-			target := line[m[2]:m[3]]
-			text := target
+			target := strings.TrimSpace(line[m[2]:m[3]])
+			anchor := ""
 			if m[4] >= 0 {
-				text = line[m[4]:m[5]]
+				anchor = strings.TrimSpace(line[m[4]:m[5]])
 			}
-			add(m[0], m[1], text, strings.TrimSpace(target))
+			if target == "" && anchor == "" {
+				continue
+			}
+			text := target
+			if text == "" {
+				text = anchor
+			}
+			if m[6] >= 0 {
+				text = line[m[6]:m[7]]
+			}
+			add(m[0], m[1], text, target, anchor)
 		}
 		for _, m := range reMdLink.FindAllStringSubmatchIndex(line, -1) {
 			if line[m[0]] == '!' {
@@ -73,10 +87,22 @@ func findLinks(body string) []noteLink {
 				}
 				continue
 			}
-			add(m[0], m[1], line[m[2]:m[3]], line[m[4]:m[5]])
+			target, anchor := line[m[4]:m[5]], ""
+			if !isExternal(target) {
+				if i := strings.IndexByte(target, '#'); i >= 0 {
+					target, anchor = target[:i], target[i+1:]
+					if dec, err := url.PathUnescape(anchor); err == nil {
+						anchor = dec
+					}
+				}
+				if target == "" && anchor == "" {
+					continue
+				}
+			}
+			add(m[0], m[1], line[m[2]:m[3]], target, anchor)
 		}
 		for _, m := range reBareURL.FindAllStringIndex(line, -1) {
-			add(m[0], m[1], line[m[0]:m[1]], line[m[0]:m[1]])
+			add(m[0], m[1], line[m[0]:m[1]], line[m[0]:m[1]], "")
 		}
 	}
 	// stable reading order
@@ -104,8 +130,11 @@ func linkAt(links []noteLink, line, col int) (noteLink, bool) {
 // note holding the link), inside the book.
 func (m *Model) resolveLink(from, target string) *domain.Note {
 	target = strings.TrimSpace(target)
-	if i := strings.IndexAny(target, "#?"); i > 0 {
+	if i := strings.IndexAny(target, "#?"); i >= 0 {
 		target = target[:i]
+	}
+	if target == "" {
+		return nil
 	}
 	if dec, err := unescapePath(target); err == nil {
 		target = dec

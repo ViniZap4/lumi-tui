@@ -7,6 +7,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/vinizap/lumi/tui-client/domain"
 	"github.com/vinizap/lumi/tui-client/theme"
+	"github.com/vinizap/lumi/tui-client/transclude"
 )
 
 // hoverCard is the `K` link card (SPEC-PARTE2 §4): the rendered note
@@ -14,6 +15,7 @@ import (
 // URL card for external links (no fetch).
 type hoverCard struct {
 	note   *domain.Note
+	anchor string // heading / block: the card shows that fragment
 	url    string
 	from   *notePane
 	scroll int
@@ -28,12 +30,15 @@ func (m Model) openHover(p *notePane, l noteLink) (Model, tea.Cmd) {
 		m.mo.to(animHover, 0, 1)
 		return m, nil
 	}
-	n := m.resolveLink(p.buf.path, l.target)
+	n := p.buf.note
+	if l.target != "" || l.anchor == "" {
+		n = m.resolveLink(p.buf.path, l.target)
+	}
 	if n == nil {
 		m.statusMsg = "nota não encontrada: " + l.target
 		return m, nil
 	}
-	m.hover = &hoverCard{note: n, from: p}
+	m.hover = &hoverCard{note: n, anchor: l.anchor, from: p}
 	m.mo.to(animHover, 0, 1) // the link grows into its card
 	return m, nil
 }
@@ -79,7 +84,11 @@ func (m Model) hoverOpen(how string) (tea.Model, tea.Cmd) {
 		m.setFocus(h.from)
 	}
 	m.syncFocusOut()
-	return m, m.openNoteIn(h.note, how)
+	cmd := m.openNoteIn(h.note, how)
+	if h.anchor != "" {
+		m.jumpToAnchor(m.ws.focus, h.anchor)
+	}
+	return m, cmd
 }
 
 // renderHover draws the card centred over the notes.
@@ -107,6 +116,11 @@ func (m Model) renderHover(base string) string {
 		b.WriteString(lipgloss.NewStyle().Foreground(t.Separator).Render(strings.Repeat("─", w-4)))
 		b.WriteString("\n")
 		body, _ := readBody(h.note.Path)
+		if h.anchor != "" {
+			if frag, ok := transclude.Fragment(body, h.anchor); ok {
+				body = frag
+			}
+		}
 		src := strings.Split(body, "\n")
 		if len(src) > hoverMaxLines {
 			src = src[:hoverMaxLines]

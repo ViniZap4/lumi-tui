@@ -579,7 +579,7 @@ func (m Model) renderNotePreview(item Item, width, height, innerWidth int) strin
 	case kindKanban:
 		lines = renderBoardPreview(item.Path, innerWidth, rows)
 	default:
-		lines = strings.Split(m.prose.render(item.Note.Content, innerWidth), "\n")
+		lines = m.renderNoteBody(item.Note.Content, item.Path, innerWidth)
 	}
 	off := clamp(m.previewScroll, 0, max(0, len(lines)-rows))
 	end := min(len(lines), off+rows)
