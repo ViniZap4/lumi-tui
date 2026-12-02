@@ -133,11 +133,10 @@ func FuzzEdits(f *testing.F) {
 // them used to absorb those lines as its body (found by the web
 // fast-check properties; same planner shape here).
 //
-// The canonical go/ops cardInsertion does not port that fix from
-// web-client kanban-edits.ts yet (lumi-spec follow-up), so this pins the
-// web behaviour and skips until the spec planner gains it.
+// The canonical go/ops cardInsertion gained that fix in lumi-spec 030c46c
+// (merged as 9b554f1); this test needs go.mod to pin lumi-spec/go at or
+// after it.
 func TestInsertSkipsOrphanIndentedLines(t *testing.T) {
-	t.Skip("go/ops cardInsertion lacks the kanban-edits.ts orphan-indent fix (lumi-spec follow-up)")
 	text := "## A\n- [ ] plain item\n## B\n  indented\n"
 	out := Apply(text, Parse(text).Move(0, 0, 1, 0))
 	b := Parse(out)
