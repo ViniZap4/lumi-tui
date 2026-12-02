@@ -61,9 +61,20 @@ for single-note tools, `note` (path inside the book, `.md` optional).
 - Destructive tools (`lumi_board_delete_card`, `lumi_lane_delete`,
   `lumi_task_delete`, `lumi_canvas_node_remove`, `lumi_canvas_edge_remove`,
   `lumi_undo`) are marked destructive, so Claude Code asks the user first.
-- `needs_confirmation` means a person must confirm in the lumi app (or the
-  CLI). You cannot confirm: stop, tell the user, and do not retry until they
-  say it is confirmed.
+- With an agent token, a destructive write (and any write after the run
+  read a shared book) needs a person's approval. The tool call then waits:
+  lumi tells the user to approve in the lumi app or with
+  `lumi ai approve <id>` in their own terminal, and the call returns when
+  they decide. You cannot approve: never run `lumi ai approve` or
+  `lumi ai deny` yourself (they refuse without a real terminal anyway).
+- `confirmation_denied`: the user said no. Do not retry; ask what they want.
+  `confirmation_expired`: nobody decided within 2 minutes; ask before trying
+  again.
+- `ai_policy_off` / `ai_policy_read_only`: a book admin limited AI on that
+  book. `ai_consent_required` / `ai_consent_denied`: the user has not allowed
+  (or refused) AI on that book. `agent_forbidden`: outside what an agent
+  token may do (another book, members, settings). Tell the user; never work
+  around any of these by editing files or calling the API yourself.
 - `forbidden` means the book is out of this server's scope (`--book`), is a
   read-only mirror, or the account lacks the permission. Do not work around
   it by editing files.

@@ -222,26 +222,63 @@ claude mcp add lumi-leitura -- lumi mcp --read-only     # só leitura: nenhuma f
   gravados com trava + troca atômica; livros com servidor usam
   `POST /api/vaults/:vault/ops` com uma chave de idempotência por chamada.
   Sem rede, a escrita falha (nada fica na fila).
-- **Quem aparece como autor:** sem token de agente, o `lumi mcp` usa a sua
-  sessão do terminal (`lumi login`) e avisa no stderr; o servidor registra
-  as escritas como `op:tui`. Com um token de agente `lpk_`, elas ficam como
-  `ai:mcp`, com o limite e as confirmações de agente do servidor. O token
-  vem de uma variável de ambiente (`--token-env NOME`, com
-  `--token-server URL` se houver mais de um servidor) ou do arquivo
-  `~/.config/lumi/agent-tokens.yaml` (permissão 0600), nunca da linha de
-  comando:
+- **Quem aparece como autor:** livros com servidor usam um **token de
+  agente** `lpk_` (veja abaixo): o servidor registra as escritas como
+  `ai:mcp`, com o limite, a política do livro e as confirmações de agente.
+  Com um token configurado, o `lumi mcp` nunca lê a sua sessão
+  (`tokens.yaml`). Sem token, os livros com servidor ficam de fora (os
+  locais continuam funcionando); `--session` usa a sua sessão do terminal
+  (escritas como `op:tui`, sem confirmação de uma pessoa), mas não é o
+  recomendado. Cada chamada leva `Authorization: Bearer lpk_…` e o
+  cabeçalho `Lumi-Agent-Run` (um id por processo do `lumi mcp`).
 
-  ```yaml
-  tokens:
-    - server: https://lumi-api.exemplo
-      token: lpk_…
-  ```
+### Passo a passo
 
-  Cada chamada leva o cabeçalho `Lumi-Agent-Run` (um id por sessão MCP).
-  Quando o servidor pede confirmação (`needs_confirmation`, para escritas
-  destrutivas ou contaminadas de agentes), o agente não consegue
-  confirmar sozinho: a ferramenta devolve o id do token e quem confirma é
-  você, no app do lumi ou na CLI.
+1. **Crie um token** (com a sua sessão: `lumi login` antes):
+
+   ```bash
+   lumi ai token create --name "Claude Code no Mac" --book Trabalho --scope write --save
+   ```
+
+   - `--book` (repita para mais livros) ou `--all-books`; `--scope read`,
+     `write` (padrão) ou `destructive` (apagar cartões, tarefas, colunas…;
+     sempre com aprovação); `--ttl 90d` (padrão, até `365d`).
+   - O token `lpk_…` aparece **uma vez**. `--save` (ou "S" na pergunta)
+     grava em `~/.config/lumi/agent-tokens.yaml` (0600), um por servidor;
+     o `lumi mcp` lê de lá. Também dá para passar por variável de ambiente
+     (`--token-env NOME`, com `--token-server URL`), nunca pela linha de
+     comando.
+   - Criar o token não é consentimento: a CLI pergunta "Usar IA neste
+     livro?" (Sempre neste livro / Só desta vez / Não), ou use
+     `--consent always|once|never`. Depois: `lumi ai consent list|set|erase|export`.
+   - Livros compartilhados começam com a IA desligada: um administrador do
+     livro liga com `lumi ai policy Trabalho on` (ou `read`, `off`,
+     `default`), e os membros veem o aviso.
+   - `lumi ai token list` lista; `lumi ai token revoke <id>` revoga na hora
+     (e tira do `agent-tokens.yaml`).
+
+2. **Registre no Claude Code:** `claude mcp add lumi -- lumi mcp`.
+
+3. **Aprove o que apaga.** Escritas destrutivas, e qualquer escrita depois
+   que a IA leu um livro compartilhado, esperam a decisão de uma pessoa: a
+   chamada fica aguardando (até 2 minutos), o `lumi mcp` avisa o Claude
+   Code e você aprova no app lumi ou num terminal:
+
+   ```bash
+   lumi ai pending            # o que está esperando
+   lumi ai approve lcf_01J…   # mostra operações, notas e motivos; digite sim
+   lumi ai deny lcf_01J…
+   ```
+
+   `approve` e `deny` só funcionam num terminal de verdade (lêem de
+   `/dev/tty`): a ferramenta Bash do Claude Code não tem um, então o modelo
+   não aprova o próprio pedido. Aprovado, o `lumi mcp` reenvia o mesmo
+   pedido e a ferramenta termina; recusado ou vencido, ela devolve erro e
+   nada muda. Toda alteração da IA volta com um `changeset_id`
+   (`lumi_undo` ou "Desfazer alteração da IA" no app).
+
+   Na CLI, os códigos de saída seguem o `lumi-cli/1`: recusas de IA (403)
+   saem com 8, `needs_confirmation`/`confirmation_pending` com 9.
 - **Skill do Claude Code:** copie `docs/claude-code/skills/lumi/` para
   `~/.claude/skills/lumi/` (ou `.claude/skills/` do projeto). Ela ensina
   a ler antes de escrever, usar endereços, reler num `stale_address`,
