@@ -185,6 +185,68 @@ Um sucesso parcial (207) sai com o código da primeira operação que
 falhou, e o `--json` mostra todos os resultados. `message_pt` é para
 pessoas; agentes leem `code` e `details`.
 
+## Usando com o Claude Code (MCP)
+
+`lumi mcp` é um servidor MCP (stdio) para o Claude Code — ou qualquer
+cliente MCP — ler e editar os seus livros com as mesmas operações da linha
+de comando. O Claude Code usa a sua própria assinatura; o lumi nunca vê
+credencial de modelo.
+
+```bash
+claude mcp add lumi -- lumi mcp                         # todos os livros
+claude mcp add lumi -- lumi mcp --book Trabalho         # só um livro (repita --book para mais)
+claude mcp add lumi-leitura -- lumi mcp --read-only     # só leitura: nenhuma ferramenta de escrita
+```
+
+- **Ferramentas:** uma por operação do registro `lumi-ops/1`, com o nome
+  MCP do registro (`lumi_read_note`, `lumi_board_move_card`,
+  `lumi_toggle_task`, …), o schema dos argumentos e as dicas
+  `readOnlyHint` / `destructiveHint` / `idempotentHint` — por isso o
+  Claude Code pede a sua aprovação antes de apagar cartões, colunas ou
+  tarefas. Mais `lumi_books` (livros), `lumi_changes` (feed de mudanças)
+  e `lumi_undo` (desfaz um changeset). Toda ferramenta aceita `book`; as
+  de uma nota, `note`; as de escrita, `dry_run`.
+- **Resultado:** o mesmo envelope do `--json` (`{ok, data}` ou
+  `{ok:false, error:{code, message_pt, details}}`) como conteúdo
+  estruturado, mais um resumo em texto; `lumi_read_note` mostra o texto
+  com números de linha (para citar `[[livro/nota#L4-L9]]`). Erros voltam
+  como erro de ferramenta, então o modelo relê a nota num
+  `stale_address`.
+- **Recursos:** `lumi://books` e `lumi://book/<livro>/note/<caminho>`.
+  **Prompts:** `summarize`, `ask` (respostas citam `[[livro/nota#Lx-Ly]]`),
+  `document`, `brainstorm`, `plan_sprint`, `write` — no Claude Code,
+  `/mcp__lumi__ask`.
+- **Escopo:** só livros registrados (`lumi books list`); pastas soltas e
+  arquivos fora dos livros ficam de fora. Com `--book`, só aqueles livros.
+- **Execução:** idêntica à da CLI — livros locais são planejados aqui e
+  gravados com trava + troca atômica; livros com servidor usam
+  `POST /api/vaults/:vault/ops` com uma chave de idempotência por chamada.
+  Sem rede, a escrita falha (nada fica na fila).
+- **Quem aparece como autor:** sem token de agente, o `lumi mcp` usa a sua
+  sessão do terminal (`lumi login`) e avisa no stderr; o servidor registra
+  as escritas como `op:tui`. Com um token de agente `lpk_`, elas ficam como
+  `ai:mcp`, com o limite e as confirmações de agente do servidor. O token
+  vem de uma variável de ambiente (`--token-env NOME`, com
+  `--token-server URL` se houver mais de um servidor) ou do arquivo
+  `~/.config/lumi/agent-tokens.yaml` (permissão 0600), nunca da linha de
+  comando:
+
+  ```yaml
+  tokens:
+    - server: https://lumi-api.exemplo
+      token: lpk_…
+  ```
+
+  Cada chamada leva o cabeçalho `Lumi-Agent-Run` (um id por sessão MCP).
+  Quando o servidor pede confirmação (`needs_confirmation`, para escritas
+  destrutivas ou contaminadas de agentes), o agente não consegue
+  confirmar sozinho: a ferramenta devolve o id do token e quem confirma é
+  você, no app do lumi ou na CLI.
+- **Skill do Claude Code:** copie `docs/claude-code/skills/lumi/` para
+  `~/.claude/skills/lumi/` (ou `.claude/skills/` do projeto). Ela ensina
+  a ler antes de escrever, usar endereços, reler num `stale_address`,
+  fazer edições mínimas e citar as notas.
+
 ## Documentation
 
 Full docs at [lumi-note.vercel.app/#/docs](https://lumi-note.vercel.app/#/docs).

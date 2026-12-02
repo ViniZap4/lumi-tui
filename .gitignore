@@ -1,5 +1,5 @@
 # Build binary
-lumi
+/lumi
 
 # OS files
 .DS_Store
