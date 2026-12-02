@@ -110,7 +110,7 @@ func (f *fakeExec) serveOps(w http.ResponseWriter, r *http.Request) {
 	raw, _ := io.ReadAll(r.Body)
 	var req map[string]any
 	if err := json.Unmarshal(raw, &req); err != nil {
-		writeJSON(w, 422, nil, map[string]any{"error": map[string]any{"code": "invalid_args", "message_pt": "corpo inválido"}})
+		writeJSON(w, 422, nil, map[string]any{"error": "invalid_args", "message_pt": "corpo inválido", "results": []any{}})
 		return
 	}
 	f.requests = append(f.requests, req)
@@ -119,7 +119,7 @@ func (f *fakeExec) serveOps(w http.ResponseWriter, r *http.Request) {
 	sha := hex.EncodeToString(sum[:])
 	if e, ok := f.idem[key]; ok {
 		if e.sha != sha {
-			writeJSON(w, 422, nil, map[string]any{"error": map[string]any{"code": "idempotency_mismatch", "message_pt": "outra requisição"}})
+			writeJSON(w, 422, nil, map[string]any{"error": "idempotency_mismatch", "message_pt": "outra requisição", "results": []any{}})
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
@@ -373,6 +373,27 @@ func TestOpRemoteStaleAddress(t *testing.T) {
 	}
 }
 
+// search is a book-wide server op: no note in the request, grep-style
+// human output.
+func TestOpRemoteSearch(t *testing.T) {
+	fx := newFakeExec()
+	fx.override = func(req map[string]any) (int, http.Header, any) {
+		return 200, nil, map[string]any{"results": []any{map[string]any{"ok": true, "op": "search", "result": map[string]any{
+			"hits": []any{map[string]any{"note": "n1", "path": "inbox.md", "line": 3, "text": "- [ ] pão"}}, "truncated": true}}}}
+	}
+	srv := httptest.NewServer(fx)
+	defer srv.Close()
+	seedOpEnv(t, srv.URL)
+	code, out, e := runCLI(t, "search", "pão", "--book", "Work")
+	if code != 0 || out != "inbox.md:3  - [ ] pão\n… mais resultados (use --limit)\n" {
+		t.Fatalf("exit %d %q %s", code, out, e)
+	}
+	sent := fx.requests[0]["ops"].([]any)[0].(map[string]any)
+	if _, has := sent["note"]; has || sent["op"] != "search" || sent["args"].(map[string]any)["query"] != "pão" {
+		t.Fatalf("request %v", sent)
+	}
+}
+
 func TestOpRemotePartialSuccess(t *testing.T) {
 	fx := newFakeExec()
 	fx.override = func(req map[string]any) (int, http.Header, any) {
@@ -384,7 +405,7 @@ func TestOpRemotePartialSuccess(t *testing.T) {
 	srv := httptest.NewServer(fx)
 	defer srv.Close()
 	seedOpEnv(t, srv.URL)
-	code, out, _ := runCLI(t, "op", "sprint.plan", "--book", "Work", "--args", `{"sprint":"s.md","cards":[{"h":"00000000"}]}`, "--json")
+	code, out, _ := runCLI(t, "op", "sprint.plan", "--book", "Work", "--args", `{"sprint":"proj/sprints/s","backlog":"./proj/backlog.md","cards":[{"h":"00000000"}]}`, "--json")
 	if code != 6 {
 		t.Fatalf("207 exit %d %s", code, out)
 	}
@@ -394,8 +415,16 @@ func TestOpRemotePartialSuccess(t *testing.T) {
 	if env.OK || len(data.Results) != 2 || env.Error.Code != "lineage_changed" || data.ChangesetID != "cs_p" {
 		t.Fatalf("%s", out)
 	}
-	if _, has := fx.requests[0]["ops"].([]any)[0].(map[string]any)["note"]; has {
+	sent := fx.requests[0]["ops"].([]any)[0].(map[string]any)
+	if _, has := sent["note"]; has {
 		t.Fatal("a multi-note op must not name a note")
+	}
+	// the executor looks multi-note args up by full book path
+	if a := sent["args"].(map[string]any); a["sprint"] != "proj/sprints/s.md" || a["backlog"] != "proj/backlog.md" {
+		t.Fatalf("multi-note paths not resolved: %v", a)
+	}
+	if code, _, _ := runCLI(t, "op", "sprint.plan", "--book", "Work", "--args", `{"sprint":"../fora","cards":[{"h":"00000000"}]}`); code != 2 {
+		t.Fatalf("a path outside the book: exit %d", code)
 	}
 }
 
@@ -420,7 +449,7 @@ func TestOpRemoteErrorExitCodes(t *testing.T) {
 			if c.code == "rate_limited" {
 				h.Set("Retry-After", "7")
 			}
-			return opStatus[c.code], h, map[string]any{"error": map[string]any{"code": c.code, "message_pt": "x", "details": map[string]any{"confirm_token": "ct_1"}}}
+			return opStatus[c.code], h, map[string]any{"error": c.code, "message_pt": "x", "details": map[string]any{"confirm_token": "ct_1"}, "results": []any{}}
 		}
 		code, out, _ := runCLI(t, "read", "Work/inbox", "--json")
 		env := mustEnvelope(t, out)
@@ -430,6 +459,27 @@ func TestOpRemoteErrorExitCodes(t *testing.T) {
 		if c.code == "rate_limited" && env.Error.Details["retry_after"] != float64(7) {
 			t.Errorf("retry_after %v", env.Error.Details)
 		}
+		// the flat envelope's message_pt and details survive
+		if env.Error.MessagePT != "x" || env.Error.Details["confirm_token"] != "ct_1" {
+			t.Errorf("%s: flat envelope lost message/details: %s", c.code, out)
+		}
+	}
+	// the §13.2-shaped nested object is still read
+	fx.override = func(map[string]any) (int, http.Header, any) {
+		return 409, nil, map[string]any{"error": map[string]any{"code": "stale_address", "message_pt": "mudou"}}
+	}
+	if code, out, _ := runCLI(t, "read", "Work/inbox", "--json"); code != 5 || mustEnvelope(t, out).Error.MessagePT != "mudou" {
+		t.Errorf("nested error: exit %d %s", code, out)
+	}
+	// the route guard in front of the executor: 403 capability_missing
+	// is forbidden (exit 8), its own code kept in details
+	fx.override = func(map[string]any) (int, http.Header, any) {
+		return 403, nil, map[string]any{"error": "capability_missing", "capability": "note.read"}
+	}
+	if code, out, _ := runCLI(t, "read", "Work/inbox", "--json"); code != 8 {
+		t.Errorf("capability_missing: exit %d %s", code, out)
+	} else if e := mustEnvelope(t, out).Error; e.Code != "forbidden" || e.Details["server_code"] != "capability_missing" || e.Details["capability"] != "note.read" {
+		t.Errorf("capability_missing: %s", out)
 	}
 	// classic {"error":"code"} bodies and bare statuses map too
 	fx.override = func(map[string]any) (int, http.Header, any) {

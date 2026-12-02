@@ -185,7 +185,9 @@ func decodeFailure(status int, h http.Header, body []byte) (*cliErr, *opResponse
 		case json.Unmarshal(env.Error, &obj) == nil && obj.Code != "":
 			ce = newCliErr(obj.Code, obj.MessagePT, obj.Details)
 		case json.Unmarshal(env.Error, &s) == nil && s != "":
-			ce = newCliErr(s, env.Detail, env.Details)
+			// The executor's whole-request error (§10.3) and every other
+			// route: flat {"error":"<code>","message_pt"|"detail",…}.
+			ce = newCliErr(s, firstNonEmpty(env.MessagePT, env.Detail), env.Details)
 		}
 	}
 	if ce == nil && env.Code != "" {
@@ -216,6 +218,7 @@ func decodeFailure(status int, h http.Header, body []byte) (*cliErr, *opResponse
 		}
 		ce = newCliErr(code, fmt.Sprintf("%s (HTTP %d)", defaultMessagePT[code], status), nil)
 	}
+	ce = normalizeCode(ce, status, body)
 	if status == http.StatusTooManyRequests || ce.Code == "rate_limited" {
 		if ra := h.Get("Retry-After"); ra != "" {
 			if ce.Details == nil {
@@ -229,6 +232,53 @@ func decodeFailure(status int, h http.Header, body []byte) (*cliErr, *opResponse
 		}
 	}
 	return ce, resp
+}
+
+// normalizeCode maps a code outside the §6 / §13.2 vocabulary to one by
+// HTTP status, so the exit code follows §13.1. The route guards in front
+// of the executor answer with their own codes (`403 capability_missing`
+// for a book the caller cannot read, `400 invalid_vault_id`); the
+// server's code is kept in details.server_code, and the guard's other
+// fields (`capability`) join details.
+func normalizeCode(ce *cliErr, status int, body []byte) *cliErr {
+	if _, known := defaultMessagePT[ce.Code]; known {
+		return ce
+	}
+	code := ""
+	switch status {
+	case http.StatusForbidden:
+		code = "forbidden"
+	case http.StatusNotFound:
+		code = "not_found"
+	case http.StatusBadRequest, http.StatusUnprocessableEntity:
+		code = "invalid_args"
+	case http.StatusConflict:
+		code = "conflict"
+	case http.StatusTooManyRequests:
+		code = "rate_limited"
+	}
+	if code == "" {
+		return ce
+	}
+	d := map[string]any{"server_code": ce.Code}
+	var top map[string]any
+	if json.Unmarshal(body, &top) == nil {
+		for k, v := range top {
+			switch k {
+			case "error", "detail", "message_pt", "details", "results", "code":
+			default:
+				d[k] = v
+			}
+		}
+	}
+	for k, v := range ce.Details {
+		d[k] = v
+	}
+	msg := ce.MessagePT
+	if msg == "" || msg == defaultMessagePT["internal"] {
+		msg = defaultMessagePT[code]
+	}
+	return newCliErr(code, msg, d)
 }
 
 // ---- executor ---------------------------------------------------------------

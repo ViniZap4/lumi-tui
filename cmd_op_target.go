@@ -117,6 +117,34 @@ func resolveOpTarget(bookRef, noteRef string, needNote bool) (*opTarget, *cliErr
 
 func quote(s string) string { return "\"" + s + "\"" }
 
+// multiNoteArgs are the multi-note args that name an existing note
+// (registry `$defs/path`, SPEC-OPS §7.3, §7.5). The planners and the
+// server executor look notes up by their exact book path, extension
+// included; `path` (creates) gets its extension from the planner, and
+// `folder` / `project` are folders.
+var multiNoteArgs = []string{"board", "sprint", "backlog", "next"}
+
+// resolveMultiPaths turns the note names of a multi-note op into full
+// book paths ("sprints/2026-S49" → "sprints/2026-S49.md", "./x" → "x.md")
+// before the op is validated against a server or planned locally.
+func resolveMultiPaths(inv *opInvocation, t *opTarget) *cliErr {
+	if inv.op.Scope != "multi" {
+		return nil
+	}
+	for _, k := range multiNoteArgs {
+		v, ok := inv.args[k].(string)
+		if !ok || strings.TrimSpace(v) == "" {
+			continue
+		}
+		rel := filepath.ToSlash(filepath.Clean(filepath.FromSlash(strings.TrimSpace(v))))
+		if filepath.IsAbs(v) || rel == ".." || strings.HasPrefix(rel, "../") || rel == "." {
+			return usageErr("o caminho %q fica fora do livro", v)
+		}
+		inv.args[k] = withNoteExt(t.root, rel)
+	}
+	return nil
+}
+
 // withNoteExt adds ".md" to a path without a note extension unless a
 // file by that exact name exists.
 func withNoteExt(root, rel string) string {

@@ -515,6 +515,9 @@ func runInvocation(inv *opInvocation, stdout, stderr io.Writer) int {
 	if cerr != nil {
 		return emit(stdout, stderr, inv.jsonOut, nil, cerr, nil)
 	}
+	if cerr := resolveMultiPaths(inv, tgt); cerr != nil {
+		return emit(stdout, stderr, inv.jsonOut, nil, cerr, nil)
+	}
 	var resp *opResponse
 	if tgt.remote() {
 		resp, cerr = execRemote(inv, tgt)
@@ -563,6 +566,10 @@ func printHuman(w io.Writer, inv *opInvocation, resp *opResponse) {
 			}
 		case inv.op.Name == "note.outline":
 			if printOutline(w, r.Result) {
+				continue
+			}
+		case inv.op.Name == "search":
+			if printSearch(w, r.Result) {
 				continue
 			}
 		}
@@ -648,6 +655,37 @@ func printBoard(w io.Writer, res any) bool {
 				fmt.Fprintf(w, "      %s\n", x)
 			}
 		}
+	}
+	return true
+}
+
+// printSearch renders search hits as `path:line  text` (grep style); the
+// server and the local search share the {hits, truncated?} shape.
+func printSearch(w io.Writer, res any) bool {
+	var v struct {
+		Hits []struct {
+			Path  string `json:"path"`
+			Title string `json:"title"`
+			Line  int    `json:"line"`
+			Text  string `json:"text"`
+		} `json:"hits"`
+		Truncated bool `json:"truncated"`
+	}
+	if b, err := json.Marshal(res); err != nil || json.Unmarshal(b, &v) != nil || v.Hits == nil {
+		return false
+	}
+	if len(v.Hits) == 0 {
+		fmt.Fprintln(w, "nada encontrado")
+	}
+	for _, h := range v.Hits {
+		loc := h.Path
+		if h.Line > 0 {
+			loc += ":" + strconv.Itoa(h.Line)
+		}
+		fmt.Fprintf(w, "%s  %s\n", loc, firstNonEmpty(h.Text, h.Title))
+	}
+	if v.Truncated {
+		fmt.Fprintln(w, "… mais resultados (use --limit)")
 	}
 	return true
 }
