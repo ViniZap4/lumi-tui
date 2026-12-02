@@ -1,0 +1,377 @@
+package main
+
+import (
+	"bufio"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/ViniZap4/lumi-spec/go/ops"
+)
+
+// Local-only books (and loose folders) are planned in-process with the
+// canonical go/ops planners in inline frontmatter mode (the text is the
+// whole file) and written with a lock plus an atomic rename (SPEC-OPS
+// §10.7). Each write keeps a local changeset (the inverse edits) so
+// `lumi undo lcs_…` works without a server.
+
+// opToday is the date planners stamp with (tests pin it).
+var opToday = func() string { return time.Now().Format("2006-01-02") }
+
+const maxLocalNote = 4 << 20 // notes larger than this are skipped by multi-note ops and search
+
+func kindOf(rel, text string) string {
+	if strings.HasSuffix(strings.ToLower(rel), ".canvas") {
+		return "canvas"
+	}
+	if ops.IsKanbanText(text) {
+		return "board"
+	}
+	return "markdown"
+}
+
+// opsRun is ops.Run that turns a planner panic into an internal error.
+func opsRun(name, text string, args json.RawMessage, ctx ops.Ctx) (out *ops.Output, oerr *ops.OpError) {
+	defer func() {
+		if r := recover(); r != nil {
+			out, oerr = nil, &ops.OpError{Code: "internal", Message: fmt.Sprint("planner panic: ", r)}
+		}
+	}()
+	return ops.Run(name, text, args, ctx)
+}
+
+func opsRunMulti(name string, in ops.MultiIn, args json.RawMessage, ctx ops.Ctx) (out *ops.MultiOutput, oerr *ops.OpError) {
+	defer func() {
+		if r := recover(); r != nil {
+			out, oerr = nil, &ops.OpError{Code: "internal", Message: fmt.Sprint("planner panic: ", r)}
+		}
+	}()
+	return ops.RunMulti(name, in, args, ctx)
+}
+
+func fromOpError(e *ops.OpError) *cliErr {
+	msg := defaultMessagePT[e.Code]
+	if e.Message != "" {
+		if msg != "" {
+			msg += " (" + e.Message + ")"
+		} else {
+			msg = e.Message
+		}
+	}
+	return newCliErr(e.Code, msg, e.Details)
+}
+
+// execLocal runs an op on a local book or folder.
+func execLocal(inv *opInvocation, t *opTarget) (*opResponse, *cliErr) {
+	if t.root == "" {
+		return nil, usageErr("o livro não tem pasta neste dispositivo")
+	}
+	if inv.op.Executor == "server" {
+		return localSearch(inv, t)
+	}
+	raw, err := json.Marshal(inv.args)
+	if err != nil {
+		return nil, newCliErr("internal", err.Error(), nil)
+	}
+	unlock, lerr := lockBook(t.root)
+	if lerr != nil {
+		return nil, newCliErr("conflict", "outro processo do lumi está escrevendo neste livro: "+lerr.Error(), nil)
+	}
+	defer unlock()
+	key := newULID()
+	ctx := ops.Ctx{Frontmatter: ops.FrontmatterInline, Today: opToday(), Seed: key + "#0", Path: t.rel}
+	resp := &opResponse{Local: true, DryRun: inv.dryRun}
+	if inv.op.Scope == "note" {
+		return resp, execLocalNote(inv, t, raw, ctx, resp)
+	}
+	return resp, execLocalMulti(inv, t, raw, ctx, resp)
+}
+
+func execLocalNote(inv *opInvocation, t *opTarget, raw json.RawMessage, ctx ops.Ctx, resp *opResponse) *cliErr {
+	abs := filepath.Join(t.root, filepath.FromSlash(t.rel))
+	data, err := os.ReadFile(abs)
+	if err != nil {
+		return newCliErr("not_found", "nota "+quote(t.rel)+" não encontrada", nil)
+	}
+	text := string(data)
+	ctx.Kind = kindOf(t.rel, text)
+	out, oerr := opsRun(inv.op.Name, text, raw, ctx)
+	if oerr != nil {
+		return fromOpError(oerr)
+	}
+	r := opResult{OK: true, Op: inv.op.Name, Note: t.rel, Result: out.Result}
+	if inv.dryRun || inv.includeEdits {
+		r.Edits, r.Inverse = out.Edits, out.Inverse
+	}
+	if inv.op.Read || inv.dryRun || len(out.Edits) == 0 {
+		resp.Results = append(resp.Results, r)
+		return nil
+	}
+	next, err := ops.ApplyWire(text, out.Edits)
+	if err != nil {
+		return newCliErr("internal", "edits inválidas: "+err.Error(), nil)
+	}
+	if err := writeNoteAtomic(abs, text, next, false); err != nil {
+		return err
+	}
+	cs := &localChangeset{ID: "lcs_" + newULID(), CreatedAt: time.Now().UTC(), Root: t.root, Ops: []string{inv.op.Name},
+		Steps: []localStep{{Note: t.rel, Edits: out.Edits, Inverse: out.Inverse}}}
+	if t.book != nil {
+		cs.Book = t.book.ID
+	}
+	if saveChangeset(cs) == nil {
+		resp.ChangesetID = cs.ID
+	}
+	resp.Results = append(resp.Results, r)
+	return nil
+}
+
+func execLocalMulti(inv *opInvocation, t *opTarget, raw json.RawMessage, ctx ops.Ctx, resp *opResponse) *cliErr {
+	in, err := loadBookNotes(t.root)
+	if err != nil {
+		return newCliErr("internal", "ler o livro: "+err.Error(), nil)
+	}
+	ctx.Path = ""
+	out, oerr := opsRunMulti(inv.op.Name, in, raw, ctx)
+	if oerr != nil {
+		return fromOpError(oerr)
+	}
+	r := opResult{OK: true, Op: inv.op.Name, Result: out.Result}
+	for _, s := range out.Steps {
+		r.Notes = append(r.Notes, s.Note)
+	}
+	if inv.dryRun || inv.includeEdits {
+		r.Steps = out.Steps
+	}
+	if inv.op.Read || inv.dryRun || len(out.Steps) == 0 {
+		resp.Results = append(resp.Results, r)
+		return nil
+	}
+	cs := &localChangeset{ID: "lcs_" + newULID(), CreatedAt: time.Now().UTC(), Root: t.root, Ops: []string{inv.op.Name}}
+	if t.book != nil {
+		cs.Book = t.book.ID
+	}
+	// steps run in order: inserts before deletes (§4.4)
+	for i, s := range out.Steps {
+		rel := s.Note
+		if !safeRel(rel) {
+			return newCliErr("invalid_args", "caminho fora do livro: "+rel, nil)
+		}
+		abs := filepath.Join(t.root, filepath.FromSlash(rel))
+		cur := ""
+		if !s.Create {
+			cur = in.Notes[rel].Text
+		}
+		next, aerr := ops.ApplyWire(cur, s.Edits)
+		if aerr != nil {
+			return newCliErr("internal", "edits inválidas: "+aerr.Error(), nil)
+		}
+		if werr := writeNoteAtomic(abs, cur, next, s.Create); werr != nil {
+			if i > 0 {
+				// earlier steps stay applied, like a 207: keep their undo
+				if saveChangeset(cs) == nil {
+					resp.ChangesetID = cs.ID
+				}
+				werr.Details = map[string]any{"applied": cs.notes()}
+			}
+			return werr
+		}
+		cs.Steps = append(cs.Steps, localStep{Note: rel, Create: s.Create, Edits: s.Edits, Inverse: s.Inverse})
+	}
+	if saveChangeset(cs) == nil {
+		resp.ChangesetID = cs.ID
+	}
+	resp.Results = append(resp.Results, r)
+	return nil
+}
+
+func safeRel(rel string) bool {
+	c := filepath.ToSlash(filepath.Clean(filepath.FromSlash(rel)))
+	return rel != "" && !filepath.IsAbs(rel) && c != ".." && !strings.HasPrefix(c, "../") && !strings.Contains(rel, "\\")
+}
+
+// loadBookNotes reads every note (.md, .canvas) of a book for the
+// multi-note planners, skipping dot folders and oversized files.
+func loadBookNotes(root string) (ops.MultiIn, error) {
+	in := ops.MultiIn{Notes: map[string]ops.NoteIn{}}
+	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		name := d.Name()
+		if p != root && strings.HasPrefix(name, ".") {
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if d.IsDir() {
+			return nil
+		}
+		low := strings.ToLower(name)
+		if !strings.HasSuffix(low, ".md") && !strings.HasSuffix(low, ".canvas") {
+			return nil
+		}
+		rel, rerr := filepath.Rel(root, p)
+		if rerr != nil {
+			return nil
+		}
+		rel = filepath.ToSlash(rel)
+		if info, ierr := d.Info(); ierr == nil && info.Size() > maxLocalNote {
+			in.Paths = append(in.Paths, rel)
+			return nil
+		}
+		data, rerr := os.ReadFile(p)
+		if rerr != nil {
+			return nil
+		}
+		in.Notes[rel] = ops.NoteIn{Text: string(data), Kind: kindOf(rel, string(data))}
+		return nil
+	})
+	return in, err
+}
+
+// writeNoteAtomic replaces abs with next when it still holds prev (or,
+// for a create, when it does not exist), through a temp file and a
+// rename in the same folder. The file mode is kept.
+func writeNoteAtomic(abs, prev, next string, create bool) *cliErr {
+	mode := fs.FileMode(0o644)
+	if create {
+		if _, err := os.Lstat(abs); err == nil {
+			return newCliErr("conflict", "a nota já existe: "+abs, nil)
+		}
+		if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
+			return newCliErr("internal", err.Error(), nil)
+		}
+	} else {
+		st, err := os.Stat(abs)
+		if err != nil {
+			return newCliErr("not_found", "a nota sumiu: "+abs, nil)
+		}
+		mode = st.Mode().Perm()
+		cur, err := os.ReadFile(abs)
+		if err != nil || string(cur) != prev {
+			return newCliErr("conflict", "a nota mudou durante a operação; rode de novo", nil)
+		}
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(abs), "."+filepath.Base(abs)+".lumi-op-*")
+	if err != nil {
+		return newCliErr("internal", err.Error(), nil)
+	}
+	tmpName := tmp.Name()
+	_, werr := tmp.WriteString(next)
+	if werr == nil {
+		werr = tmp.Sync()
+	}
+	if cerr := tmp.Close(); werr == nil {
+		werr = cerr
+	}
+	if werr == nil {
+		werr = os.Chmod(tmpName, mode)
+	}
+	if werr == nil {
+		werr = os.Rename(tmpName, abs)
+	}
+	if werr != nil {
+		_ = os.Remove(tmpName)
+		return newCliErr("internal", werr.Error(), nil)
+	}
+	return nil
+}
+
+// lockBook serialises lumi CLI writers on one book folder. The lock file
+// lives in the user cache dir, never inside the book.
+func lockBook(root string) (func(), error) {
+	dir, err := os.UserCacheDir()
+	if err != nil {
+		return nil, err
+	}
+	dir = filepath.Join(dir, "lumi", "locks")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	sum := sha256.Sum256([]byte(filepath.Clean(root)))
+	return acquireOpLock(filepath.Join(dir, hex.EncodeToString(sum[:8])+".lock"), 10*time.Second)
+}
+
+// ---- local search -------------------------------------------------------------
+
+// localSearch is `search` for a local book: the server op has no text
+// planner, so the CLI scans the files (text: lines containing the query,
+// case-insensitive; title: file names and `title:`; tag: `#tag` or
+// frontmatter tags; link: [[target]]).
+func localSearch(inv *opInvocation, t *opTarget) (*opResponse, *cliErr) {
+	q, _ := inv.args["query"].(string)
+	mode, _ := inv.args["mode"].(string)
+	if mode == "" {
+		mode = "text"
+	}
+	limit := 20
+	if l, ok := inv.args["limit"]; ok {
+		var n int
+		if json.Unmarshal([]byte(fmt.Sprint(l)), &n) == nil && n > 0 {
+			limit = n
+		}
+	}
+	in, err := loadBookNotes(t.root)
+	if err != nil {
+		return nil, newCliErr("internal", err.Error(), nil)
+	}
+	paths := make([]string, 0, len(in.Notes))
+	for p := range in.Notes {
+		paths = append(paths, p)
+	}
+	sort.Strings(paths)
+	ql := strings.ToLower(strings.TrimPrefix(q, "#"))
+	type hit struct {
+		Path string `json:"path"`
+		Line int    `json:"line,omitempty"`
+		Text string `json:"text,omitempty"`
+	}
+	hits := []hit{}
+	for _, p := range paths {
+		if len(hits) >= limit {
+			break
+		}
+		text := in.Notes[p].Text
+		switch mode {
+		case "title":
+			title := strings.TrimSuffix(filepath.Base(p), filepath.Ext(p))
+			if v, ok := ops.ReadFrontmatter(text)["title"].(string); ok {
+				title = v
+			}
+			if strings.Contains(strings.ToLower(title), ql) {
+				hits = append(hits, hit{Path: p, Text: title})
+			}
+			continue
+		}
+		sc := bufio.NewScanner(strings.NewReader(text))
+		sc.Buffer(make([]byte, 0, 64<<10), maxLocalNote)
+		n := 0
+		for sc.Scan() && len(hits) < limit {
+			n++
+			line := sc.Text()
+			low := strings.ToLower(line)
+			var ok bool
+			switch mode {
+			case "tag":
+				ok = strings.Contains(low, "#"+ql) || strings.TrimSpace(low) == "- "+ql
+			case "link":
+				ok = strings.Contains(low, "[["+ql)
+			default:
+				ok = strings.Contains(low, ql)
+			}
+			if ok {
+				hits = append(hits, hit{Path: p, Line: n, Text: strings.TrimSpace(line)})
+			}
+		}
+	}
+	return &opResponse{Local: true, Results: []opResult{{OK: true, Op: "search", Result: map[string]any{"hits": hits}}}}, nil
+}

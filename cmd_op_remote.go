@@ -1,0 +1,295 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/vinizap/lumi/tui-client/account"
+	"github.com/vinizap/lumi/tui-client/books"
+)
+
+// Test hooks.
+var (
+	opHTTP       = &http.Client{Timeout: 60 * time.Second}
+	opRetryDelay = func(attempt int) time.Duration { return time.Duration(attempt*attempt) * 300 * time.Millisecond }
+	opAttempts   = 3
+)
+
+// ---- ULID -------------------------------------------------------------------
+
+const crockford = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+
+// newULID is a ULID (48-bit ms time + 80 random bits, Crockford base32):
+// the idempotency key the CLI mints per call (SPEC-OPS §10.4).
+func newULID() string {
+	var b [16]byte
+	ms := uint64(time.Now().UnixMilli())
+	for i := 5; i >= 0; i-- {
+		b[i] = byte(ms)
+		ms >>= 8
+	}
+	if _, err := rand.Read(b[6:]); err != nil {
+		panic("crypto/rand: " + err.Error())
+	}
+	// 128 bits → 26 chars, 5 bits each, the first char takes 3 bits
+	var out [26]byte
+	var acc uint64
+	var accBits uint
+	pos := 0
+	// leading 2 pad bits make 130 = 26*5
+	acc, accBits = 0, 2
+	for _, x := range b {
+		acc = acc<<8 | uint64(x)
+		accBits += 8
+		for accBits >= 5 {
+			accBits -= 5
+			out[pos] = crockford[(acc>>accBits)&31]
+			pos++
+		}
+	}
+	return string(out[:pos])
+}
+
+// ---- session -------------------------------------------------------------------
+
+// opSession is an authenticated client for one bound book's server.
+type opSession struct {
+	server string
+	user   string
+	token  string
+}
+
+func sessionFor(server, username string) (*opSession, *cliErr) {
+	f, err := account.Load()
+	if err != nil {
+		return nil, newCliErr("internal", "accounts.yaml: "+err.Error(), nil)
+	}
+	acc, err := f.Resolve(server, username)
+	switch {
+	case errors.Is(err, account.ErrAmbiguousAccount):
+		return nil, usageErr("%s tem mais de uma conta; passe --account <usuário>", server)
+	case err != nil:
+		return nil, newCliErr("auth", "nenhuma conta conectada em "+server+": rode lumi login "+server, map[string]any{"server": server})
+	}
+	if acc.Token == "" {
+		return nil, newCliErr("auth", "este terminal não tem sessão como "+acc.Username+" em "+server+": rode lumi login "+server+" (ou lumi accounts link)", map[string]any{"server": server})
+	}
+	return &opSession{server: server, user: acc.Username, token: acc.Token}, nil
+}
+
+func bookSession(b *books.Book, accountFlag string) (*opSession, *cliErr) {
+	user := b.Account
+	if accountFlag != "" {
+		user = accountFlag
+	}
+	return sessionFor(b.ServerURL, user)
+}
+
+// do sends one request, retrying transport failures and 502/503/504
+// with the same body (the idempotency key makes that safe). It returns
+// the status and body; a network failure after the last try is offline.
+func (s *opSession) do(method, path string, body any) (int, http.Header, []byte, *cliErr) {
+	u, err := url.Parse(s.server)
+	if err != nil {
+		return 0, nil, nil, usageErr("URL do servidor inválida: %v", err)
+	}
+	pathPart, query, _ := strings.Cut(path, "?")
+	u.Path = strings.TrimRight(u.Path, "/") + pathPart
+	u.RawQuery = query
+	var payload []byte
+	if body != nil {
+		payload, err = json.Marshal(body)
+		if err != nil {
+			return 0, nil, nil, newCliErr("internal", err.Error(), nil)
+		}
+	}
+	var lastErr error
+	for attempt := 0; attempt < opAttempts; attempt++ {
+		if attempt > 0 {
+			time.Sleep(opRetryDelay(attempt))
+		}
+		var rd io.Reader
+		if payload != nil {
+			rd = bytes.NewReader(payload)
+		}
+		req, err := http.NewRequestWithContext(context.Background(), method, u.String(), rd)
+		if err != nil {
+			return 0, nil, nil, newCliErr("internal", err.Error(), nil)
+		}
+		req.Header.Set("Accept", "application/json")
+		if payload != nil {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		req.Header.Set("X-Lumi-Token", s.token)
+		resp, err := opHTTP.Do(req)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		data, rerr := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
+		resp.Body.Close()
+		if rerr != nil {
+			lastErr = rerr
+			continue
+		}
+		switch resp.StatusCode {
+		case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+			lastErr = fmt.Errorf("HTTP %d", resp.StatusCode)
+			if attempt < opAttempts-1 {
+				continue
+			}
+		}
+		return resp.StatusCode, resp.Header, data, nil
+	}
+	return 0, nil, nil, newCliErr("offline", "servidor "+s.server+" inacessível: "+errString(lastErr), map[string]any{"server": s.server})
+}
+
+func errString(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
+}
+
+// decodeFailure turns a non-2xx response into a cliErr. It accepts the
+// §13.2 shape {"error":{code,message_pt,details}}, the server's classic
+// {"error":"code","detail":"…"}, and a §10.3 body whose results failed.
+func decodeFailure(status int, h http.Header, body []byte) (*cliErr, *opResponse) {
+	if status == http.StatusUnauthorized {
+		return newCliErr("auth", "sessão expirada ou revogada: rode lumi login", nil), nil
+	}
+	var env struct {
+		Error     json.RawMessage `json:"error"`
+		Detail    string          `json:"detail"`
+		Code      string          `json:"code"`
+		MessagePT string          `json:"message_pt"`
+		Details   map[string]any  `json:"details"`
+		Results   []opResult      `json:"results"`
+	}
+	_ = json.Unmarshal(body, &env)
+	var ce *cliErr
+	if len(env.Error) > 0 {
+		var obj cliErr
+		var s string
+		switch {
+		case json.Unmarshal(env.Error, &obj) == nil && obj.Code != "":
+			ce = newCliErr(obj.Code, obj.MessagePT, obj.Details)
+		case json.Unmarshal(env.Error, &s) == nil && s != "":
+			ce = newCliErr(s, env.Detail, env.Details)
+		}
+	}
+	if ce == nil && env.Code != "" {
+		ce = newCliErr(env.Code, env.MessagePT, env.Details)
+	}
+	var resp *opResponse
+	if len(env.Results) > 0 {
+		resp = &opResponse{Results: env.Results}
+		if ce == nil {
+			ce = resp.firstFailure()
+		}
+	}
+	if ce == nil {
+		code := "internal"
+		switch status {
+		case http.StatusForbidden:
+			code = "forbidden"
+		case http.StatusNotFound:
+			code = "not_found"
+		case http.StatusConflict:
+			code = "conflict"
+		case http.StatusUnprocessableEntity, http.StatusBadRequest:
+			code = "invalid_args"
+		case http.StatusTooManyRequests:
+			code = "rate_limited"
+		case http.StatusGone:
+			code = "resync_required"
+		}
+		ce = newCliErr(code, fmt.Sprintf("%s (HTTP %d)", defaultMessagePT[code], status), nil)
+	}
+	if status == http.StatusTooManyRequests || ce.Code == "rate_limited" {
+		if ra := h.Get("Retry-After"); ra != "" {
+			if ce.Details == nil {
+				ce.Details = map[string]any{}
+			}
+			if n, err := strconv.Atoi(ra); err == nil {
+				ce.Details["retry_after"] = n
+			} else {
+				ce.Details["retry_after"] = ra
+			}
+		}
+	}
+	return ce, resp
+}
+
+// ---- executor ---------------------------------------------------------------
+
+// execRemote runs an op on a bound book through POST /api/vaults/:vault/ops.
+func execRemote(inv *opInvocation, t *opTarget) (*opResponse, *cliErr) {
+	s, cerr := bookSession(t.book, inv.account)
+	if cerr != nil {
+		return nil, cerr
+	}
+	op := map[string]any{"op": inv.op.Name, "args": inv.args}
+	if inv.op.Scope == "note" {
+		op["note"] = t.noteRef()
+	}
+	key := newULID()
+	body := map[string]any{"idempotency_key": key, "dry_run": inv.dryRun, "ops": []any{op}}
+	if inv.confirm != "" {
+		body["confirm_token"] = inv.confirm
+	}
+	if inv.includeEdits {
+		body["include_edits"] = true
+	}
+	status, h, data, cerr := s.do(http.MethodPost, "/api/vaults/"+t.book.VaultID+"/ops", body)
+	if cerr != nil {
+		return nil, cerr
+	}
+	if status != http.StatusOK && status != http.StatusMultiStatus {
+		ce, resp := decodeFailure(status, h, data)
+		return resp, ce
+	}
+	var resp opResponse
+	if err := json.Unmarshal(data, &resp); err != nil {
+		return nil, newCliErr("internal", "resposta do servidor ilegível: "+err.Error(), nil)
+	}
+	resp.DryRun = resp.DryRun || inv.dryRun
+	for i := range resp.Results {
+		resp.Results[i].Op = inv.op.Name
+		if resp.Results[i].Note == "" && inv.op.Scope == "note" {
+			resp.Results[i].Note = t.rel
+		}
+	}
+	if resp.ChangesetID != "" && !inv.dryRun {
+		_ = saveChangeset(&localChangeset{ID: resp.ChangesetID, CreatedAt: time.Now().UTC(),
+			Server: s.server, Account: s.user, Vault: t.book.VaultID, Book: t.book.ID, Ops: []string{inv.op.Name}})
+	}
+	return &resp, nil
+}
+
+// revertRemote is POST /api/changesets/:id/revert (SPEC-OPS §12).
+func revertRemote(s *opSession, id string) (*opResponse, *cliErr) {
+	status, h, data, cerr := s.do(http.MethodPost, "/api/changesets/"+id+"/revert", map[string]any{})
+	if cerr != nil {
+		return nil, cerr
+	}
+	if status != http.StatusOK && status != http.StatusMultiStatus {
+		ce, resp := decodeFailure(status, h, data)
+		return resp, ce
+	}
+	var resp opResponse
+	if err := json.Unmarshal(data, &resp); err != nil {
+		return nil, newCliErr("internal", "resposta do servidor ilegível: "+err.Error(), nil)
+	}
+	return &resp, nil
+}

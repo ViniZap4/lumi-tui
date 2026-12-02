@@ -13,6 +13,7 @@ import (
 	"github.com/vinizap/lumi/tui-client/account"
 	"github.com/vinizap/lumi/tui-client/books"
 	"github.com/vinizap/lumi/tui-client/feed"
+	"github.com/vinizap/lumi/tui-client/internal/opsreg"
 	"github.com/vinizap/lumi/tui-client/ui"
 	"github.com/vinizap/lumi/tui-client/vim"
 )
@@ -36,6 +37,11 @@ Usage:
   lumi vault transfer <url>/<slug> <username>   hand vault ownership to a member (v3)
   lumi vault copy <url>/<slug> <recipient>      share an independent copy (v3)
   lumi open [<book>[/<note>]] [--web]   open in the Lumi app (macOS) or the web client
+  lumi read|outline|board|search|append|card …|task …   read and edit notes (lumi-cli/1)
+  lumi op <name> --args '{…}' [--json]   run any lumi-ops/1 operation (lumi op --list)
+  lumi changes <book> [--after N]        the book's change feed
+  lumi undo <changeset_id>               revert a change made with lumi op
+  lumi help op [<name>]                  operations, arguments and exit codes
   lumi --reduce-motion ...   no animation frames (also REDUCE_MOTION=1 or the setting)
   lumi --help, -h            show this help
   lumi --version, -v         print version
@@ -63,6 +69,19 @@ func main() {
 			os.Exit(runVaultCmd(os.Args[2:], os.Stdout, os.Stderr))
 		case "open":
 			os.Exit(runOpenCmd(os.Args[2:], os.Stdout, os.Stderr))
+		case "op":
+			os.Exit(runOpCmd(os.Args[2:], os.Stdout, os.Stderr))
+		case "changes":
+			os.Exit(runChangesCmd(os.Args[2:], os.Stdout, os.Stderr))
+		case "undo":
+			os.Exit(runUndoCmd(os.Args[2:], os.Stdout, os.Stderr))
+		case "help":
+			if len(os.Args) >= 3 && os.Args[2] == "op" {
+				os.Exit(runHelpOp(os.Args[3:], os.Stdout, os.Stderr))
+			}
+		}
+		if isSugarVerb(os.Args[1:]) {
+			os.Exit(runSugarCmd(os.Args[1:], os.Stdout, os.Stderr))
 		}
 	}
 
@@ -251,4 +270,19 @@ func takeReduceMotion(args []string) []string {
 		out = append(out, a)
 	}
 	return out
+}
+
+// isSugarVerb reports whether args start with a registry CLI verb
+// (`lumi read`, `lumi card move`, …). A lone word that names an existing
+// file or folder keeps opening it (`lumi board` in a folder named board).
+func isSugarVerb(args []string) bool {
+	if len(args) == 0 || !opsreg.Load().IsCLIWord(args[0]) {
+		return false
+	}
+	if len(args) == 1 {
+		if _, err := os.Stat(args[0]); err == nil {
+			return false
+		}
+	}
+	return true
 }
