@@ -42,6 +42,7 @@ Usage:
   lumi changes <book> [--after N]        the book's change feed
   lumi undo <changeset_id>               revert a change made with lumi op
   lumi help op [<name>]                  operations, arguments and exit codes
+  lumi mcp [--read-only] [--book B]      MCP server on stdio (claude mcp add lumi -- lumi mcp)
   lumi --reduce-motion ...   no animation frames (also REDUCE_MOTION=1 or the setting)
   lumi --help, -h            show this help
   lumi --version, -v         print version
@@ -75,6 +76,8 @@ func main() {
 			os.Exit(runChangesCmd(os.Args[2:], os.Stdout, os.Stderr))
 		case "undo":
 			os.Exit(runUndoCmd(os.Args[2:], os.Stdout, os.Stderr))
+		case "mcp":
+			os.Exit(runMcpCmd(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
 		case "help":
 			if len(os.Args) >= 3 && os.Args[2] == "op" {
 				os.Exit(runHelpOp(os.Args[3:], os.Stdout, os.Stderr))

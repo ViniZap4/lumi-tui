@@ -196,6 +196,9 @@ type opInvocation struct {
 	dryRun       bool
 	jsonOut      bool
 	includeEdits bool
+	// auth overrides the credentials for bound books (lumi mcp: an lpk_
+	// agent token and the Lumi-Agent-Run header); nil = the TUI session.
+	auth *remoteAuth
 }
 
 // primaryArg is the argument a sugar verb's trailing words fill
@@ -515,18 +518,7 @@ func runInvocation(inv *opInvocation, stdout, stderr io.Writer) int {
 	if cerr != nil {
 		return emit(stdout, stderr, inv.jsonOut, nil, cerr, nil)
 	}
-	if cerr := resolveMultiPaths(inv, tgt); cerr != nil {
-		return emit(stdout, stderr, inv.jsonOut, nil, cerr, nil)
-	}
-	var resp *opResponse
-	if tgt.remote() {
-		resp, cerr = execRemote(inv, tgt)
-	} else {
-		resp, cerr = execLocal(inv, tgt)
-	}
-	if cerr == nil && resp != nil {
-		cerr = resp.firstFailure()
-	}
+	resp, cerr := executeInvocation(inv, tgt)
 	var data any
 	if resp != nil && (len(resp.Results) > 0 || resp.ChangesetID != "") {
 		data = resp
@@ -536,6 +528,27 @@ func runInvocation(inv *opInvocation, stdout, stderr io.Writer) int {
 			printHuman(w, inv, resp)
 		}
 	})
+}
+
+// executeInvocation runs a parsed op on a resolved target: the server
+// executor for bound books, the in-process planners for local ones. It is
+// the one execution path of the CLI verbs and of lumi mcp. The error is
+// the request's, else the first failed result's (§13.1).
+func executeInvocation(inv *opInvocation, tgt *opTarget) (*opResponse, *cliErr) {
+	if cerr := resolveMultiPaths(inv, tgt); cerr != nil {
+		return nil, cerr
+	}
+	var resp *opResponse
+	var cerr *cliErr
+	if tgt.remote() {
+		resp, cerr = execRemote(inv, tgt)
+	} else {
+		resp, cerr = execLocal(inv, tgt)
+	}
+	if cerr == nil && resp != nil {
+		cerr = resp.firstFailure()
+	}
+	return resp, cerr
 }
 
 // ---- human output ---------------------------------------------------------

@@ -67,6 +67,52 @@ type opSession struct {
 	server string
 	user   string
 	token  string
+	// bearer sends the token as Authorization: Bearer (lpk_ agent tokens)
+	// instead of X-Lumi-Token (the TUI session).
+	bearer bool
+	// agentRun is the Lumi-Agent-Run header (one ULID per MCP session).
+	agentRun string
+}
+
+// remoteAuth is how a long-lived caller (lumi mcp) authenticates on bound
+// books: an lpk_ agent token per server (origin ai:<runtime>), else the
+// user's TUI session (origin op:tui), plus the agent-run id it stamps on
+// every request.
+type remoteAuth struct {
+	run    string
+	tokens map[string]string // serverKey(url) → lpk_ token
+}
+
+// serverKey normalises a server URL for token lookup (scheme and host
+// case, trailing slash).
+func serverKey(raw string) string {
+	raw = strings.TrimRight(strings.TrimSpace(raw), "/")
+	if u, err := url.Parse(raw); err == nil && u.Host != "" {
+		u.Scheme = strings.ToLower(u.Scheme)
+		u.Host = strings.ToLower(u.Host)
+		return u.String()
+	}
+	return raw
+}
+
+// agentToken is the lpk_ token for server ("" when none).
+func (a *remoteAuth) agentToken(server string) string {
+	if a == nil {
+		return ""
+	}
+	return a.tokens[serverKey(server)]
+}
+
+// sessionWith is sessionFor, overridden by an agent token for that server.
+func sessionWith(server, username string, auth *remoteAuth) (*opSession, *cliErr) {
+	if tok := auth.agentToken(server); tok != "" {
+		return &opSession{server: server, token: tok, bearer: true, agentRun: auth.run}, nil
+	}
+	s, cerr := sessionFor(server, username)
+	if s != nil && auth != nil {
+		s.agentRun = auth.run
+	}
+	return s, cerr
 }
 
 func sessionFor(server, username string) (*opSession, *cliErr) {
@@ -87,12 +133,12 @@ func sessionFor(server, username string) (*opSession, *cliErr) {
 	return &opSession{server: server, user: acc.Username, token: acc.Token}, nil
 }
 
-func bookSession(b *books.Book, accountFlag string) (*opSession, *cliErr) {
+func bookSession(b *books.Book, accountFlag string, auth *remoteAuth) (*opSession, *cliErr) {
 	user := b.Account
 	if accountFlag != "" {
 		user = accountFlag
 	}
-	return sessionFor(b.ServerURL, user)
+	return sessionWith(b.ServerURL, user, auth)
 }
 
 // do sends one request, retrying transport failures and 502/503/504
@@ -130,7 +176,14 @@ func (s *opSession) do(method, path string, body any) (int, http.Header, []byte,
 		if payload != nil {
 			req.Header.Set("Content-Type", "application/json")
 		}
-		req.Header.Set("X-Lumi-Token", s.token)
+		if s.bearer {
+			req.Header.Set("Authorization", "Bearer "+s.token)
+		} else {
+			req.Header.Set("X-Lumi-Token", s.token)
+		}
+		if s.agentRun != "" {
+			req.Header.Set("Lumi-Agent-Run", s.agentRun)
+		}
 		resp, err := opHTTP.Do(req)
 		if err != nil {
 			lastErr = err
@@ -285,7 +338,7 @@ func normalizeCode(ce *cliErr, status int, body []byte) *cliErr {
 
 // execRemote runs an op on a bound book through POST /api/vaults/:vault/ops.
 func execRemote(inv *opInvocation, t *opTarget) (*opResponse, *cliErr) {
-	s, cerr := bookSession(t.book, inv.account)
+	s, cerr := bookSession(t.book, inv.account, inv.auth)
 	if cerr != nil {
 		return nil, cerr
 	}

@@ -192,46 +192,7 @@ func runUndoCmd(args []string, stdout, stderr io.Writer) int {
 	if id == "" || !reChangesetID.MatchString(id) {
 		return emit(stdout, stderr, jsonOut, nil, usageErr("diga o id do changeset (lumi undo <id>)"), nil)
 	}
-	cs, _ := loadChangeset(id)
-	var resp *opResponse
-	var cerr *cliErr
-	if strings.HasPrefix(id, "lcs_") {
-		if cs == nil {
-			return emit(stdout, stderr, jsonOut, nil, newCliErr("not_found", "changeset local "+id+" não encontrado (expira em 30 dias)", nil), nil)
-		}
-		resp, cerr = revertLocal(cs)
-	} else {
-		server, user := "", acct
-		if cs != nil && cs.Server != "" {
-			server = cs.Server
-			if user == "" {
-				user = cs.Account
-			}
-		} else {
-			t, terr := resolveOpTarget(bookRef, "", false)
-			if terr != nil {
-				return emit(stdout, stderr, jsonOut, nil, terr, nil)
-			}
-			if !t.remote() {
-				return emit(stdout, stderr, jsonOut, nil, usageErr("%s não é um livro de servidor; diga --book", t.bookName()), nil)
-			}
-			server = t.book.ServerURL
-			if user == "" {
-				user = t.book.Account
-			}
-		}
-		s, serr := sessionFor(server, user)
-		if serr != nil {
-			return emit(stdout, stderr, jsonOut, nil, serr, nil)
-		}
-		resp, cerr = revertRemote(s, id)
-		if cerr == nil && resp != nil && resp.firstFailure() == nil {
-			removeChangeset(id)
-		}
-	}
-	if cerr == nil && resp != nil {
-		cerr = resp.firstFailure()
-	}
+	resp, cerr := undoChangeset(id, bookRef, acct, nil)
 	var data any
 	if resp != nil && len(resp.Results) > 0 {
 		data = resp
@@ -249,6 +210,56 @@ func runUndoCmd(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintf(w, "refazer: lumi undo %s\n", resp.ChangesetID)
 		}
 	})
+}
+
+// undoChangeset reverts a changeset: lcs_… locally, anything else on the
+// server that made it (remembered when this CLI made it, else the bound
+// book bookRef). Shared by lumi undo and lumi mcp's lumi_undo.
+func undoChangeset(id, bookRef, acct string, auth *remoteAuth) (*opResponse, *cliErr) {
+	if id == "" || !reChangesetID.MatchString(id) {
+		return nil, usageErr("diga o id do changeset (lumi undo <id>)")
+	}
+	cs, _ := loadChangeset(id)
+	var resp *opResponse
+	var cerr *cliErr
+	if strings.HasPrefix(id, "lcs_") {
+		if cs == nil {
+			return nil, newCliErr("not_found", "changeset local "+id+" não encontrado (expira em 30 dias)", nil)
+		}
+		resp, cerr = revertLocal(cs)
+	} else {
+		server, user := "", acct
+		if cs != nil && cs.Server != "" {
+			server = cs.Server
+			if user == "" {
+				user = cs.Account
+			}
+		} else {
+			t, terr := resolveOpTarget(bookRef, "", false)
+			if terr != nil {
+				return nil, terr
+			}
+			if !t.remote() {
+				return nil, usageErr("%s não é um livro de servidor; diga --book", t.bookName())
+			}
+			server = t.book.ServerURL
+			if user == "" {
+				user = t.book.Account
+			}
+		}
+		s, serr := sessionWith(server, user, auth)
+		if serr != nil {
+			return nil, serr
+		}
+		resp, cerr = revertRemote(s, id)
+		if cerr == nil && resp != nil && resp.firstFailure() == nil {
+			removeChangeset(id)
+		}
+	}
+	if cerr == nil && resp != nil {
+		cerr = resp.firstFailure()
+	}
+	return resp, cerr
 }
 
 // utf16Slice is text[from:to) in UTF-16 units; ok=false when out of range
@@ -387,24 +398,13 @@ func runChangesCmd(args []string, stdout, stderr io.Writer) int {
 	if cerr != nil {
 		return emit(stdout, stderr, jsonOut, nil, cerr, nil)
 	}
+	page, raw, cerr := bookChanges(t, acct, after, limit, nil)
+	if cerr != nil {
+		return emit(stdout, stderr, jsonOut, nil, cerr, nil)
+	}
 	if !t.remote() {
-		var mine []*localChangeset
-		for _, c := range listChangesets() {
-			if c.Root != "" && books.SameDir(c.Root, t.root) {
-				mine = append(mine, c)
-			}
-		}
-		type row struct {
-			ID        string    `json:"id"`
-			CreatedAt time.Time `json:"created_at"`
-			Ops       []string  `json:"ops"`
-			Notes     []string  `json:"notes"`
-		}
-		rows := []row{}
-		for _, c := range mine {
-			rows = append(rows, row{c.ID, c.CreatedAt, c.Ops, c.notes()})
-		}
-		return emit(stdout, stderr, jsonOut, map[string]any{"local": true, "changesets": rows}, nil, func(w io.Writer) {
+		rows, _ := page["changesets"].([]changesetRow)
+		return emit(stdout, stderr, jsonOut, page, nil, func(w io.Writer) {
 			if len(rows) == 0 {
 				fmt.Fprintln(w, "nenhum changeset local")
 			}
@@ -412,39 +412,6 @@ func runChangesCmd(args []string, stdout, stderr io.Writer) int {
 				fmt.Fprintf(w, "%s  %s  %s  %s\n", r.CreatedAt.Local().Format("2006-01-02 15:04"), r.ID, strings.Join(r.Ops, ","), strings.Join(r.Notes, ", "))
 			}
 		})
-	}
-	s, cerr := bookSession(t.book, acct)
-	if cerr != nil {
-		return emit(stdout, stderr, jsonOut, nil, cerr, nil)
-	}
-	q := url.Values{}
-	q.Set("after", strconv.FormatInt(after, 10))
-	if limit > 0 {
-		q.Set("limit", strconv.Itoa(limit))
-	}
-	status, h, data, cerr := s.do(http.MethodGet, "/api/vaults/"+t.book.VaultID+"/changes?"+q.Encode(), nil)
-	if cerr != nil {
-		return emit(stdout, stderr, jsonOut, nil, cerr, nil)
-	}
-	if status != http.StatusOK {
-		ce, _ := decodeFailure(status, h, data)
-		if status == http.StatusGone {
-			ce.Code = "resync_required"
-			if ce.Details == nil {
-				ce.Details = map[string]any{}
-			}
-			var g struct {
-				Head int64 `json:"head"`
-			}
-			if json.Unmarshal(data, &g) == nil {
-				ce.Details["head"] = g.Head
-			}
-		}
-		return emit(stdout, stderr, jsonOut, nil, ce, nil)
-	}
-	var page map[string]any
-	if err := json.Unmarshal(data, &page); err != nil {
-		return emit(stdout, stderr, jsonOut, nil, newCliErr("internal", "resposta ilegível: "+err.Error(), nil), nil)
 	}
 	return emit(stdout, stderr, jsonOut, page, nil, func(w io.Writer) {
 		var p struct {
@@ -461,7 +428,7 @@ func runChangesCmd(args []string, stdout, stderr io.Writer) int {
 			Head int64 `json:"head"`
 			More bool  `json:"more"`
 		}
-		_ = json.Unmarshal(data, &p)
+		_ = json.Unmarshal(raw, &p)
 		for _, n := range p.Notes {
 			fmt.Fprintf(w, "%6d  %s  %s\n", n.ChangeSeq, n.Path, n.UpdatedAt)
 		}
@@ -474,4 +441,62 @@ func runChangesCmd(args []string, stdout, stderr io.Writer) int {
 		}
 		fmt.Fprintf(w, "head %d%s\n", p.Head, more)
 	})
+}
+
+// changesetRow is one local changeset in the local change feed.
+type changesetRow struct {
+	ID        string    `json:"id"`
+	CreatedAt time.Time `json:"created_at"`
+	Ops       []string  `json:"ops"`
+	Notes     []string  `json:"notes"`
+}
+
+// bookChanges is a book's change feed: GET /changes?after=N for a bound
+// book (raw is the server's body), the local changesets this CLI wrote
+// for a local one ({local: true, changesets}). Shared by lumi changes and
+// lumi mcp's lumi_changes.
+func bookChanges(t *opTarget, acct string, after int64, limit int, auth *remoteAuth) (map[string]any, []byte, *cliErr) {
+	if !t.remote() {
+		rows := []changesetRow{}
+		for _, c := range listChangesets() {
+			if c.Root != "" && books.SameDir(c.Root, t.root) {
+				rows = append(rows, changesetRow{c.ID, c.CreatedAt, c.Ops, c.notes()})
+			}
+		}
+		return map[string]any{"local": true, "changesets": rows}, nil, nil
+	}
+	s, cerr := bookSession(t.book, acct, auth)
+	if cerr != nil {
+		return nil, nil, cerr
+	}
+	q := url.Values{}
+	q.Set("after", strconv.FormatInt(after, 10))
+	if limit > 0 {
+		q.Set("limit", strconv.Itoa(limit))
+	}
+	status, h, data, cerr := s.do(http.MethodGet, "/api/vaults/"+t.book.VaultID+"/changes?"+q.Encode(), nil)
+	if cerr != nil {
+		return nil, nil, cerr
+	}
+	if status != http.StatusOK {
+		ce, _ := decodeFailure(status, h, data)
+		if status == http.StatusGone {
+			ce.Code = "resync_required"
+			if ce.Details == nil {
+				ce.Details = map[string]any{}
+			}
+			var g struct {
+				Head int64 `json:"head"`
+			}
+			if json.Unmarshal(data, &g) == nil {
+				ce.Details["head"] = g.Head
+			}
+		}
+		return nil, nil, ce
+	}
+	var page map[string]any
+	if err := json.Unmarshal(data, &page); err != nil {
+		return nil, nil, newCliErr("internal", "resposta ilegível: "+err.Error(), nil)
+	}
+	return page, data, nil
 }
