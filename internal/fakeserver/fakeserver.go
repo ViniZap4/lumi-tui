@@ -12,6 +12,7 @@
 //     (NoStateVector answers a plain-text 404, like servers before 0008)
 //   - every note DTO carries `crdt_epoch` (NoEpochs leaves it out);
 //     Recreate(id, text) starts a new CRDT history under the same id
+//   - GET /api/vaults/:v/files, GET|PUT /api/vaults/:v/files/*path (files.go)
 //   - GET  /api/vaults/:v/changes?after=N, GET /api/vaults/:v/notes,
 //     GET /api/vaults, GET /api/vaults/:v/notes/:id/content
 //
@@ -84,6 +85,9 @@ type Server struct {
 
 	stateVectors int
 	epochSeq     int
+
+	files   map[string][]byte // attachments (files.go)
+	uploads []string
 }
 
 // Head returns the vault's current change seq.
@@ -288,6 +292,8 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch {
+	case len(parts) >= 4 && parts[3] == "files":
+		s.fileRoute(w, r)
 	case len(parts) == 4 && parts[3] == "changes":
 		s.changes(w, r)
 	case len(parts) == 4 && parts[3] == "notes":

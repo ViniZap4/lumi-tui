@@ -46,6 +46,13 @@ Behaviour:
   * Pull: unmodified local notes get the server's newer text; remote
     notes not on disk are fetched via GET .../snapshot and written with
     synthesized frontmatter.
+  * Attachments (png, jpg, gif, webp, avif, mp4, webm, mov, mp3, m4a,
+    ogg, wav, pdf): server files missing or unchanged here are
+    downloaded; new local files are uploaded (create-only); a local
+    edit of a file the server did not change is uploaded. When both
+    sides changed, the server version takes the name and yours is kept
+    as <name>.conflict-<timestamp>.<ext> (never uploaded). Matching
+    sha256 = nothing to do.
   * Files without an 'id:' frontmatter are skipped — sync identifies
     by id, not path. Use 'lumi vault clone' to seed a vault for the
     first time.
@@ -59,7 +66,8 @@ Flags:
                     anything (local OR remote).
 
 Notes:
-  * Sync does NOT delete files locally or remotely. Use 'rm' + a future
+  * Sync does NOT delete files locally or remotely (an attachment
+    deleted on the server is left here and not re-uploaded). Use 'rm' + a future
     'lumi note delete' for that.
   * Sync does NOT create new notes server-side. Files without 'id:' are
     skipped (write the id via your editor or 'lumi note create').
@@ -334,6 +342,31 @@ func runVaultSyncCmd(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stdout, "  pulled                        %s\n", relTo(absTarget, dest))
 	}
 
+	// Attachments (SPEC.md "Files"): download, upload, skip by sha256.
+	fileBase := loadFileBase(opts.Server, vault.ID)
+	fstats, ferr := bookclone.SyncFiles(ctx, bookclone.FileOptions{
+		API: client, VaultID: vault.ID, Root: absTarget,
+		Upload: true, DryRun: opts.DryRun, Base: fileBase.Files,
+		Line: func(action, rel string) {
+			if action != "" {
+				fmt.Fprintf(stdout, "  %-29s %s\n", "file "+action, rel)
+			}
+		},
+		Warn: func(rel string, err error) {
+			fmt.Fprintf(stderr, "Error: file %s: %v\n", rel, err)
+		},
+	})
+	if ferr != nil {
+		fmt.Fprintf(stderr, "Error: attachments: %v\n", ferr)
+		fstats.Failed++
+	}
+	if !opts.DryRun {
+		if err := fileBase.Save(); err != nil {
+			fmt.Fprintf(stderr, "Warning: attachment sync state not saved: %v\n", err)
+		}
+	}
+	stats.Files = fstats
+
 	if skipped > 0 {
 		fmt.Fprintf(stdout,
 			"  (%d local file(s) skipped — no 'id:' frontmatter; use 'lumi note create' to push as new)\n",
@@ -342,10 +375,20 @@ func runVaultSyncCmd(args []string, stdout, stderr io.Writer) int {
 
 	stats.SkippedNoID = skipped
 	fmt.Fprint(stdout, stats.Summary(opts.DryRun))
-	if stats.PushFailed+stats.PullFailed > 0 {
+	if stats.PushFailed+stats.PullFailed+stats.Files.Failed > 0 {
 		return 2
 	}
 	return 0
+}
+
+// loadFileBase opens the attachment sync history of the book bound to
+// vaultID (user cache dir, keyed like the note bases).
+func loadFileBase(server, vaultID string) *bookclone.FileBase {
+	var reg *books.Registry
+	if st, err := openBooks(); err == nil {
+		reg = st.Registry
+	}
+	return bookclone.LoadFileBase(server, vaultID, reg)
 }
 
 // newBookSyncer opens the per-book sync state (cache + bases under
@@ -494,17 +537,28 @@ type syncStats struct {
 	PullPlanned          int
 	PullFailed           int
 	SkippedNoID          int
+	Files                bookclone.FileStats
 }
 
 func (s syncStats) Summary(dry bool) string {
 	if dry {
-		return fmt.Sprintf("Dry-run: %d push, %d pull, %d skip (unknown id), %d skip (no id).\n",
+		out := fmt.Sprintf("Dry-run: %d push, %d pull, %d skip (unknown id), %d skip (no id).\n",
 			s.PushPlanned, s.PullPlanned, s.PushSkippedUnknownID, s.SkippedNoID)
+		if s.Files.Planned > 0 {
+			out += fmt.Sprintf("Dry-run: %d attachment transfer(s).\n", s.Files.Planned)
+		}
+		return out
 	}
 	out := fmt.Sprintf("Pushed %d; pulled %d; skipped %d (no id), %d (unknown id); %d push errors, %d pull errors.\n",
 		s.Pushed, s.Pulled, s.SkippedNoID, s.PushSkippedUnknownID, s.PushFailed, s.PullFailed)
 	if s.Conflicts > 0 {
 		out += fmt.Sprintf("%d conflict(s): both versions kept (see *.conflict-*.md).\n", s.Conflicts)
+	}
+	if f := s.Files; f.Downloaded+f.Uploaded+f.Conflicts+f.Failed > 0 {
+		out += fmt.Sprintf("Attachments: %d downloaded, %d uploaded, %d errors.\n", f.Downloaded, f.Uploaded, f.Failed)
+		if f.Conflicts > 0 {
+			out += fmt.Sprintf("%d attachment conflict(s): your version kept as *.conflict-*.\n", f.Conflicts)
+		}
 	}
 	return out
 }

@@ -36,6 +36,10 @@ type Options struct {
 	OnStart func(v account.RemoteVault, total int)
 	// OnNote fires after each note (wrote=false: skipped, already there).
 	OnNote func(done, total int, rel string, wrote bool)
+	// OnFile fires for each attachment action (SPEC.md "Files") and
+	// OnFileError for each attachment that failed (the clone goes on).
+	OnFile      func(action, rel string)
+	OnFileError func(rel string, err error)
 	// UpdateBooks applies fn to the book registry and saves it. The CLI
 	// opens books.yaml; the TUI goes through its feed manager so the
 	// in-memory registry and the file never disagree. nil: skipped.
@@ -57,7 +61,8 @@ type Result struct {
 	WrittenPaths []string // absolute paths written by this run
 	CreatedRoot  bool     // Path did not exist before the clone
 	BaseMisses   int      // notes without a recorded sync base
-	BooksErr     error    // books.yaml update failed (files and vaults.yaml are fine)
+	Files        FileStats
+	BooksErr     error // books.yaml update failed (files and vaults.yaml are fine)
 }
 
 // Stage names where a clone failed.
@@ -160,6 +165,18 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 		}
 	}
 
+	// Attachments: download every allow-listed file (skip by sha256).
+	fileBase := map[string]string{}
+	res.Files, err = SyncFiles(ctx, FileOptions{
+		API: opts.Client, VaultID: vault.ID, Root: opts.Path,
+		KeepLocal: !opts.Force, Force: opts.Force, Base: fileBase,
+		Line: opts.OnFile, Warn: opts.OnFileError,
+	})
+	res.WrittenPaths = append(res.WrittenPaths, res.Files.Written...)
+	if err != nil {
+		return res, &Error{StageDownload, err}
+	}
+
 	res.Name = opts.Name
 	if res.Name == "" {
 		res.Name = vault.Name
@@ -186,6 +203,17 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 		newSyncer = DefaultSyncer
 	}
 	res.BaseMisses = RecordBases(ctx, opts.Client, newSyncer, opts.Server, vault.ID, opts.Path, wroteIDs)
+	if len(fileBase) > 0 {
+		var reg *books.Registry
+		if st, err := books.Open(); err == nil {
+			reg = st.Registry
+		}
+		fb := LoadFileBase(opts.Server, vault.ID, reg)
+		for k, v := range fileBase {
+			fb.Files[k] = v
+		}
+		_ = fb.Save() // derived data: a missing base only means a later conflict copy
+	}
 	return res, nil
 }
 
@@ -247,7 +275,21 @@ func RecordBases(ctx context.Context, client *account.Client, newSyncer func(fee
 // ~/.cache/lumi) for vaultID, keyed by its book in reg when there is one.
 // save persists the cache.
 func SyncerFor(api feed.NoteAPI, server, vaultID, root string, reg *books.Registry) (*feed.Syncer, func() error) {
-	bookID, bookServer := strings.ToLower(vaultID), strings.TrimRight(server, "/")
+	bookID, bookServer := bookKey(server, vaultID, reg)
+	dir, err := feed.CacheDir()
+	if err != nil {
+		dir = ""
+	}
+	cache := feed.LoadCache(dir, bookID, strings.ToLower(vaultID), bookServer)
+	s := &feed.Syncer{API: api, VaultID: vaultID, Root: root, Cache: cache, Bases: feed.BasesFor(dir, bookID)}
+	return s, func() error { return cache.Save(dir, bookID) }
+}
+
+// bookKey is the per-book cache key of a vault folder: the book bound to
+// vaultID in reg, else the vault id (a clone's default book id) on the
+// normalised server URL.
+func bookKey(server, vaultID string, reg *books.Registry) (bookID, bookServer string) {
+	bookID, bookServer = strings.ToLower(vaultID), strings.TrimRight(server, "/")
 	if n, err := account.NormalizeServerURL(bookServer); err == nil {
 		bookServer = n
 	}
@@ -256,13 +298,7 @@ func SyncerFor(api feed.NoteAPI, server, vaultID, root string, reg *books.Regist
 			bookID, bookServer = b.ID, b.ServerURL
 		}
 	}
-	dir, err := feed.CacheDir()
-	if err != nil {
-		dir = ""
-	}
-	cache := feed.LoadCache(dir, bookID, strings.ToLower(vaultID), bookServer)
-	s := &feed.Syncer{API: api, VaultID: vaultID, Root: root, Cache: cache, Bases: feed.BasesFor(dir, bookID)}
-	return s, func() error { return cache.Save(dir, bookID) }
+	return bookID, bookServer
 }
 
 // DefaultSyncer is SyncerFor over books.yaml as it is on disk.

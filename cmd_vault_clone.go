@@ -35,6 +35,9 @@ Behaviour:
     the target server. Run 'lumi login <server-url>' first.
   * Lists every note in the vault (paginated) and downloads each via
     GET /api/vaults/:vault/notes/:id/content. Files land at <path>/<note.path>.
+  * Downloads the book's attachments too (images, media, PDF: GET
+    /api/vaults/:vault/files), skipping files whose sha256 already
+    matches.
   * Skips existing on-disk files unless --force is passed (so re-running
     a partial clone is safe).
   * Registers the resulting directory in ~/.config/lumi/vaults.yaml so
@@ -230,6 +233,14 @@ func runVaultCloneCmd(args []string, stdout, stderr io.Writer) int {
 				fmt.Fprintf(stdout, "  %s\n", rel)
 			}
 		},
+		OnFile: func(action, rel string) {
+			if action == "downloaded" {
+				fmt.Fprintf(stdout, "  %s\n", rel)
+			}
+		},
+		OnFileError: func(rel string, err error) {
+			fmt.Fprintf(stderr, "Warning: attachment %s: %v\n", rel, err)
+		},
 		UpdateBooks: func(fn func(reg *books.Registry) bool) error {
 			updateBooks(stderr, fn)
 			return nil
@@ -266,9 +277,15 @@ func runVaultCloneCmd(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	fmt.Fprintf(stdout, "Wrote %d file(s); skipped %d existing.\n", res.Written, res.Skipped)
+	if f := res.Files; f.Downloaded+f.Skipped+f.Failed > 0 {
+		fmt.Fprintf(stdout, "Attachments: %d downloaded, %d already here, %d failed.\n", f.Downloaded, f.Skipped, f.Failed)
+	}
 	fmt.Fprintf(stdout, "Registered %q at %s.\n", res.Name, absTarget)
 	if res.BaseMisses > 0 {
 		fmt.Fprintf(stderr, "Warning: no sync base recorded for %d note(s); their first push will compare with the server copy.\n", res.BaseMisses)
+	}
+	if res.Files.Failed > 0 {
+		return 2
 	}
 	return 0
 }
