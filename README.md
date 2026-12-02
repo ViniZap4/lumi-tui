@@ -87,6 +87,10 @@ Built with [Go](https://golang.org) and [Bubbletea](https://github.com/charmbrac
   app's link requests on its own
 - `lumi open [<book>[/<note>]] [--web]` opens the Lumi app (macOS,
   `lumi://`) or the web client
+- `lumi read|outline|board|search|append|card …|task …` and `lumi op <name>`
+  read and edit books from the shell or an agent (`lumi-cli/1`: `--json`,
+  stable exit codes, `lumi undo`); boards and task toggles in the TUI use
+  the same canonical `lumi-ops/1` planners as every other client
 - Inline images in the reader (timg/chafa/viu), wiki-links, 12 themes
 
 ## Build & Run
@@ -95,6 +99,91 @@ Built with [Go](https://golang.org) and [Bubbletea](https://github.com/charmbrac
 go build -o lumi
 ./lumi /path/to/notes
 ```
+
+## Usando o lumi pela linha de comando / por agentes
+
+O `lumi` lê e edita livros direto do terminal, com as mesmas operações
+que o app, a web e o servidor usam (`lumi-ops/1`, `docs/SPEC-OPS.md`). Foi
+feito para você e para agentes (Claude no terminal, scripts): toda
+operação aceita `--json` e devolve um único documento JSON no stdout, com
+códigos de saída estáveis.
+
+**Descobrir o que existe**
+
+```bash
+lumi op --list                 # todas as operações, com argumentos (do registro)
+lumi op --list --json          # o mesmo em JSON, com os schemas
+lumi help op card.move         # uma operação: argumentos, formatos, exemplos
+```
+
+**Ler**
+
+```bash
+lumi read Trabalho/inbox                 # texto da nota (livro/nota; ".md" opcional)
+lumi read --book Trabalho inbox --lines 1-20
+lumi outline Trabalho/inbox              # títulos, tarefas (com endereço), links
+lumi board Trabalho/sprints/2026-S49     # colunas e cartões, cada um com seu endereço
+lumi search "reunião" --book Trabalho
+```
+
+**Editar**
+
+```bash
+lumi append Trabalho/inbox "comprar pão"           # bloco no fim da nota
+lumi append Trabalho/inbox --heading Hoje -        # texto do stdin, no fim da seção
+lumi task toggle Trabalho/inbox --task '{"h":"9be1c2d0","n":0}' --checked
+lumi card add Trabalho/quadro --lane "A fazer" "Escrever o relatório"
+lumi card move Trabalho/quadro --card '{"lane":"A fazer","h":"3f9a12c0","i":2}' --to-lane Feito
+lumi note create ideias/nova --book Trabalho --text "# Nova ideia"
+lumi op note.edit Trabalho/inbox --args '{"edits":[{"old_text":"pão","new_text":"pão integral"}]}'
+```
+
+- Endereços (`--card`, `--task`) vêm de `lumi board` / `lumi outline`
+  (ou do `--json`). Se a nota mudou desde a leitura, a operação falha com
+  saída 5 e `error.details.fresh` traz uma leitura nova: releia e tente
+  uma vez.
+- Cada argumento do registro funciona como flag (`--to-lane`, `--heading`)
+  ou dentro de `--args '{…}'`; `--args -` lê o JSON do stdin.
+- `--dry-run` planeja e mostra as edições sem aplicar nada.
+- Toda escrita devolve um `changeset_id`: `lumi undo <id>` desfaz (só se
+  os bytes inseridos ainda estiverem lá). `lumi changes Trabalho
+  [--after N]` mostra o feed de mudanças do livro (em livros locais, os
+  changesets locais).
+
+**Livros com servidor e livros locais**
+
+- Livros ligados a um servidor usam `POST /api/vaults/:vault/ops` com uma
+  chave de idempotência nova por chamada; repetir depois de uma queda de
+  rede é seguro. O token vem do `tokens.yaml` (de `lumi login`), nunca da
+  linha de comando. Sem rede: saída 7, nada fica na fila.
+- Livros locais (e pastas soltas, `--book ./pasta`) são planejados aqui,
+  com os mesmos planejadores, e gravados com trava + troca atômica do
+  arquivo. Os changesets locais (`lcs_…`) ficam 30 dias no cache.
+
+**Saída `--json` e códigos de saída** (`lumi-cli/1`)
+
+```json
+{"ok": true, "data": {"changeset_id": "cs_…", "results": [{"ok": true, "note": "…", "result": {…}}]}}
+{"ok": false, "error": {"code": "stale_address", "message_pt": "…", "details": {"fresh": {…}}}}
+```
+
+| Saída | Significado |
+|---|---|
+| 0 | ok |
+| 1 | erro interno |
+| 2 | uso ou argumentos inválidos (validados antes de qualquer rede) |
+| 3 | sem sessão / sessão expirada (`lumi login`) |
+| 4 | livro ou nota não encontrados |
+| 5 | conflito ou endereço desatualizado (`stale_address`, `ambiguous`, …) |
+| 6 | a nota recomeçou outra história (`lineage_changed`) |
+| 7 | servidor inacessível |
+| 8 | sem permissão (inclui espelhos somente leitura) |
+| 9 | precisa de confirmação: rode de novo com `--confirm <token>` |
+| 10 | limite de taxa (`details.retry_after`) |
+
+Um sucesso parcial (207) sai com o código da primeira operação que
+falhou, e o `--json` mostra todos os resultados. `message_pt` é para
+pessoas; agentes leem `code` e `details`.
 
 ## Documentation
 
