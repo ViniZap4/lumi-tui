@@ -456,7 +456,11 @@ func (m Model) openCanvasRow(p *notePane, how string) (Model, tea.Cmd) {
 			return m, nil
 		}
 		m.syncFocusOut()
-		return m, m.openNoteIn(n, how)
+		cmd := m.openNoteIn(n, how)
+		if r.Subpath != "" {
+			m.jumpToAnchor(m.ws.focus, strings.TrimPrefix(r.Subpath, "#"))
+		}
+		return m, cmd
 	case r.URL != "":
 		openURLFn(r.URL)
 		m.statusMsg = "aberto no navegador"

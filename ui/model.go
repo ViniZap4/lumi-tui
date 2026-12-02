@@ -191,6 +191,8 @@ type Model struct {
 	pendingSelect string
 	// prose caches rendered markdown previews (shared across copies).
 	prose *proseCache
+	// trans caches note transclusions' link resolutions and renders.
+	trans *transCache
 
 	// --- Part 2: notes workspace (splits, built-in editor, views) ---
 
@@ -259,6 +261,7 @@ func NewModelWithInitialNote(rootDir, notePath string) Model {
 		paneNav:       cfg.PaneNav,
 		mouseOn:       cfg.Mouse,
 		prose:         newProseCache(),
+		trans:         newTransCache(),
 		mo:            newMotion(cfg.ReduceMotion),
 	}
 	if notePath != "" {

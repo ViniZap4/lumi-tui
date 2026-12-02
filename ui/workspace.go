@@ -81,6 +81,9 @@ type notePane struct {
 	bpending    string
 	// canvas
 	crow int
+	// anchor is a heading/block link's source line + 1 the reader moves
+	// to on its next render (0: none)
+	anchor int
 }
 
 type layoutNode struct {

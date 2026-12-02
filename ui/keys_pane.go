@@ -694,11 +694,26 @@ func (m Model) followLink(p *notePane, l noteLink, how string) (Model, tea.Cmd) 
 		m.statusMsg = "aberto no navegador: " + truncate(l.target, 40)
 		return m, nil
 	}
+	if l.target == "" && l.anchor != "" {
+		// a heading / block of this note
+		if how == "replace" {
+			m.jumpToAnchor(p, l.anchor)
+			return m, nil
+		}
+		m.syncFocusOut()
+		cmd := m.openNoteIn(p.buf.note, how)
+		m.jumpToAnchor(m.ws.focus, l.anchor)
+		return m, cmd
+	}
 	n := m.resolveLink(p.buf.path, l.target)
 	if n == nil {
 		m.statusMsg = "nota não encontrada: " + l.target
 		return m, nil
 	}
 	m.syncFocusOut()
-	return m, m.openNoteIn(n, how)
+	cmd := m.openNoteIn(n, how)
+	if l.anchor != "" {
+		m.jumpToAnchor(m.ws.focus, l.anchor)
+	}
+	return m, cmd
 }

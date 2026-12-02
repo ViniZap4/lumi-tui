@@ -55,6 +55,8 @@ type readerDoc struct {
 	// mermaid holds the [first, last] rendered lines of each mermaid block.
 	mermaid [][2]int
 	eng     *vim.Engine
+	// deps are the notes its transclusions read (rebuilt when one changes)
+	deps []transDep
 }
 
 // readerDoc is the reader view's document at the pane's current size,
@@ -63,6 +65,7 @@ type readerDoc struct {
 func (m Model) readerDoc(p *notePane) (*readerDoc, int) {
 	_, w, h := m.paneRect(p)
 	p.rd = m.buildDoc(p, p.rd, readerWidth(w), true)
+	m.applyAnchor(p, p.rd, readerWidth(w), image.TextRenderer())
 	return p.rd, max(1, h-1)
 }
 
@@ -78,10 +81,23 @@ func (m Model) previewDoc(p *notePane) (*readerDoc, int) {
 // block embeds as inline images (renderImages) or captions, placed by
 // their size and alignment.
 func renderBody(c *proseCache, body, notePath string, width int, renderImages bool) []string {
+	return renderBodyT(c, body, notePath, width, renderImages, nil)
+}
+
+// renderBodyT is renderBody with note transclusions (tr; nil: none,
+// a `![[nota]]` line stays a caption).
+func renderBodyT(c *proseCache, body, notePath string, width int, renderImages bool, tr *transcluder) []string {
+	var trans [][]string
+	if tr != nil {
+		body, trans = tr.placeholders(c, body, notePath, width)
+	}
 	md, blocks := mediaPlaceholders(body, notePath, renderImages)
 	lines := strings.Split(strings.TrimRight(c.render(md, width), "\n"), "\n")
 	if len(blocks) > 0 {
 		lines = expandImages(lines, blocks, width)
+	}
+	if len(trans) > 0 {
+		lines = expandTrans(lines, trans)
 	}
 	return lines
 }
@@ -89,12 +105,19 @@ func renderBody(c *proseCache, body, notePath string, width int, renderImages bo
 func (m Model) buildDoc(p *notePane, old *readerDoc, width int, images bool) *readerDoc {
 	t := theme.Current
 	key := fmt.Sprintf("%s|%d|%d|%v|%s|%s", p.buf.path, p.buf.eng.Gen(), width, images, t.Background, t.Text)
-	if old != nil && old.key == key {
+	if old != nil && old.key == key && m.transFresh(old.deps) {
 		return old
 	}
 	body := p.buf.eng.Text()
-	lines := renderBody(m.prose, body, p.buf.path, width, images && image.TextRenderer())
+	var tr *transcluder
+	if strings.Contains(body, "![[") {
+		tr = m.newTranscluder(p.buf.path, body, images && image.TextRenderer())
+	}
+	lines := renderBodyT(m.prose, body, p.buf.path, width, images && image.TextRenderer(), tr)
 	d := &readerDoc{key: key, lines: lines, plain: make([][]rune, len(lines))}
+	if tr != nil {
+		d.deps = *tr.deps
+	}
 	texts := make([]string, len(lines))
 	for i, l := range lines {
 		// glamour pads lines to the wrap width: the padding is not text

@@ -324,7 +324,7 @@ func glamourRender(c *proseCache, md string, width int) string {
 
 // renderProse renders md for a column of the given width.
 func renderProse(c *proseCache, md string, width int) string {
-	segs, notes, ids := splitProse(md)
+	segs, notes, ids := splitProse(hideBlockIDs(md))
 	var parts []string
 	for _, sg := range segs {
 		if sg.mermaid {

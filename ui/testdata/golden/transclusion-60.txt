@@ -1,0 +1,41 @@
+Host
+
+antes
+
+│ fonte › Ação Rápida
+│ Ação Rápida
+│
+│ corpo da ação
+│
+│ Sub
+│
+│ sub corpo
+
+│ fonte › ^bloco
+│ parágrafo marcado
+
+│ host › Local
+│ Local
+│
+│ conteúdo local
+
+não encontrado: fonte#Nada
+
+não encontrado: sumida
+
+│ ciclo
+│ ciclo um
+│
+│ │ ciclo2
+│ │ ciclo dois
+│ │
+│ │ ⟲ ciclo
+
+texto ![[fonte#Ação Rápida]] inline
+
+Veja [[fonte#Outra]] e aqui /fonte.md#acao-rapida e
+[[#Local]].
+
+Local
+
+conteúdo local
