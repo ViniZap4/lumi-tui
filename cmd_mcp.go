@@ -7,10 +7,22 @@ package main
 // plan in-process with go/ops and write atomically, bound books go to
 // POST /api/vaults/:vault/ops with a fresh ULID idempotency key per call.
 //
-// Credentials for bound books: an lpk_ agent token per server (origin
-// ai:mcp, decided by the server) from --token-env or the 0600 file
-// ~/.config/lumi/agent-tokens.yaml, else the user's TUI session (origin
-// op:tui), announced on stderr. Tokens never come from argv.
+// Credentials for bound books (docs/SPEC-AI.md): an lpk_ agent token per
+// server (origin ai:mcp, decided by the server) from --token-env or the
+// 0600 file ~/.config/lumi/agent-tokens.yaml (written by `lumi ai token
+// create`), sent as Authorization: Bearer with one Lumi-Agent-Run ULID per
+// process. With any lpk_ token configured the process never opens
+// tokens.yaml (SPEC-AI §6.4: lumi mcp holds only the lpk_). Without one,
+// bound books are refused unless --session opts into the user's TUI
+// session (origin op:tui, no human confirmation: not an agent). Tokens
+// never come from argv.
+//
+// Destructive or tainted writes answer 409 needs_confirmation: lumi mcp
+// tells the user (MCP progress + log notification, stderr), polls the
+// confirmation at most once a second until a person approves or denies it
+// in the lumi app or with `lumi ai approve <id>` on a real terminal, and
+// re-sends the same request with the confirm token. The model never sees
+// the confirm token and no tool takes one.
 
 import (
 	"context"
@@ -43,14 +55,20 @@ Flags:
                        NAME (bound books then act as ai:mcp, not op:tui)
   --token-server URL   the server that token belongs to (default: the only
                        server among the bound books in scope)
-  --account U          account for bound books when a server has several
+  --session            no agent token: use your terminal session (lumi login)
+                       for bound books. Writes are op:tui, never ask for a
+                       person's confirmation and are not AI-attributed; not
+                       recommended. Refused when any lpk_ token is set.
+  --account U          account for bound books with --session
 
-Agent tokens can also live in ~/.config/lumi/agent-tokens.yaml (mode 0600):
+Agent tokens (lpk_) are made with ` + "`lumi ai token create`" + `, which offers to save
+them in ~/.config/lumi/agent-tokens.yaml (mode 0600):
   tokens:
     - server: https://lumi-api.example
       token: lpk_…
-Without one, bound books use your terminal session (lumi login) and the
-server records the writes as op:tui. Tokens are never read from argv.
+With a token, lumi mcp never reads your session (tokens.yaml). Destructive
+or tainted writes wait for a person to approve them in the lumi app or with
+` + "`lumi ai approve <id>`" + ` in a terminal. Tokens are never read from argv.
 `
 
 // mcpConfig is the parsed `lumi mcp` command line.
@@ -60,6 +78,7 @@ type mcpConfig struct {
 	tokenEnv    string
 	tokenServer string
 	account     string
+	session     bool
 }
 
 func parseMCPFlags(args []string) (*mcpConfig, error) {
@@ -79,6 +98,8 @@ func parseMCPFlags(args []string) (*mcpConfig, error) {
 		switch name {
 		case "--read-only":
 			cfg.readOnly = true
+		case "--session":
+			cfg.session = true
 		case "--book", "--token-env", "--token-server", "--account":
 			v, err := next()
 			if err != nil {
@@ -180,8 +201,10 @@ type agentTokensDoc struct {
 // loadAgentAuth builds the bound-book credentials: lpk_ tokens from the
 // 0600 file, then --token-env (which wins for its server). bound is the
 // set of bound books in scope (to pick the token's server by default).
+// Any token makes the process agent-only; none needs --session.
 func loadAgentAuth(cfg *mcpConfig, bound []books.Book) (*remoteAuth, error) {
 	auth := &remoteAuth{run: newULID(), tokens: map[string]string{}}
+	defer func() { auth.agentOnly = len(auth.tokens) > 0 || !cfg.session }()
 	if p, err := agentTokensFile(); err == nil {
 		if st, err := os.Stat(p); err == nil {
 			if runtime.GOOS != "windows" && st.Mode().Perm()&0o077 != 0 {
@@ -228,6 +251,12 @@ func loadAgentAuth(cfg *mcpConfig, bound []books.Book) (*remoteAuth, error) {
 	} else if cfg.tokenServer != "" {
 		return nil, errors.New("--token-server só vale com --token-env")
 	}
+	if cfg.session && len(auth.tokens) > 0 {
+		return nil, errors.New("--session não vale com tokens de agente configurados: com um lpk_, lumi mcp nunca usa a sua sessão")
+	}
+	if cfg.account != "" && !cfg.session {
+		return nil, errors.New("--account só vale com --session (um token de agente já diz a conta)")
+	}
 	return auth, nil
 }
 
@@ -251,9 +280,14 @@ func announceAuth(w io.Writer, auth *remoteAuth, bound []books.Book) {
 	sort.Strings(session)
 	sort.Strings(agent)
 	if len(agent) > 0 {
-		fmt.Fprintf(w, "lumi mcp: token de agente (lpk_) para %s: as escritas ficam como ai:mcp\n", strings.Join(agent, ", "))
+		fmt.Fprintf(w, "lumi mcp: token de agente (lpk_) para %s: as escritas ficam como ai:mcp; apagar pede a aprovação de uma pessoa\n", strings.Join(agent, ", "))
 	}
-	if len(session) > 0 {
-		fmt.Fprintf(w, "lumi mcp: sem token de agente para %s; usando a sua sessão do terminal (lumi login): as escritas ficam como op:tui, não ai:mcp. Um token lpk_ (--token-env ou agent-tokens.yaml) dá a atribuição ai:mcp.\n", strings.Join(session, ", "))
+	if len(session) == 0 {
+		return
 	}
+	if auth.agentOnly {
+		fmt.Fprintf(w, "lumi mcp: sem token de agente para %s: esses livros ficam de fora (crie um com lumi ai token create)\n", strings.Join(session, ", "))
+		return
+	}
+	fmt.Fprintf(w, "lumi mcp: --session: usando a sua sessão do terminal para %s: as escritas ficam como op:tui, não ai:mcp, e nada pede confirmação. Prefira um token: lumi ai token create.\n", strings.Join(session, ", "))
 }

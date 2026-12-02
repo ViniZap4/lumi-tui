@@ -479,7 +479,7 @@ func bookChanges(t *opTarget, acct string, after int64, limit int, auth *remoteA
 		return nil, nil, cerr
 	}
 	if status != http.StatusOK {
-		ce, _ := decodeFailure(status, h, data)
+		ce, _ := s.failure(status, h, data)
 		if status == http.StatusGone {
 			ce.Code = "resync_required"
 			if ce.Details == nil {

@@ -308,8 +308,8 @@ func TestMCPRemoteUsesExecutor(t *testing.T) {
 	srv := httptest.NewServer(rec)
 	defer srv.Close()
 	seedOpEnv(t, srv.URL)
-	cs, stderr := mcpSession(t, &mcpConfig{})
-	if !strings.Contains(stderr.String(), "op:tui") || !strings.Contains(stderr.String(), srv.URL) {
+	cs, stderr := mcpSession(t, &mcpConfig{session: true})
+	if !strings.Contains(stderr.String(), "op:tui") || !strings.Contains(stderr.String(), "--session") || !strings.Contains(stderr.String(), srv.URL) {
 		t.Fatalf("no session fallback note on stderr: %q", stderr.String())
 	}
 	res, env := callTool(t, cs, "lumi_insert", map[string]any{"book": "Work", "note": "inbox", "text": "comprar leite"})
@@ -389,28 +389,6 @@ func TestMCPAgentToken(t *testing.T) {
 	m, err := newLumiMCP(&mcpConfig{}, io.Discard)
 	if err != nil || m.auth.agentToken(srv.URL) != "lpk_from_file" {
 		t.Fatalf("token file: %v", err)
-	}
-}
-
-func TestMCPNeedsConfirmation(t *testing.T) {
-	rec := &recordingExec{fx: newFakeExec()}
-	rec.fx.override = func(req map[string]any) (int, http.Header, any) {
-		return 409, nil, map[string]any{"error": "needs_confirmation", "message_pt": "Confirme.", "details": map[string]any{"confirm_token": "ct_01ABC"}, "results": []any{}}
-	}
-	srv := httptest.NewServer(rec)
-	defer srv.Close()
-	seedOpEnv(t, srv.URL)
-	cs, _ := mcpSession(t, &mcpConfig{})
-	res, env := callTool(t, cs, "lumi_board_delete_card", map[string]any{"book": "Work", "note": "quadro", "card": map[string]any{"lane": "A fazer", "h": "0123abcd", "i": 0}})
-	if !res.IsError || env.Error == nil || env.Error.Code != "needs_confirmation" {
-		t.Fatalf("result %s", resultText(res))
-	}
-	d := env.Error.Details
-	if d["confirm_token_id"] != "ct_01ABC" || d["confirm_token"] != nil || d["human_confirmation_required"] != true {
-		t.Fatalf("details %v", d)
-	}
-	if !strings.Contains(env.Error.MessagePT, "pessoa") || !strings.Contains(resultText(res), "ct_01ABC") {
-		t.Fatalf("message %q", env.Error.MessagePT)
 	}
 }
 

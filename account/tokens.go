@@ -1,9 +1,11 @@
 package account
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"sort"
+	"sync/atomic"
 	"time"
 
 	"gopkg.in/yaml.v3"
@@ -41,7 +43,26 @@ type TokenFile struct {
 const tokensHeader = "# lumi TUI session tokens. DO NOT share: each token signs in as its account.\n" +
 	"# Account metadata lives in accounts.yaml (shared with Lumi.app). SPEC-LIVROS §8.3.\n"
 
+// sessionTokensDenied is set by `lumi mcp` when it holds an lpk_ agent
+// token (docs/SPEC-AI.md §6.4): from then on this process never opens
+// tokens.yaml, so nothing reachable from the MCP tools can pick up the
+// user's session, whatever code path asks for it.
+var sessionTokensDenied atomic.Bool
+
+// ErrSessionTokensDenied is what reading tokens.yaml returns once denied.
+var ErrSessionTokensDenied = errors.New("tokens.yaml: sessões desligadas neste processo (lumi mcp com token de agente)")
+
+// SetSessionTokensDenied turns the denial on or off and returns the
+// previous value (tests restore it).
+func SetSessionTokensDenied(on bool) bool { return sessionTokensDenied.Swap(on) }
+
+// SessionTokensDenied reports whether tokens.yaml is off for this process.
+func SessionTokensDenied() bool { return sessionTokensDenied.Load() }
+
 func loadTokens(path string) (*TokenFile, error) {
+	if sessionTokensDenied.Load() {
+		return nil, ErrSessionTokensDenied
+	}
 	data, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
 		return &TokenFile{Version: 1}, nil

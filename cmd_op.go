@@ -52,9 +52,12 @@ func exitFor(code string) int {
 		return 6
 	case "offline":
 		return 7
-	case "forbidden", "mirror_read_only", "sealed_client_only":
+	case "forbidden", "mirror_read_only", "sealed_client_only",
+		// SPEC-AI §8: every AI 403 exits 8
+		"agent_forbidden", "ai_policy_off", "ai_policy_read_only", "ai_consent_required",
+		"ai_consent_denied", "confirmation_denied", "confirmation_needs_app", "not_a_terminal":
 		return 8
-	case "needs_confirmation":
+	case "needs_confirmation", "confirmation_pending", "confirmation_expired":
 		return 9
 	case "rate_limited":
 		return 10
@@ -76,7 +79,7 @@ var defaultMessagePT = map[string]string{
 	"forbidden":            "Sem permissão para esta operação.",
 	"mirror_read_only":     "Este livro é um espelho somente leitura.",
 	"sealed_client_only":   "Livro selado: planeje no cliente.",
-	"needs_confirmation":   "Confirmação necessária: rode de novo com --confirm <token>.",
+	"needs_confirmation":   "Confirmação de uma pessoa necessária: aprove no app lumi ou com lumi ai approve <id>.",
 	"idempotency_mismatch": "Mesma chave de idempotência com outro pedido.",
 	"rate_limited":         "Muitas operações; tente de novo em instantes.",
 	"auth":                 "Sessão ausente ou expirada: rode lumi login.",
@@ -84,6 +87,19 @@ var defaultMessagePT = map[string]string{
 	"usage":                "Uso inválido.",
 	"internal":             "Erro interno.",
 	"resync_required":      "O cursor ficou para trás: leia tudo de novo (sem --after).",
+	// SPEC-AI §8 (the server's message_pt wins when it sends one)
+	"agent_forbidden":        "Tokens de IA não podem fazer isto (rota, livro fora do escopo do token ou piso fixo).",
+	"agent_run_required":     "Pedido de token de IA sem o cabeçalho Lumi-Agent-Run.",
+	"ai_policy_off":          "A IA está desativada neste livro: um administrador do livro pode ligar com lumi ai policy <livro> on.",
+	"ai_policy_read_only":    "Neste livro a IA só pode ler.",
+	"ai_consent_required":    "Autorize o uso de IA neste livro: lumi ai consent set --book <livro> always (ou no app lumi).",
+	"ai_consent_denied":      "Você recusou o uso de IA neste livro (lumi ai consent list).",
+	"confirmation_pending":   "Aguardando aprovação de uma pessoa no app lumi (ou lumi ai approve <id>).",
+	"confirmation_denied":    "A alteração da IA foi recusada.",
+	"confirmation_expired":   "A confirmação venceu sem aprovação; nada foi aplicado.",
+	"confirmation_needs_app": "Aprove pelo app lumi ou pelo TUI num terminal de verdade.",
+	"not_a_terminal":         "Aprovar ou recusar exige um terminal interativo (/dev/tty); scripts e agentes não decidem por uma pessoa.",
+	"token_expired":          "Token de agente vencido: crie outro com lumi ai token create.",
 }
 
 func newCliErr(code, msg string, details map[string]any) *cliErr {
@@ -199,6 +215,11 @@ type opInvocation struct {
 	// auth overrides the credentials for bound books (lumi mcp: an lpk_
 	// agent token and the Lumi-Agent-Run header); nil = the TUI session.
 	auth *remoteAuth
+	// waitConfirm, when set (lumi mcp), is called on 409
+	// needs_confirmation for an agent token: it tells the user, waits for
+	// a person's decision and returns nil once approved (execRemote then
+	// re-sends the same request with the confirm token).
+	waitConfirm func(s *opSession, ce *cliErr) *cliErr
 }
 
 // primaryArg is the argument a sugar verb's trailing words fill

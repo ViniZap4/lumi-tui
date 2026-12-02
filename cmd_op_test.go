@@ -128,9 +128,11 @@ func (f *fakeExec) serveOps(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if f.override != nil {
-		st, h, body := f.override(req)
-		writeJSON(w, st, h, body)
-		return
+		// status 0: plan the request normally
+		if st, h, body := f.override(req); st != 0 {
+			writeJSON(w, st, h, body)
+			return
+		}
 	}
 	dry, _ := req["dry_run"].(bool)
 	var results []any
@@ -208,7 +210,10 @@ func seedOpEnv(t *testing.T, serverURL string) (local string) {
 	oldDelay, oldToday := opRetryDelay, opToday
 	opRetryDelay = func(int) time.Duration { return 0 }
 	opToday = func() string { return "2026-12-01" }
-	t.Cleanup(func() { opRetryDelay, opToday = oldDelay, oldToday })
+	// lumi mcp turns tokens.yaml off for the whole process; each test
+	// starts (and ends) with it on.
+	account.SetSessionTokensDenied(false)
+	t.Cleanup(func() { opRetryDelay, opToday = oldDelay, oldToday; account.SetSessionTokensDenied(false) })
 
 	local = filepath.Join(home, "notas")
 	os.MkdirAll(local, 0o755)

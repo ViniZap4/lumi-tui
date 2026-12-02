@@ -26,7 +26,7 @@ Rules:
 - Cite every note you rely on as [[book/note#Lx-Ly]] with the line numbers lumi_read_note showed.
 - Write in the language of the notes (pt-BR unless they say otherwise); keep lumi's markdown conventions (callouts, - [ ] tasks, [[links]]).
 - Minimal edits only (lumi_edit_note old_text → new_text, lumi_insert); never rewrite a whole note. Report each changeset_id so the user can undo.
-- On stale_address or ambiguous: re-read and retry once. On needs_confirmation: stop and ask the user to confirm in lumi.`
+- On stale_address or ambiguous: re-read and retry once. A destructive or tainted write waits for the user to approve it in lumi; on confirmation_denied or confirmation_expired, stop and ask the user. Never run lumi ai approve yourself.`
 
 func bookClause(a map[string]string) string {
 	if b := strings.TrimSpace(a["book"]); b != "" {

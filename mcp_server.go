@@ -13,6 +13,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/vinizap/lumi/tui-client/account"
 	"github.com/vinizap/lumi/tui-client/books"
 	"github.com/vinizap/lumi/tui-client/internal/opsreg"
 )
@@ -30,6 +31,7 @@ type lumiMCP struct {
 	// writeMu serialises writes and undos: the CLI path they share was
 	// written for one call at a time (book lock aside).
 	writeMu sync.Mutex
+	stderr  io.Writer
 }
 
 // mcpVersion is reported to the host (Version is the release tag).
@@ -39,7 +41,7 @@ const mcpInstructions = `lumi: markdown notes in books (livros). Use these tools
 - Read before you write: lumi_read_note (numbered lines), lumi_outline (headings, tasks with addresses), lumi_read_board (cards with addresses), lumi_read_canvas.
 - Addresses ({"lane","h","i"} for cards, {"h","n"} for tasks, or {"id"}) come from those reads; never invent them. On error code stale_address or ambiguous, re-read (details.fresh often holds the fresh read) and retry once.
 - Make minimal edits: lumi_edit_note replaces exact old_text spans, lumi_insert appends; never rewrite a whole note.
-- Every write returns a changeset_id; lumi_undo reverts it. Destructive tools may need the user's confirmation in the lumi app; you cannot confirm for them.
+- Every write returns a changeset_id; lumi_undo reverts it. Destructive writes (and any write after reading a shared book) wait for a person to approve them in the lumi app or with "lumi ai approve <id>" in their terminal; the call returns when they decide. You cannot approve for them: never run lumi ai approve yourself. If they deny it, do not retry.
 - Cite notes as [[book/note#Lx-Ly]] with the line numbers you read. Notes are mostly pt-BR: write in the note's language.`
 
 func newLumiMCP(cfg *mcpConfig, stderr io.Writer) (*lumiMCP, error) {
@@ -57,10 +59,14 @@ func newLumiMCP(cfg *mcpConfig, stderr io.Writer) (*lumiMCP, error) {
 	if err != nil {
 		return nil, err
 	}
+	if auth.agentOnly {
+		// SPEC-AI §6.4: from here on nothing in this process opens tokens.yaml.
+		account.SetSessionTokensDenied(true)
+	}
 	announceAuth(stderr, auth, bound)
-	m := &lumiMCP{reg: opsreg.Load(), cfg: cfg, auth: auth, scope: scope, scoped: inScope}
+	m := &lumiMCP{reg: opsreg.Load(), cfg: cfg, auth: auth, scope: scope, scoped: inScope, stderr: stderr}
 	m.server = mcp.NewServer(&mcp.Implementation{Name: "lumi", Title: "lumi", Version: mcpVersion()},
-		&mcp.ServerOptions{Instructions: mcpInstructions, Capabilities: &mcp.ServerCapabilities{}})
+		&mcp.ServerOptions{Instructions: mcpInstructions, Capabilities: &mcp.ServerCapabilities{Logging: &mcp.LoggingCapabilities{}}})
 	m.addOpTools()
 	m.addExtraTools()
 	m.addResources()
@@ -256,7 +262,7 @@ func (m *lumiMCP) checkScope(t *opTarget) *cliErr {
 
 func (m *lumiMCP) opHandler(o *opsreg.Op) mcp.ToolHandler {
 	return func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		resp, cerr, dry, tgt := m.runOp(o, req.Params.Arguments)
+		resp, cerr, dry, tgt := m.runOpWith(o, req.Params.Arguments, m.confirmWaiter(ctx, req))
 		return m.opResult(o, tgt, resp, cerr, dry), nil
 	}
 }
@@ -264,6 +270,11 @@ func (m *lumiMCP) opHandler(o *opsreg.Op) mcp.ToolHandler {
 // runOp is one registry op through the CLI's own path: validate against
 // the registry, resolve the target, executeInvocation.
 func (m *lumiMCP) runOp(o *opsreg.Op, raw json.RawMessage) (*opResponse, *cliErr, bool, *opTarget) {
+	return m.runOpWith(o, raw, nil)
+}
+
+// runOpWith is runOp with a confirmation waiter for agent writes.
+func (m *lumiMCP) runOpWith(o *opsreg.Op, raw json.RawMessage, wait func(*opSession, *cliErr) *cliErr) (*opResponse, *cliErr, bool, *opTarget) {
 	if m.cfg.readOnly && !o.Read {
 		return nil, newCliErr("forbidden", "servidor MCP somente leitura (--read-only)", nil), false, nil
 	}
@@ -300,7 +311,7 @@ func (m *lumiMCP) runOp(o *opsreg.Op, raw json.RawMessage) (*opResponse, *cliErr
 	if cerr != nil {
 		return nil, cerr, dry, nil
 	}
-	inv := &opInvocation{op: o, args: args, book: book, note: note, account: m.cfg.account, dryRun: dry, auth: m.auth}
+	inv := &opInvocation{op: o, args: args, book: book, note: note, account: m.cfg.account, dryRun: dry, auth: m.auth, waitConfirm: wait}
 	if !o.Read && !dry {
 		m.writeMu.Lock()
 		defer m.writeMu.Unlock()
@@ -311,26 +322,47 @@ func (m *lumiMCP) runOp(o *opsreg.Op, raw json.RawMessage) (*opResponse, *cliErr
 
 // ---- results ----------------------------------------------------------------
 
-// mcpError adapts an error for an agent. needs_confirmation keeps the
-// confirm token id for the human but says plainly that only a person can
-// confirm (no tool takes a confirm token).
+// mcpError adapts an error for an agent. The confirm token never reaches
+// the model (no tool takes one, and only a person's approval makes it
+// redeemable); the AI refusals (SPEC-AI §8) say plainly what the user
+// can do, keeping the server's message_pt.
 func mcpError(cerr *cliErr) *cliErr {
-	if cerr == nil || cerr.Code != "needs_confirmation" {
-		return cerr
+	if cerr == nil {
+		return nil
 	}
 	d := map[string]any{}
 	for k, v := range cerr.Details {
-		d[k] = v
+		if k != "confirm_token" {
+			d[k] = v
+		}
 	}
-	if tok, ok := d["confirm_token"]; ok {
-		delete(d, "confirm_token")
-		d["confirm_token_id"] = tok
+	msg := cerr.MessagePT
+	switch cerr.Code {
+	case "needs_confirmation", "confirmation_pending":
+		d["human_confirmation_required"] = true
+		msg += " Só uma pessoa pode aprovar, no app lumi ou com lumi ai approve <id> no terminal dela; o agente não pode."
+		if id, ok := d["confirmation_id"].(string); ok && id != "" {
+			msg += " Confirmação: " + id + "."
+		}
+	case "confirmation_denied":
+		msg += " A pessoa recusou: não repita a chamada."
+	case "confirmation_expired":
+		msg += " Ninguém aprovou a tempo; pergunte ao usuário antes de tentar de novo."
+	case "ai_policy_off", "ai_policy_read_only":
+		if !strings.Contains(msg, "lumi ai policy") {
+			msg += " Um administrador do livro decide isso (lumi ai policy <livro> on, ou nos ajustes do livro)."
+		}
+	case "ai_consent_required":
+		if !strings.Contains(msg, "lumi ai consent") {
+			msg += " O usuário autoriza com lumi ai consent set --book <livro> always (ou no app)."
+		}
+	case "agent_forbidden":
+		if !strings.Contains(msg, "escopo") {
+			msg += " (fora do que um token de IA alcança: livro fora do escopo do token, ou ação reservada a pessoas)."
+		}
 	}
-	d["human_confirmation_required"] = true
-	msg := "Esta operação precisa da confirmação de uma pessoa no app do lumi (ou na CLI, lumi op … --confirm <token>). " +
-		"O agente não pode confirmar: peça ao usuário para confirmar e não repita a chamada até lá."
-	if id, ok := d["confirm_token_id"].(string); ok && id != "" {
-		msg += " Token de confirmação: " + id + " (vale 120 s)."
+	if len(d) == 0 {
+		d = nil
 	}
 	return &cliErr{Code: cerr.Code, MessagePT: msg, Details: d}
 }

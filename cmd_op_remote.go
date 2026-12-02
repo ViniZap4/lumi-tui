@@ -75,12 +75,14 @@ type opSession struct {
 }
 
 // remoteAuth is how a long-lived caller (lumi mcp) authenticates on bound
-// books: an lpk_ agent token per server (origin ai:<runtime>), else the
-// user's TUI session (origin op:tui), plus the agent-run id it stamps on
-// every request.
+// books: an lpk_ agent token per server (origin ai:<runtime>), plus the
+// agent-run id it stamps on every request. agentOnly (any lpk_ token
+// configured, SPEC-AI §6.4) means the user's session is never used: a
+// server without a token is refused instead of falling back.
 type remoteAuth struct {
-	run    string
-	tokens map[string]string // serverKey(url) → lpk_ token
+	run       string
+	tokens    map[string]string // serverKey(url) → lpk_ token
+	agentOnly bool
 }
 
 // serverKey normalises a server URL for token lookup (scheme and host
@@ -104,9 +106,14 @@ func (a *remoteAuth) agentToken(server string) string {
 }
 
 // sessionWith is sessionFor, overridden by an agent token for that server.
+// With agentOnly it never reads the session store (tokens.yaml).
 func sessionWith(server, username string, auth *remoteAuth) (*opSession, *cliErr) {
 	if tok := auth.agentToken(server); tok != "" {
 		return &opSession{server: server, token: tok, bearer: true, agentRun: auth.run}, nil
+	}
+	if auth != nil && auth.agentOnly {
+		return nil, newCliErr("auth", "sem token de agente (lpk_) para "+server+": crie um com lumi ai token create --server "+server+
+			" (lumi mcp age só com tokens de agente, nunca com a sua sessão)", map[string]any{"server": server})
 	}
 	s, cerr := sessionFor(server, username)
 	if s != nil && auth != nil {
@@ -334,6 +341,24 @@ func normalizeCode(ce *cliErr, status int, body []byte) *cliErr {
 	return newCliErr(code, msg, d)
 }
 
+// failure is decodeFailure with the agent token's own wording for a 401
+// (an lpk_ is never fixed by lumi login).
+func (s *opSession) failure(status int, h http.Header, body []byte) (*cliErr, *opResponse) {
+	ce, resp := decodeFailure(status, h, body)
+	if status == http.StatusUnauthorized && s.bearer {
+		var e struct {
+			Error string `json:"error"`
+		}
+		_ = json.Unmarshal(body, &e)
+		msg := "token de agente (lpk_) desconhecido ou revogado: crie outro com lumi ai token create"
+		if e.Error == "token_expired" {
+			msg = defaultMessagePT["token_expired"]
+		}
+		ce = newCliErr("auth", msg, map[string]any{"server": s.server, "server_code": e.Error})
+	}
+	return ce, resp
+}
+
 // ---- executor ---------------------------------------------------------------
 
 // execRemote runs an op on a bound book through POST /api/vaults/:vault/ops.
@@ -354,12 +379,35 @@ func execRemote(inv *opInvocation, t *opTarget) (*opResponse, *cliErr) {
 	if inv.includeEdits {
 		body["include_edits"] = true
 	}
-	status, h, data, cerr := s.do(http.MethodPost, "/api/vaults/"+t.book.VaultID+"/ops", body)
-	if cerr != nil {
-		return nil, cerr
-	}
-	if status != http.StatusOK && status != http.StatusMultiStatus {
-		ce, resp := decodeFailure(status, h, data)
+	var data []byte
+	for waited := false; ; {
+		status, h, d, cerr := s.do(http.MethodPost, "/api/vaults/"+t.book.VaultID+"/ops", body)
+		if cerr != nil {
+			return nil, cerr
+		}
+		if status == http.StatusOK || status == http.StatusMultiStatus {
+			data = d
+			break
+		}
+		ce, resp := s.failure(status, h, d)
+		// SPEC-AI §6.3: a harness that can wait for a person (lumi mcp)
+		// polls the confirmation and re-sends the SAME request (same
+		// idempotency key, same body) with the confirm token, once.
+		if ce.Code == "needs_confirmation" && inv.waitConfirm != nil && s.bearer {
+			if waited {
+				return resp, newCliErr("confirmation_expired", "a confirmação aprovada não valeu mais no reenvio (venceu ou já foi usada); nada foi aplicado", nil)
+			}
+			tok, _ := ce.Details["confirm_token"].(string)
+			if tok == "" {
+				return resp, ce
+			}
+			if werr := inv.waitConfirm(s, ce); werr != nil {
+				return resp, werr
+			}
+			body["confirm_token"] = tok
+			waited = true
+			continue
+		}
 		return resp, ce
 	}
 	var resp opResponse
@@ -387,7 +435,7 @@ func revertRemote(s *opSession, id string) (*opResponse, *cliErr) {
 		return nil, cerr
 	}
 	if status != http.StatusOK && status != http.StatusMultiStatus {
-		ce, resp := decodeFailure(status, h, data)
+		ce, resp := s.failure(status, h, data)
 		return resp, ce
 	}
 	var resp opResponse
