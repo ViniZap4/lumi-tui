@@ -324,6 +324,7 @@ func glamourRender(c *proseCache, md string, width int) string {
 
 // renderProse renders md for a column of the given width.
 func renderProse(c *proseCache, md string, width int) string {
+	md, marks := prepTaskStatuses(md)
 	segs, notes, ids := splitProse(hideBlockIDs(md))
 	var parts []string
 	for _, sg := range segs {
@@ -370,7 +371,7 @@ func renderProse(c *proseCache, md string, width int) string {
 		}
 		parts = append(parts, glamourRender(c, b.String(), width))
 	}
-	return strings.Join(parts, "\n\n")
+	return decorateTaskStatuses(strings.Join(parts, "\n\n"), marks)
 }
 
 // inline renders one line of markdown (kanban card text) through the

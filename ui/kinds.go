@@ -241,6 +241,13 @@ func renderBoardPreview(path string, width, rows int) []string {
 			if cd.Done {
 				mark, st = done, st.Foreground(t.TextDim).Strikethrough(true)
 			}
+			if g, _, strike := cardMark(cd.Status, cd.Modifier, cd.Done); cd.Status != "" && g != "☐" && g != "☑" {
+				// a status marker (SPEC-PROJECTS §2): its glyph, struck when finished
+				mark = g + " "
+				if strike {
+					st = st.Foreground(t.TextDim).Strikethrough(true)
+				}
+			}
 			lines = append(lines, st.Render(truncate(mark+stripAnsi(cd.Title), colW)))
 		}
 		cols[ci] = fitBlock(lines, colW, len(lines))

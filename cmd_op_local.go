@@ -110,6 +110,8 @@ func execLocal(inv *opInvocation, t *opTarget) (*opResponse, *cliErr) {
 	} else if templateOps[inv.op.Name] {
 		return nil, newCliErr("invalid_args", ".lumi/book.yaml: "+err.Error(), nil)
 	}
+	// SPEC-PROJECTS §2: and its task status registry.
+	ctx.TaskStatuses = localTaskStatuses(t.root)
 	resp := &opResponse{Local: true, DryRun: inv.dryRun}
 	if inv.op.Scope == "note" {
 		return resp, execLocalNote(inv, t, raw, ctx, resp)

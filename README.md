@@ -138,6 +138,29 @@ lumi note create ideias/nova --book Trabalho --text "# Nova ideia"
 lumi op note.edit Trabalho/inbox --args '{"edits":[{"old_text":"pão","new_text":"pão integral"}]}'
 ```
 
+**Status de tarefas e projetos** (`docs/SPEC-PROJECTS.md`)
+
+```bash
+lumi task status Trabalho/inbox "em andamento" --match relatório   # [/]; também feito, cancelado, próximo, um símbolo
+lumi task status Trabalho/inbox x --match publicar --modifier !     # [x!] feito e importante
+lumi task statuses --book Trabalho                                  # o registro do livro ([ ] [x] [/] [-] [>] [<] [!] [?] …)
+lumi project create --book Trabalho --path projetos/app --key APP --name App
+lumi milestone create Trabalho/projetos/app Beta --due 20/12
+lumi epic create Trabalho/projetos/app Autenticação --milestone Beta --start hoje --target +14d
+lumi issue create Trabalho/projetos/app "Login com e-mail" --est 3 --epic Autenticação --label web
+lumi issue set "Trabalho/projetos/app/notas/APP-1 Login com e-mail" sprint 2026-S49   # move o cartão
+lumi issue set "Trabalho/projetos/app/notas/APP-1 Login com e-mail" status Feito       # e a coluna
+lumi issue list Trabalho/projetos/app --open --assignee ana
+lumi project status Trabalho/projetos/app    # sprint atual, saúde, marcos, épicos, velocidade
+lumi roadmap Trabalho/projetos/app           # linha do tempo em texto
+```
+
+- Status no leitor e nos quadros aparecem com o ícone do tema (`◐` em
+  andamento, `☒` cancelado, `★` destaque…); `x` alterna feito/aberto e
+  mantém o modificador (`[x!]` ↔ `[ !]`).
+- O registro de um livro local fica em `<livro>/.lumi/book.yaml`
+  (`task_statuses:`); num livro com servidor, nas configurações do livro.
+
 **Links**
 
 ```bash

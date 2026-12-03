@@ -233,7 +233,9 @@ var primaryArg = map[string]string{
 	"lane.add": "title", "search": "query", "note.create": "path", "board.create": "path",
 	"canvas.create": "path", "project.create": "path", "project.status": "project",
 	"sprint.create": "project", "sprint.plan": "sprint", "sprint.close": "sprint",
-	"template.insert": "template",
+	"template.insert":  "template",
+	"milestone.create": "name", "epic.create": "name", "issue.create": "title", "roadmap.read": "project",
+	"issue.list": "project",
 }
 
 // parseOpFlags parses the flags shared by `lumi op` and the sugar verbs.

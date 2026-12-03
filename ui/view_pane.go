@@ -579,13 +579,17 @@ func (m Model) renderBoard(p *notePane, w, h int) []string {
 			if b.ShowCheckboxes {
 				box = "☐ "
 			}
+			mark, mcol, strike := cardMark(cd.Status, cd.Modifier, cd.Done)
+			if cd.Status != "" && (cd.Modifier != "" || (cd.Status != " " && cd.Status != "x" && cd.Status != "X")) {
+				box = mark + " " // a status marker shows even when the checkboxes are hidden
+			} else if b.ShowCheckboxes && cd.Done {
+				box = "☑ "
+			}
 			ts := lipgloss.NewStyle().Foreground(t.Text)
-			if cd.Done {
-				if b.ShowCheckboxes {
-					box = "☑ "
-				}
+			if cd.Done || strike {
 				ts = ts.Foreground(t.TextDim).Strikethrough(true)
 			}
+
 			sel := ci == p.bcol && vi == p.bcard
 			text := m.prose.inline(cd.Title)
 			wrapped := wrapWords(stripAnsi(text), colW-4)
@@ -601,6 +605,9 @@ func (m Model) renderBoard(p *notePane, w, h int) []string {
 					pre = box
 				}
 				row := ts.Render(pre + wl)
+				if li == 0 && cd.Status != "" {
+					row = lipgloss.NewStyle().Foreground(mcol).Render(pre) + ts.Render(wl)
+				}
 				if sel {
 					row = lipgloss.NewStyle().Background(t.SelectedBg).Foreground(t.Text).Bold(true).Render(padRight(pre+wl, colW-1))
 				}

@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"sync"
 
+	"github.com/ViniZap4/lumi-spec/go/ops"
+
 	"github.com/vinizap/lumi/tui-client/books"
 	"github.com/vinizap/lumi/tui-client/feed"
 	"github.com/vinizap/lumi/tui-client/ui"
@@ -86,6 +88,10 @@ func startItem(t *opTarget, it agendaItem) ui.StartItem {
 		BookID: it.BookID, Book: it.Book, Root: t.root, Note: it.Note, NoteID: it.NoteID,
 		Kind: it.Kind, Title: it.Title, Date: it.Date, Time: it.Time, Lane: it.Lane,
 		Done: it.Done, Overdue: it.Overdue, Addr: it.Addr,
+	}
+	if it.Status != nil {
+		s.Marker = it.Status.Symbol + it.Status.Modifier
+		s.InProgress = it.Status.Type == ops.StatusInProgress
 	}
 	return s
 }

@@ -2,7 +2,6 @@ package ui
 
 import (
 	"fmt"
-	"regexp"
 	"strings"
 	"time"
 
@@ -175,9 +174,6 @@ func linkPositions(plain [][]rune, links []noteLink) []linkPos {
 	return pos
 }
 
-// reTask is a markdown task item ("- [ ] x", "1. [x] y", "> - [ ] z").
-var reTask = regexp.MustCompile(`^((?:\s*>)*\s*(?:[-*+]|\d+[.)])\s+\[)([ xX])\]`)
-
 // sourceTasks lists the source lines holding a task (fenced code skipped).
 func sourceTasks(body string) []int {
 	var out []int
@@ -204,7 +200,7 @@ func mapTasks(plain [][]rune, body string) []int {
 	for i, l := range plain {
 		out[i] = -1
 		t := strings.TrimLeft(string(l), " │▌┃>")
-		if (strings.HasPrefix(t, "☐ ") || strings.HasPrefix(t, "☑ ")) && k < len(src) {
+		if isTaskGlyphLine(t) && k < len(src) {
 			out[i] = src[k]
 			k++
 		}
@@ -553,15 +549,21 @@ func (m *Model) toggleTask(b *noteBuffer, l int) (tea.Cmd, bool) {
 	if loc == nil {
 		return nil, false
 	}
-	at := loc[4] // the box character
-	mark, done := "x", true
-	if lines[l][at] != ' ' {
-		mark, done = " ", false
+	at, end := loc[4], loc[5] // the status character
+	st := statusSet.Of(lines[l][at:end])
+	if !st.IsTask() {
+		m.statusMsg = st.Name + " não é uma tarefa"
+		return nil, true
+	}
+	mark, done := statusSet.DoneSymbol(), true
+	if st.Done() {
+		mark, done = statusSet.TodoSymbol(), false
 	}
 	next, ok := planTaskToggle(b.eng.Text(), l, b.meta)
 	if !ok {
-		// not a lumi-ops task line (a task inside a quote): flip the box
-		lines[l] = lines[l][:at] + mark + lines[l][at+1:]
+		// not a lumi-ops task line (a task inside a quote): flip the box,
+		// keeping the modifier
+		lines[l] = lines[l][:at] + mark + lines[l][end:]
 		next = strings.Join(lines, "\n")
 	}
 	cur := b.eng.Cursor()

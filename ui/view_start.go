@@ -249,6 +249,8 @@ func (m Model) renderStartAgenda(h int) string {
 		}
 		box := "[ ]"
 		switch {
+		case it.Marker != "":
+			box = "[" + it.Marker + "]"
 		case it.Done:
 			box = "[x]"
 		case it.Kind != "task" && it.Kind != "card":

@@ -24,9 +24,12 @@ import (
 
 // Card is one board card.
 type Card struct {
-	Done  bool
-	Title string   // first line after the marker and checkbox
-	Body  []string // non-blank continuation lines, as written
+	Done bool
+	// Status and Modifier are the card's marker (`[/]`, `[x!]`; "" without
+	// a checkbox; docs/SPEC-PROJECTS.md §2).
+	Status, Modifier string
+	Title            string   // first line after the marker and checkbox
+	Body             []string // non-blank continuation lines, as written
 	// Text is the card content (first line plus de-indented continuation
 	// lines, "\n"-joined), what card.edit replaces.
 	Text string
@@ -81,7 +84,7 @@ func Parse(text string, meta ...map[string]any) *Board {
 		col := Column{Title: l.Title, Complete: l.Complete}
 		for _, c := range l.Cards {
 			lines := strings.Split(c.Text, "\n")
-			cd := Card{Done: c.Checked, Title: lines[0], Text: c.Text,
+			cd := Card{Done: c.Checked, Status: c.Status, Modifier: c.Modifier, Title: lines[0], Text: c.Text,
 				addr: ops.CardAddr{Lane: l.Title, H: ops.CardHash(pb, c), I: c.Index}}
 			raw := strings.Split(strings.TrimRight(c.Raw, "\r\n"), "\n")
 			for _, r := range raw[1:] {

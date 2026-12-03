@@ -362,6 +362,8 @@ func writeAgenda(w io.Writer, items []agendaItem, today string) {
 func agendaLine(it agendaItem, section string) string {
 	box := "[ ]"
 	switch {
+	case it.Status != nil:
+		box = "[" + it.Status.Symbol + it.Status.Modifier + "]"
 	case it.Done:
 		box = "[x]"
 	case it.Kind == "note" || it.Kind == "daily":
@@ -377,6 +379,9 @@ func agendaLine(it agendaItem, section string) string {
 	}
 	b.WriteString(it.Title)
 	var chips []string
+	if it.Status != nil && it.Status.Type == ops.StatusInProgress {
+		chips = append(chips, "em andamento")
+	}
 	if it.Priority != "" {
 		chips = append(chips, it.Priority)
 	}

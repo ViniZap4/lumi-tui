@@ -50,6 +50,11 @@ Usage:
   lumi note create <path> [--template M] [--kind note|board|canvas] [--rules=false]   new note (folder rules apply)
   lumi template list [--book B] | template insert <book>/<note> <template> [--at '{"line":N}']
   lumi task promote <book>/<note> (--line N | --match T) [--title T] [--folder F] [--template M]   task → note
+  lumi project list|status|create …      projects: status, velocity, milestones, epics
+  lumi milestone|epic create <book>/<project> <name> …   milestones and epics
+  lumi issue create|set|list …           issues (KEY-n notes with a card on the board)
+  lumi roadmap <book>/<project>          text timeline: sprints, milestones, epics
+  lumi task status <book>/<note> <status> [--match T]    task markers [/] [-] [x!] … (lumi task statuses)
   lumi help op [<name>]                  operations, arguments and exit codes
   lumi mcp [--read-only] [--book B]      MCP server on stdio (claude mcp add lumi -- lumi mcp)
   lumi ai token|pending|approve|deny|policy|consent …   AI tokens, approvals, book policy, consent
@@ -100,6 +105,23 @@ func main() {
 			os.Exit(runDateCmd(os.Args[2:], os.Stdout, os.Stderr))
 		case "calendar":
 			os.Exit(runCalendarCmd(os.Args[2:], os.Stdout, os.Stderr))
+		case "project", "projeto":
+			os.Exit(runProjectCmd(os.Args[2:], os.Stdout, os.Stderr))
+		case "milestone", "marco":
+			os.Exit(runMilestoneCmd(os.Args[2:], os.Stdout, os.Stderr))
+		case "epic", "epico", "épico":
+			os.Exit(runEpicCmd(os.Args[2:], os.Stdout, os.Stderr))
+		case "issue":
+			os.Exit(runIssueCmd(os.Args[2:], os.Stdout, os.Stderr))
+		case "roadmap":
+			os.Exit(runRoadmapCmd(os.Args[2:], os.Stdout, os.Stderr))
+		case "task":
+			if len(os.Args) >= 3 && os.Args[2] == "status" {
+				os.Exit(runTaskStatusCmd(os.Args[3:], os.Stdout, os.Stderr))
+			}
+			if len(os.Args) >= 3 && os.Args[2] == "statuses" {
+				os.Exit(runTaskStatusesCmd(os.Args[3:], os.Stdout, os.Stderr))
+			}
 		case "help":
 			if len(os.Args) >= 3 && os.Args[2] == "op" {
 				os.Exit(runHelpOp(os.Args[3:], os.Stdout, os.Stderr))

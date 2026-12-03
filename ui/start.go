@@ -41,6 +41,10 @@ type StartItem struct {
 	Done    bool
 	Overdue bool
 	Addr    any // the op address (task.toggle / card.toggle)
+	// Marker is the item's status marker when it is not plain GFM
+	// (`[/]`, `[-]`, `[x!]`; docs/SPEC-PROJECTS.md §2), else "".
+	Marker     string
+	InProgress bool // IN_PROGRESS: "em andamento"
 }
 
 // HomeServices are the agenda calls Início needs; main wires them to the
