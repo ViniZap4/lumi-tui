@@ -181,7 +181,11 @@ func (f *fakeDates) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == "POST" && r.URL.Path == "/api/vaults/"+opVault+"/ops":
 		json.NewEncoder(w).Encode(map[string]any{"results": []any{map[string]any{"ok": true, "op": "agenda.read", "result": map[string]any{
 			"from": "2026-12-02", "to": "2026-12-08", "today": "2026-12-02",
-			"items": []any{map[string]any{"kind": "card", "note": "quadro.md", "note_id": "n1", "title": "Revisar PR", "date": "2026-12-03", "due": "2026-12-03", "time": "14:00", "lane": "A fazer", "done": false, "order": 0}},
+			"items": []any{
+				map[string]any{"kind": "card", "note": "quadro.md", "note_id": "n1", "title": "Revisar PR", "date": "2026-12-03", "due": "2026-12-03", "time": "14:00", "lane": "A fazer", "done": false, "order": 0},
+				// a promoted task: the server folded its note into it (linked_note)
+				map[string]any{"kind": "task", "note": "semana.md", "note_id": "n2", "title": "[Ligar](Inbox/Ligar.md)", "date": "2026-12-04", "due": "2026-12-04", "done": false, "order": 0, "linked_note": "Inbox/Ligar.md", "linked_note_id": "n3"},
+			},
 		}}}})
 	case r.Method == "POST" && r.URL.Path == "/api/calendars":
 		w.WriteHeader(201)
@@ -207,6 +211,13 @@ func TestAgendaAndCalendarRemote(t *testing.T) {
 	code, out, errOut := runDates(t, runAgendaCmd, "--book", "Work")
 	if code != 0 || !strings.Contains(out, "Amanhã\n  [ ] 14:00 Revisar PR  — Work › quadro › A fazer") {
 		t.Fatalf("remote agenda %d %s %s", code, out, errOut)
+	}
+	if !strings.Contains(out, "[ ] 12-04 [Ligar](Inbox/Ligar.md)  — Work › semana  ↗ Inbox/Ligar\n") {
+		t.Fatalf("linked note not shown:\n%s", out)
+	}
+	code, out, _ = runDates(t, runAgendaCmd, "--book", "Work", "--json")
+	if code != 0 || !strings.Contains(out, `"linked_note":"Inbox/Ligar.md"`) || !strings.Contains(out, `"linked_note_id":"n3"`) {
+		t.Fatalf("json lacks linked_note: %s", out)
 	}
 	ops0 := fx.requests[0]["ops"].([]any)[0].(map[string]any)
 	if ops0["op"] != "agenda.read" || ops0["note"] != nil || ops0["args"].(map[string]any)["to"] != "2026-12-08" {

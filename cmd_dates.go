@@ -146,6 +146,12 @@ type agendaItem struct {
 	Book   string `json:"book"`
 	BookID string `json:"book_id"`
 	NoteID string `json:"note_id,omitempty"`
+	// LinkedNote: the note a task or card stands for (a promoted item,
+	// SPEC-DATES §3.2; its own agenda item is folded into this one).
+	// Declared here, not read from ops.AgendaItem, so the CLI builds
+	// against any lumi-spec: items always pass through JSON.
+	LinkedNote   string `json:"linked_note,omitempty"`
+	LinkedNoteID string `json:"linked_note_id,omitempty"`
 	ops.AgendaItem
 }
 
@@ -402,6 +408,9 @@ func agendaLine(it agendaItem, section string) string {
 		src += " › " + it.Lane
 	}
 	b.WriteString("  — " + src)
+	if it.LinkedNote != "" {
+		b.WriteString("  ↗ " + strings.TrimSuffix(it.LinkedNote, ".md"))
+	}
 	return b.String()
 }
 
