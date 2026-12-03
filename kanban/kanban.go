@@ -48,6 +48,10 @@ type Board struct {
 	// (the TUI keeps frontmatter outside the editor buffer): it drives
 	// the `lumi: sprint` date stamps and WIP limits like on the server.
 	Meta map[string]any
+	// ShowCheckboxes is the board's own `"show-checkboxes": true`
+	// setting (Obsidian Kanban settings block). Off by default: done is
+	// the `**Complete**` lane, so the views hide the `[ ]` marker.
+	ShowCheckboxes bool
 }
 
 // Edit is a planned change in the UTF-16 wire form of lumi-ops/1.
@@ -72,6 +76,7 @@ func Parse(text string, meta ...map[string]any) *Board {
 	if pb == nil {
 		return b
 	}
+	b.ShowCheckboxes = ops.ShowCheckboxes(pb)
 	for _, l := range pb.Lanes {
 		col := Column{Title: l.Title, Complete: l.Complete}
 		for _, c := range l.Cards {

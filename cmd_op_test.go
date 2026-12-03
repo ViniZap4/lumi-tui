@@ -723,3 +723,29 @@ func TestNewULID(t *testing.T) {
 		seen[u] = true
 	}
 }
+
+// lumi board settings set <book>/<note> show-checkboxes true|false: the
+// sugar fills key and value; only the edited key of the settings block
+// changes, and turning it off writes false explicitly.
+func TestOpLocalBoardSettingsSet(t *testing.T) {
+	local := seedOpEnv(t, "")
+	path := filepath.Join(local, "quadro.md")
+	before, _ := os.ReadFile(path)
+	b := ops.ParseKanban(string(before))
+	if ops.ShowCheckboxes(b) {
+		t.Fatal("seed board already shows checkboxes")
+	}
+	code, out, errOut := runCLI(t, "board", "settings", "set", "Notas/quadro", "show-checkboxes", "true", "--json")
+	after, _ := os.ReadFile(path)
+	if code != 0 || !ops.ShowCheckboxes(ops.ParseKanban(string(after))) {
+		t.Fatalf("on: %d %s %s\n%s", code, out, errOut, after)
+	}
+	code, _, errOut = runCLI(t, "board", "settings", "set", "Notas/quadro", "show-checkboxes", "false")
+	after, _ = os.ReadFile(path)
+	if code != 0 || ops.ShowCheckboxes(ops.ParseKanban(string(after))) || !strings.Contains(string(after), `"show-checkboxes":false`) {
+		t.Fatalf("off: %d %s\n%s", code, errOut, after)
+	}
+	if code, _, _ := runCLI(t, "board", "settings", "set", "Notas/quadro", "lane-width", "300"); code != 2 {
+		t.Fatalf("key outside the allow-list: exit %d", code)
+	}
+}

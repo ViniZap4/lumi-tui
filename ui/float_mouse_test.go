@@ -55,7 +55,7 @@ func TestExplorerKindGlyphsAndDuplicateTitles(t *testing.T) {
 		}
 	}
 	// the board previews as a mini board
-	if !strings.Contains(v, "Todo") || !strings.Contains(v, "Done") || !strings.Contains(v, "☐ alpha") {
+	if !strings.Contains(v, "Todo") || !strings.Contains(v, "Done") || !strings.Contains(v, "• alpha") {
 		t.Errorf("board preview:\n%s", v)
 	}
 	// pane header and status line carry the kind glyph

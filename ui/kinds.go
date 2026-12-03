@@ -222,9 +222,15 @@ func renderBoardPreview(path string, width, rows int) []string {
 		h := lipgloss.NewStyle().Bold(true).Foreground(t.Secondary).Render(truncate(col.Title, colW-4)) +
 			lipgloss.NewStyle().Foreground(t.TextDim).Render(fmt.Sprintf(" %d", len(col.Cards)))
 		lines := []string{h, lipgloss.NewStyle().Foreground(t.Separator).Render(strings.Repeat("─", colW))}
-		box, done := "☐ ", "☑ "
+		box, done := "• ", "• "
 		if asciiOnly() {
-			box, done = "[ ] ", "[x] "
+			box, done = "- ", "- "
+		}
+		if b.ShowCheckboxes {
+			box, done = "☐ ", "☑ "
+			if asciiOnly() {
+				box, done = "[ ] ", "[x] "
+			}
 		}
 		for i, cd := range col.Cards {
 			if len(lines) >= cardRows+1 {

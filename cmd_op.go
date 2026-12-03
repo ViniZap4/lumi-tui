@@ -361,6 +361,21 @@ func parseOpFlags(reg *opsreg.Registry, o *opsreg.Op, argv []string, sugar bool)
 		if _, ok := inv.args["path"]; !ok && inv.note != "" {
 			inv.args["path"] = inv.note // replaced by the resolved path
 		}
+	case "board.settings.set":
+		// lumi board settings set <book>/<note> show-checkboxes true|false
+		if inv.note == "" && len(positional) == 3 {
+			inv.note, positional = positional[0], positional[1:]
+		}
+		if _, ok := inv.args["key"]; !ok && len(positional) == 2 {
+			inv.args["key"], positional = positional[0], positional[1:]
+		}
+		if _, ok := inv.args["value"]; !ok && len(positional) == 1 {
+			var v any = positional[0]
+			if err := json.Unmarshal([]byte(positional[0]), &v); err != nil {
+				v = positional[0]
+			}
+			inv.args["value"], positional = v, nil
+		}
 	}
 	// positionals: the note (note-scope ops), then the primary argument
 	if o.Scope == "note" && inv.note == "" && len(positional) > 0 {

@@ -573,10 +573,17 @@ func (m Model) renderBoard(p *notePane, w, h int) []string {
 		focusRow := 0
 		for vi, idx := range vis {
 			cd := col.Cards[idx]
-			box := "☐ "
+			// The `[ ]` marker shows only when the board turns it on
+			// (`show-checkboxes`); done cards stay dim and struck.
+			box := "• "
+			if b.ShowCheckboxes {
+				box = "☐ "
+			}
 			ts := lipgloss.NewStyle().Foreground(t.Text)
 			if cd.Done {
-				box = "☑ "
+				if b.ShowCheckboxes {
+					box = "☑ "
+				}
 				ts = ts.Foreground(t.TextDim).Strikethrough(true)
 			}
 			sel := ci == p.bcol && vi == p.bcard

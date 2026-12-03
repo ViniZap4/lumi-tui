@@ -1,9 +1,9 @@
  ≡ notes  ▥ Board                                                                  quadro · leitura
  Todo 2                                  │Done 1
                                          │
- ☐ alpha                                 │☑ gamma
+ • alpha                                 │• gamma
                                          │
- ☐ beta                                  │
+ • beta                                  │
                                          │
                                          │
                                          │
