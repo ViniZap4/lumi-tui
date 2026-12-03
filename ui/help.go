@@ -118,6 +118,8 @@ var keymapHelp = []keymapSection{
 		{"H L  J K", "move card"},
 		{"a o  A", "new card · new column"},
 		{"⏎ i  x  dd  /", "edit · done · delete · filter"},
+		{"o (Reading)", "card link in a vsplit"},
+		{"project boards", "a o new issue · H L J K issue.move (status follows) · ⏎ opens the issue · gp project"},
 		{"canvas: j k ⏎", "outline nodes · open file node"},
 	}},
 	{"App", [][2]string{

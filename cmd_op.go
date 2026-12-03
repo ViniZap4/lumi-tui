@@ -215,6 +215,9 @@ type opInvocation struct {
 	dryRun       bool
 	jsonOut      bool
 	includeEdits bool
+	// more are further calls of the same op in the same request (one
+	// changeset): `lumi card promote --all` sends one card.promote per card.
+	more []map[string]any
 	// linkStyle is ctx.link_style ("markdown" | "wiki"): --link-format,
 	// else config.yaml link_format (default markdown).
 	linkStyle string

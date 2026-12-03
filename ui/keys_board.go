@@ -51,6 +51,11 @@ func (m Model) updateBoard(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	p := m.ws.focus
 	key := msg.String()
 	b := p.board()
+	if m.notePrefix == "g" && key == "p" && p.binput == "" {
+		m.notePrefix = ""
+		return m.openProjectNote(p)
+	}
+	proj, rel, isProject := m.projectOfBuffer(p.buf)
 	if !p.bedit && p.binput != "filter" {
 		return m.updateBoardReading(p, b, key)
 	}
@@ -78,6 +83,10 @@ func (m Model) updateBoard(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 					if ci := p.cardIndex(b); ci >= 0 {
 						at = ci + 1
 					}
+				}
+				if isProject {
+					// a project board: the card is a new issue note
+					return m.projectAddCard(p, proj, rel, b, p.bcol, at, val)
 				}
 				cmd := m.applyBoard(p, b.Insert(p.bcol, at, val))
 				p.bfilter = ""
@@ -159,6 +168,11 @@ func (m Model) updateBoard(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		ti := min(ci, len(b.Columns[tc].Cards))
+		if isProject {
+			if mm, cmd, ok := m.projectMoveCard(p, proj, rel, b, ci, tc, ti); ok {
+				return mm, cmd
+			}
+		}
 		cmd := m.applyBoard(p, b.Move(p.bcol, ci, tc, ti))
 		p.bcol = tc
 		p.bfilter = ""
@@ -175,6 +189,11 @@ func (m Model) updateBoard(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		if ti < 0 || ti >= len(b.Columns[p.bcol].Cards) {
 			return m, nil
+		}
+		if isProject {
+			if mm, cmd, ok := m.projectMoveCard(p, proj, rel, b, ci, p.bcol, ti); ok {
+				return mm, cmd
+			}
 		}
 		cmd := m.applyBoard(p, b.Move(p.bcol, ci, p.bcol, ti))
 		p.bfilter = ""
@@ -194,6 +213,10 @@ func (m Model) updateBoard(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		p.binput, p.bvalue = "column", ""
 		return m, nil
 	case "enter", "i":
+		if key == "enter" && isProject && len(p.cardLinks(b)) > 0 {
+			// a project card is an issue: Enter opens its note (i edits the card)
+			return m.openCardLink(p, b, "replace")
+		}
 		if ci := p.cardIndex(b); ci >= 0 {
 			p.binput, p.bvalue = "edit", b.Columns[p.bcol].Cards[ci].Title
 		}
@@ -358,7 +381,10 @@ func (m Model) updateBoardReading(p *notePane, b *kanban.Board, key string) (tea
 			p.bfilter = ""
 			return m, nil
 		}
-	case "x", " ", "H", "L", "J", "a", "o", "A", "d", "u", "D":
+	case "o":
+		// the card's link (the issue note on a project board) in a vsplit
+		return m.openCardLink(p, b, "vsplit")
+	case "x", " ", "H", "L", "J", "a", "A", "d", "u", "D":
 		m.statusMsg = readOnlyHint
 		return m, nil
 	}

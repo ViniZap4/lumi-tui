@@ -150,6 +150,10 @@ lumi epic create Trabalho/projetos/app Autenticação --milestone Beta --start h
 lumi issue create Trabalho/projetos/app "Login com e-mail" --est 3 --epic Autenticação --label web
 lumi issue set "Trabalho/projetos/app/notas/APP-1 Login com e-mail" sprint 2026-S49   # move o cartão
 lumi issue set "Trabalho/projetos/app/notas/APP-1 Login com e-mail" status Feito       # e a coluna
+lumi issue create Trabalho/projetos/app "Cadastro" --board 2026-S49 --lane Fazendo --index 0   # o cartão onde você quer
+lumi issue move "Trabalho/projetos/app/notas/APP-1 Login com e-mail" Feito   # move o cartão e o status (um desfazer)
+lumi issue move "Trabalho/projetos/app/notas/APP-1 Login com e-mail" Pronto --board backlog
+lumi card promote --all Trabalho/projetos/app/backlog --dry-run   # cartões sem nota viram issues (um desfazer)
 lumi issue list Trabalho/projetos/app --open --assignee ana
 lumi project status Trabalho/projetos/app    # sprint atual, saúde, marcos, épicos, velocidade
 lumi roadmap Trabalho/projetos/app           # linha do tempo em texto
@@ -158,6 +162,10 @@ lumi roadmap Trabalho/projetos/app           # linha do tempo em texto
 - Status no leitor e nos quadros aparecem com o ícone do tema (`◐` em
   andamento, `☒` cancelado, `★` destaque…); `x` alterna feito/aberto e
   mantém o modificador (`[x!]` ↔ `[ !]`).
+- Nos quadros de um projeto (backlog e sprints) cada cartão é uma issue:
+  `a`/`o` criam a nota da issue com o cartão, `H J K L` movem o cartão e
+  o status da issue acompanha a coluna, `⏎` abre a issue (`o` na leitura,
+  ao lado) e `gp` abre o projeto.
 - O registro de um livro local fica em `<livro>/.lumi/book.yaml`
   (`task_statuses:`); num livro com servidor, nas configurações do livro.
 

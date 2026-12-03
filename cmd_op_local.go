@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -162,69 +163,92 @@ func execLocalNote(inv *opInvocation, t *opTarget, raw json.RawMessage, ctx ops.
 }
 
 func execLocalMulti(inv *opInvocation, t *opTarget, raw json.RawMessage, ctx ops.Ctx, resp *opResponse) *cliErr {
-	in, err := loadBookNotes(t.root)
-	if err != nil {
-		return newCliErr("internal", "ler o livro: "+err.Error(), nil)
-	}
 	ctx.Path = ""
-	out, oerr := opsRunMulti(inv.op.Name, in, raw, ctx)
-	if oerr != nil {
-		return fromOpError(oerr)
-	}
-	r := opResult{OK: true, Op: inv.op.Name, Result: out.Result}
-	for _, s := range out.Steps {
-		r.Notes = append(r.Notes, s.Note)
-	}
-	if inv.dryRun || inv.includeEdits {
-		r.Steps = out.Steps
-	}
-	if inv.op.Read || inv.dryRun || len(out.Steps) == 0 {
-		resp.Results = append(resp.Results, r)
-		return nil
-	}
-	cs := &localChangeset{ID: "lcs_" + newULID(), CreatedAt: time.Now().UTC(), Root: t.root, Ops: []string{inv.op.Name}}
-	if t.book != nil {
-		cs.Book = t.book.ID
-	}
-	// steps run in order: inserts before deletes (§4.4)
-	for i, s := range out.Steps {
-		rel := s.Note
-		if !safeRel(rel) {
-			return newCliErr("invalid_args", "caminho fora do livro: "+rel, nil)
+	calls := []json.RawMessage{raw}
+	for _, a := range inv.more {
+		b, err := json.Marshal(a)
+		if err != nil {
+			return newCliErr("internal", err.Error(), nil)
 		}
-		abs := filepath.Join(t.root, filepath.FromSlash(rel))
-		cur := ""
-		if !s.Create {
-			cur = in.Notes[rel].Text
+		calls = append(calls, b)
+	}
+	var cs *localChangeset
+	seed := ctx.Seed
+	for k, call := range calls {
+		// each call plans over the book as the previous ones left it
+		// (a batch is one request and one changeset, like the server)
+		in, err := loadBookNotes(t.root)
+		if err != nil {
+			return newCliErr("internal", "ler o livro: "+err.Error(), nil)
 		}
-		next, aerr := ops.ApplyWire(cur, s.Edits)
-		if aerr != nil {
-			return newCliErr("internal", "edits inválidas: "+aerr.Error(), nil)
+		if k > 0 {
+			ctx.Seed = strings.TrimSuffix(seed, "#0") + "#" + strconv.Itoa(k)
 		}
-		if s.MoveTo != "" {
-			// note.move: rewrite the note's own links, then rename the file.
-			if werr := moveNoteLocal(t.root, rel, s.MoveTo, cur, next); werr != nil {
-				return werr
+		out, oerr := opsRunMulti(inv.op.Name, in, call, ctx)
+		if oerr != nil {
+			if cs != nil && len(cs.Steps) > 0 && saveChangeset(cs) == nil {
+				resp.ChangesetID = cs.ID
 			}
-			cs.Steps = append(cs.Steps, localStep{Note: s.MoveTo, MovedFrom: rel, Edits: s.Edits, Inverse: s.Inverse})
+			return fromOpError(oerr)
+		}
+		r := opResult{OK: true, Op: inv.op.Name, Result: out.Result}
+		for _, s := range out.Steps {
+			r.Notes = append(r.Notes, s.Note)
+		}
+		if inv.dryRun || inv.includeEdits {
+			r.Steps = out.Steps
+		}
+		if inv.op.Read || inv.dryRun || len(out.Steps) == 0 {
+			resp.Results = append(resp.Results, r)
 			continue
 		}
-		if werr := writeNoteAtomic(abs, cur, next, s.Create); werr != nil {
-			if i > 0 {
-				// earlier steps stay applied, like a 207: keep their undo
-				if saveChangeset(cs) == nil {
-					resp.ChangesetID = cs.ID
-				}
-				werr.Details = map[string]any{"applied": cs.notes()}
+		if cs == nil {
+			cs = &localChangeset{ID: "lcs_" + newULID(), CreatedAt: time.Now().UTC(), Root: t.root}
+			if t.book != nil {
+				cs.Book = t.book.ID
 			}
-			return werr
 		}
-		cs.Steps = append(cs.Steps, localStep{Note: rel, Create: s.Create, Edits: s.Edits, Inverse: s.Inverse})
+		cs.Ops = append(cs.Ops, inv.op.Name)
+		// steps run in order: inserts before deletes (§4.4)
+		for i, s := range out.Steps {
+			rel := s.Note
+			if !safeRel(rel) {
+				return newCliErr("invalid_args", "caminho fora do livro: "+rel, nil)
+			}
+			abs := filepath.Join(t.root, filepath.FromSlash(rel))
+			cur := ""
+			if !s.Create {
+				cur = in.Notes[rel].Text
+			}
+			next, aerr := ops.ApplyWire(cur, s.Edits)
+			if aerr != nil {
+				return newCliErr("internal", "edits inválidas: "+aerr.Error(), nil)
+			}
+			if s.MoveTo != "" {
+				// note.move: rewrite the note's own links, then rename the file.
+				if werr := moveNoteLocal(t.root, rel, s.MoveTo, cur, next); werr != nil {
+					return werr
+				}
+				cs.Steps = append(cs.Steps, localStep{Note: s.MoveTo, MovedFrom: rel, Edits: s.Edits, Inverse: s.Inverse})
+				continue
+			}
+			if werr := writeNoteAtomic(abs, cur, next, s.Create); werr != nil {
+				if i > 0 || len(cs.Steps) > 0 {
+					// earlier steps stay applied, like a 207: keep their undo
+					if saveChangeset(cs) == nil {
+						resp.ChangesetID = cs.ID
+					}
+					werr.Details = map[string]any{"applied": cs.notes()}
+				}
+				return werr
+			}
+			cs.Steps = append(cs.Steps, localStep{Note: rel, Create: s.Create, Edits: s.Edits, Inverse: s.Inverse})
+		}
+		resp.Results = append(resp.Results, r)
 	}
-	if saveChangeset(cs) == nil {
+	if cs != nil && saveChangeset(cs) == nil {
 		resp.ChangesetID = cs.ID
 	}
-	resp.Results = append(resp.Results, r)
 	return nil
 }
 

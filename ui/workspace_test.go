@@ -316,7 +316,7 @@ func TestKanbanReadingNeverWrites(t *testing.T) {
 	m := newTreeModel(t, dir)
 	m.width, m.height = 120, 30
 	m = openNamed(t, m, "Board")
-	for _, k := range []string{"x", " ", "H", "L", "J", "a", "o", "A", "d", "d", "y", "u", "D", "j", "l", "h", "k", "tab", "shift+tab"} {
+	for _, k := range []string{"x", " ", "H", "L", "J", "a", "A", "d", "d", "y", "u", "D", "j", "l", "h", "k", "tab", "shift+tab"} {
 		m = keys(t, m, k)
 	}
 	if after, _ := os.ReadFile(path); string(after) != string(before) || m.ws.focus.buf.dirty() {

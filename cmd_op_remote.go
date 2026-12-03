@@ -386,7 +386,11 @@ func execRemoteOnce(inv *opInvocation, t *opTarget) (*opResponse, *cliErr) {
 		op["note"] = t.noteRef()
 	}
 	key := newULID()
-	body := map[string]any{"idempotency_key": key, "dry_run": inv.dryRun, "ops": []any{op}}
+	calls := []any{op}
+	for _, a := range inv.more {
+		calls = append(calls, map[string]any{"op": inv.op.Name, "args": a})
+	}
+	body := map[string]any{"idempotency_key": key, "dry_run": inv.dryRun, "ops": calls}
 	if inv.confirm != "" {
 		body["confirm_token"] = inv.confirm
 	}

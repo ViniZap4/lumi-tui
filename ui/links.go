@@ -25,7 +25,7 @@ type noteLink struct {
 }
 
 var (
-	reMdLink   = regexp.MustCompile(`!?\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)`)
+	reMdLink   = regexp.MustCompile(`!?\[([^\]]*)\]\((<[^<>\n]*>|[^)\s]+)(?:\s+"[^"]*")?\)`)
 	reWikiLink = regexp.MustCompile(`\[\[([^\]|#]*)(?:#([^\]|]*))?(?:\|([^\]]+))?\]\]`)
 	reBareURL  = regexp.MustCompile(`https?://[^\s<>()\[\]]+[^\s<>()\[\].,;:!?'"]`)
 )
@@ -88,6 +88,10 @@ func findLinks(body string) []noteLink {
 				continue
 			}
 			target, anchor := line[m[4]:m[5]], ""
+			if strings.HasPrefix(target, "<") && strings.HasSuffix(target, ">") {
+				// CommonMark <dest> (spaces allowed; what the planners write)
+				target = target[1 : len(target)-1]
+			}
 			if !isExternal(target) {
 				if i := strings.IndexByte(target, '#'); i >= 0 {
 					target, anchor = target[:i], target[i+1:]

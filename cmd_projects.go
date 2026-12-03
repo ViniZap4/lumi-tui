@@ -8,9 +8,12 @@ package main
 //	lumi milestone create <livro>/<projeto> <nome> [--due D] [--goal G] [--description T]
 //	lumi epic create <livro>/<projeto> <nome> [--milestone M] [--owner O] [--color C] [--start D] [--target D]
 //	lumi issue create <livro>/<projeto> <título> [--est N] [--assignee A] [--due D] [--priority p1]
-//	        [--label L …] [--epic E] [--milestone M] [--sprint S] [--lane L] [--status S]
-//	        [--no-card] [--template T] [--body T]
+//	        [--label L …] [--epic E] [--milestone M] [--sprint S | --board B] [--lane L] [--index N]
+//	        [--status S] [--no-card] [--template T] [--body T]
 //	lumi issue set <livro>/<issue> <campo> <valor|nenhum>
+//	lumi issue move <livro>/<issue> [<coluna>] [--board B] [--index N]
+//	lumi issue move <livro>/<quadro> --card ID|JSON [<coluna>] [--board B] [--index N]
+//	lumi card promote --all <livro>/<quadro> [--dry-run]
 //	lumi issue list <livro>/<projeto> [--open | --closed] [--sprint S] [--assignee A] [--epic E] [--milestone M] [--label L]
 //	lumi roadmap <livro>/<projeto> [--json]
 //	lumi task status <livro>/<nota> <status|próximo> [--match T | --line N] [--modifier !|?|*|nenhum]
@@ -49,11 +52,16 @@ const projectsUsage = `Projetos (docs/SPEC-PROJECTS.md):
   lumi milestone create <livro>/<projeto> <nome> [--due D] [--goal G] [--description T]
   lumi epic create <livro>/<projeto> <nome> [--milestone M] [--owner O] [--color C] [--start D] [--target D]
   lumi issue create <livro>/<projeto> <título> [--est N] [--assignee A] [--due D] [--priority p1|p2|p3]
-          [--label L …] [--epic E] [--milestone M] [--sprint S] [--lane L] [--status S] [--no-card]
-          [--template T] [--body T]
+          [--label L …] [--epic E] [--milestone M] [--sprint S | --board B] [--lane L] [--index N]
+          [--status S] [--no-card] [--template T] [--body T]
   lumi issue set <livro>/<issue> <campo> <valor|nenhum>
           campos: título, status, responsável, estimativa, prazo, início, alvo, prioridade,
                   rótulos, tags, épico, marco, sprint
+  lumi issue move <livro>/<issue> [<coluna>] [--board backlog|<sprint>] [--index N]
+  lumi issue move <livro>/<quadro> --card ID|JSON [<coluna>] [--board B] [--index N]
+          move o cartão e põe o status da issue no nome da coluna (um desfazer)
+  lumi card promote --all <livro>/<quadro> [--dry-run]
+          converte os cartões sem nota em issues (um desfazer)
   lumi issue list <livro>/<projeto> [--open | --closed] [--sprint S] [--assignee A] [--epic E] [--milestone M] [--label L]
   lumi roadmap <livro>/<projeto> [--json]
   lumi task status <livro>/<nota> <status|próximo> [--match T | --line N] [--modifier !|?|*|nenhum]
@@ -695,6 +703,8 @@ func runIssueCmd(args []string, stdout, stderr io.Writer) int {
 		return runIssueSet(args[1:], stdout, stderr)
 	case "list", "ls":
 		return runIssueList(args[1:], stdout, stderr)
+	case "move", "mover":
+		return runIssueMove(args[1:], stdout, stderr)
 	}
 	fmt.Fprint(stdout, projectsUsage)
 	return 2
@@ -702,7 +712,7 @@ func runIssueCmd(args []string, stdout, stderr io.Writer) int {
 
 func runIssueCreate(args []string, stdout, stderr io.Writer) int {
 	f, cerr := parseCmdFlags(args, []string{"book", "est", "assignee", "due", "start", "target", "priority", "label", "epic",
-		"milestone", "sprint", "lane", "status", "template", "body"}, []string{"no-card"})
+		"milestone", "sprint", "board", "lane", "index", "status", "template", "body"}, []string{"no-card"})
 	if cerr != nil {
 		return emit(stdout, stderr, f.json, nil, cerr, nil)
 	}
@@ -728,8 +738,15 @@ func runIssueCreate(args []string, stdout, stderr io.Writer) int {
 		}
 		setIf(a, k, d)
 	}
-	for _, k := range []string{"assignee", "priority", "epic", "milestone", "sprint", "lane", "status", "body"} {
+	for _, k := range []string{"assignee", "priority", "epic", "milestone", "sprint", "board", "lane", "status", "body"} {
 		setIf(a, k, f.get(k))
+	}
+	if v := f.get("index"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 0 {
+			return emit(stdout, stderr, f.json, nil, usageErr("--index é um número ≥ 0"), nil)
+		}
+		a["index"] = n
 	}
 	if ls := f.vals["label"]; len(ls) > 0 {
 		var labels []any

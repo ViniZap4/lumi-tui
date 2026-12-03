@@ -1,0 +1,250 @@
+package ui
+
+// Project boards (docs/SPEC-PROJECTS.md, projects v2): on a project's
+// backlog or sprint every card is an issue note. Adding a card runs
+// issue.create (the note plus its link card where the user typed it),
+// moving a card runs issue.move (the card plus the issue's status, one
+// plan), Enter on an issue card opens the note, `o` opens it in a vsplit
+// and `g p` opens the project note. The plans come from the shared go/ops
+// planners over the project folder on disk (inline frontmatter); the
+// files they touch are written, open buffers reloaded and the book's sync
+// told, like any local edit.
+
+import (
+	"encoding/json"
+	"fmt"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/ViniZap4/lumi-spec/go/ops"
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/vinizap/lumi/tui-client/filesystem"
+	"github.com/vinizap/lumi/tui-client/kanban"
+)
+
+// projectOfBuffer is the project folder of a board buffer ("." at the book
+// root) when the board is the project's backlog.md or one of its
+// sprints/*.md; rel is the board's book path.
+func (m Model) projectOfBuffer(b *noteBuffer) (proj, rel string, ok bool) {
+	if b == nil || !b.isBoard || m.rootDir == "" {
+		return "", "", false
+	}
+	r, err := filepath.Rel(m.rootDir, b.path)
+	if err != nil || strings.HasPrefix(r, "..") {
+		return "", "", false
+	}
+	rel = filepath.ToSlash(r)
+	dir := path.Dir(rel)
+	switch {
+	case path.Base(rel) == "backlog.md":
+		proj = dir
+	case path.Base(dir) == "sprints":
+		proj = path.Dir(dir)
+	default:
+		return "", "", false
+	}
+	if _, err := os.Stat(m.absOf(path.Join(proj, "project.md"))); err != nil {
+		return "", "", false
+	}
+	return proj, rel, true
+}
+
+// projectNotes hands the planners the project folder (texts, inline
+// frontmatter) and every note path of the book (issue numbering).
+func (m Model) projectNotes(proj string) (ops.MultiIn, error) {
+	in := ops.MultiIn{Notes: map[string]ops.NoteIn{}}
+	prefix := ""
+	if proj != "." {
+		prefix = proj + "/"
+	}
+	err := filepath.WalkDir(m.rootDir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		name := d.Name()
+		if d.IsDir() {
+			if p != m.rootDir && strings.HasPrefix(name, ".") {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(name, ".md") && !strings.HasSuffix(name, ".canvas") {
+			return nil
+		}
+		r, rerr := filepath.Rel(m.rootDir, p)
+		if rerr != nil {
+			return nil
+		}
+		rel := filepath.ToSlash(r)
+		if strings.HasSuffix(rel, ".md") && (prefix == "" || strings.HasPrefix(rel, prefix)) {
+			data, rerr := os.ReadFile(p)
+			if rerr != nil {
+				return rerr
+			}
+			in.Notes[rel] = ops.NoteIn{Text: string(data)}
+			return nil
+		}
+		in.Paths = append(in.Paths, rel)
+		return nil
+	})
+	return in, err
+}
+
+// projectOpSeed varies the planners' ^id seed per call.
+var projectOpSeed = func() string { return fmt.Sprintf("tui-%d", time.Now().UnixNano()) }
+
+// runProjectOp plans op over the project folder and writes its steps in
+// order (inserts before deletes); it returns the op's result.
+func (m *Model) runProjectOp(proj, op string, args map[string]any) (map[string]any, error) {
+	// the open buffers hold what the user sees: save them first
+	for _, b := range m.ws.bufs {
+		if b.dirty() {
+			m.saveBuffer(b)
+		}
+	}
+	in, err := m.projectNotes(proj)
+	if err != nil {
+		return nil, err
+	}
+	raw, _ := json.Marshal(args)
+	ctx := ops.Ctx{Frontmatter: ops.FrontmatterInline, Today: opsToday(), Seed: projectOpSeed(), LinkStyle: m.linkStyle()}
+	out, oerr := ops.RunMulti(op, in, raw, ctx)
+	if oerr != nil {
+		return nil, fmt.Errorf("%s", oerr.Message)
+	}
+	for _, s := range out.Steps {
+		cur := ""
+		if !s.Create {
+			cur = in.Notes[s.Note].Text
+		}
+		next, aerr := ops.ApplyWire(cur, s.Edits)
+		if aerr != nil {
+			return nil, aerr
+		}
+		abs := m.absOf(s.Note)
+		if !pathIsInsideVault(m.rootDir, abs) {
+			return nil, fmt.Errorf("caminho fora do livro: %s", s.Note)
+		}
+		if s.Create {
+			if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
+				return nil, err
+			}
+			f, err := os.OpenFile(abs, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+			if err != nil {
+				return nil, err
+			}
+			_, werr := f.WriteString(next)
+			if cerr := f.Close(); werr == nil {
+				werr = cerr
+			}
+			if werr != nil {
+				return nil, werr
+			}
+		} else if err := os.WriteFile(abs, []byte(next), 0o644); err != nil {
+			return nil, err
+		}
+		m.reloadBuffer(abs)
+	}
+	m.localEdit()
+	res := map[string]any{}
+	b, _ := json.Marshal(out.Result)
+	_ = json.Unmarshal(b, &res)
+	return res, nil
+}
+
+func (m Model) linkStyle() string {
+	if m.cfg != nil && m.cfg.LinkFormat == "wiki" {
+		return "wiki"
+	}
+	return ""
+}
+
+// opsCardAddr is the lumi-ops address of card ci of column c of the
+// buffer's board (nil when the two parsers disagree on the shape).
+func opsCardAddr(p *notePane, b *kanban.Board, c, ci int) map[string]any {
+	ctx := ops.Ctx{Kind: "board", Frontmatter: ops.FrontmatterExternal, Meta: p.buf.meta}
+	out, oerr := ops.Run("board.read", p.buf.eng.Text(), nil, ctx)
+	if oerr != nil {
+		return nil
+	}
+	var v struct {
+		Lanes []struct {
+			Title string           `json:"title"`
+			Cards []map[string]any `json:"cards"`
+		} `json:"lanes"`
+	}
+	raw, _ := json.Marshal(out.Result)
+	if json.Unmarshal(raw, &v) != nil || len(v.Lanes) != len(b.Columns) || c >= len(v.Lanes) {
+		return nil
+	}
+	l := v.Lanes[c]
+	if l.Title != b.Columns[c].Title || ci >= len(l.Cards) || len(l.Cards) != len(b.Columns[c].Cards) {
+		return nil
+	}
+	addr, _ := l.Cards[ci]["addr"].(map[string]any)
+	return addr
+}
+
+// projectAddCard: `a`/`o` on a project board create an issue whose card
+// lands at index at of column c.
+func (m Model) projectAddCard(p *notePane, proj, rel string, b *kanban.Board, c, at int, title string) (tea.Model, tea.Cmd) {
+	res, err := m.runProjectOp(proj, "issue.create", map[string]any{
+		"project": proj, "title": title, "board": rel, "lane": b.Columns[c].Title, "index": at})
+	if err != nil {
+		return m, m.showToast("nova issue: "+err.Error(), ToastError, 4*time.Second)
+	}
+	p.bfilter = ""
+	p.bcol, p.bcard = c, at
+	m.statusMsg = fmt.Sprintf("issue %v criada", res["key"])
+	return m, nil
+}
+
+// projectMoveCard: H/J/K/L on a project board run issue.move (the card and
+// the issue's status). ok=false falls back to the plain board move.
+func (m Model) projectMoveCard(p *notePane, proj, rel string, b *kanban.Board, ci, tc, ti int) (tea.Model, tea.Cmd, bool) {
+	addr := opsCardAddr(p, b, p.bcol, ci)
+	if addr == nil {
+		return m, nil, false
+	}
+	res, err := m.runProjectOp(proj, "issue.move", map[string]any{
+		"card": addr, "from": rel, "to_lane": map[string]any{"title": b.Columns[tc].Title, "i": tc}, "to_index": ti})
+	if err != nil {
+		return m, m.showToast("mover: "+err.Error(), ToastError, 4*time.Second), true
+	}
+	p.bfilter = ""
+	p.bcol, p.bcard = tc, ti
+	if s, ok := res["status"].(string); ok {
+		m.statusMsg = "status: " + s
+	}
+	return m, nil, true
+}
+
+// openProjectNote is `g p` on a project board: the project note.
+func (m Model) openProjectNote(p *notePane) (tea.Model, tea.Cmd) {
+	proj, _, ok := m.projectOfBuffer(p.buf)
+	if !ok {
+		m.statusMsg = "este quadro não é de um projeto"
+		return m, nil
+	}
+	n, err := filesystem.ReadNote(m.absOf(path.Join(proj, "project.md")))
+	if err != nil {
+		m.statusMsg = "project.md não encontrado"
+		return m, nil
+	}
+	m.syncFocusOut()
+	return m, m.openNoteIn(n, "replace")
+}
+
+// openCardLink opens the focused card's first link (the issue note on a
+// project board) here or in a vsplit.
+func (m Model) openCardLink(p *notePane, b *kanban.Board, how string) (tea.Model, tea.Cmd) {
+	if ls := p.cardLinks(b); len(ls) > 0 {
+		return m.followLink(p, ls[0], how)
+	}
+	m.statusMsg = "nenhum link neste cartão"
+	return m, nil
+}

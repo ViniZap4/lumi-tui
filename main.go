@@ -130,6 +130,9 @@ func main() {
 				os.Exit(runHelpOp(os.Args[3:], os.Stdout, os.Stderr))
 			}
 		}
+		if isCardPromoteAll(os.Args[1:]) {
+			os.Exit(runCardPromoteAll(os.Args[3:], os.Stdout, os.Stderr))
+		}
 		if isTaskPromote(os.Args[1:]) {
 			os.Exit(runTaskPromoteCmd(os.Args[3:], os.Stdout, os.Stderr))
 		}
