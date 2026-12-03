@@ -204,7 +204,7 @@ func legendFor(ctx LegendContext, pending string) []LegendItem {
 	case CtxStart:
 		return []LegendItem{
 			{"j k", "mover"}, {"Tab", "seção"}, {"⏎ l", "abrir"}, {"x", "marcar"}, {"/", "filtrar"},
-			{"f", "recentes do livro"}, {"gb", "livros"}, {"gg G", "início/fim"}, {"⌃d ⌃u", "meia página"},
+			{"b", "recentes do livro"}, {"o", "abrir em divisão"}, {"gb", "livros"}, {"gg G", "início/fim"}, {"⌃d ⌃u", "meia página"},
 			{"a", "nova nota"}, {"space", "comandos"}, {"Esc", "voltar"}, {"q", "sair"},
 		}
 	case CtxHome:

@@ -23,7 +23,8 @@ var keymapHelp = []keymapSection{
 		{"⌃d ⌃u  Tab ⇧Tab", "half page / next / previous section"},
 		{"⏎ l  x", "open / check a Hoje item"},
 		{"/  n N  Esc", "filter / next, previous match / clear"},
-		{"f  h", "Recentes of one book (cycle; on Livros: that book) / all books"},
+		{"b  o", "Recentes of one book (cycle; on Livros: that book) / open in a vsplit"},
+		{"h  Esc", "clear the filter, then the book (Esc then leaves)"},
 		{"Esc", "back to the book (its empty view: Esc comes back here)"},
 	}},
 	{"Navigate (floating explorer)", [][2]string{

@@ -7,7 +7,7 @@
              [ ] atrasada 30/11  Revisar plano                                     Beta
              [ ] 10:00  Pagar conta                                               Alpha
 
-            Recentes · Todos os livros   f livro
+            Recentes · Todos os livros   b livro
              ▤ One                                                        Alpha · agora
              ▤ Plano                                                       Beta · agora
 
@@ -16,7 +16,7 @@
             ▫ não ligado · 4 notas     ▫ Alpha                         local      agora
             este aparelho              ▫ Beta                          local      agora
                                         ana · lumi.example
-            ⏎ abrir · f recentes       ● Equipe (sem pasta)         servidor
+            ⏎ abrir · b recentes       ● Equipe (sem pasta)         servidor
 
             Ações
              Nova nota a   Agenda ␣da   Calendário ␣dc   Hoje ␣dh   Paleta ␣␣   Buscar
@@ -26,5 +26,5 @@
 
 
 
- j k mover   Tab seção   ⏎ l abrir   x marcar   / filtrar   f recentes do livro   gb livros   …
+ j k mover   Tab seção   ⏎ l abrir   x marcar   / filtrar   b recentes do livro   gb livros   …
  INÍCIO  Início                                                                 ▫ não ligado  Alpha

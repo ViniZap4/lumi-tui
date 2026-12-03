@@ -90,12 +90,12 @@ func TestStartMotionsAcrossSections(t *testing.T) {
 
 func TestStartRecentsBookFilter(t *testing.T) {
 	m, _, _, _ := newStartModel(t)
-	// f cycles: every book → Alpha → Beta (books with recents, shelf
+	// b cycles: every book → Alpha → Beta (books with recents, shelf
 	// order) → every book
 	for _, want := range []string{"a", "b", ""} {
-		m = keys(t, m, "f")
+		m = keys(t, m, "b")
 		if m.start.bookFilter != want {
-			t.Fatalf("f → %q, want %q", m.start.bookFilter, want)
+			t.Fatalf("b → %q, want %q", m.start.bookFilter, want)
 		}
 	}
 	// a Livros row previews its own recents
@@ -108,16 +108,29 @@ func TestStartRecentsBookFilter(t *testing.T) {
 	if len(rec) != 1 || rec[0].Title != "Plano" || !strings.Contains(stripAnsi(m.View()), "Recentes · Beta") {
 		t.Fatalf("Livros row previews its recents: %+v", rec)
 	}
-	// f there makes it sticky and jumps to Recentes
-	m = keys(t, m, "f")
+	// b there makes it sticky and jumps to Recentes
+	m = keys(t, m, "b")
 	if m.start.bookFilter != "b" || m.start.sec != secRecent || m.start.cur[secRecent] != 0 {
-		t.Fatalf("f on Livros: %+v", m.start)
+		t.Fatalf("b on Livros: %+v", m.start)
 	}
 	golden(t, "start-book-filter-100x30", stripAnsi(m.View()))
+	// Esc clears the filter first, then the book, and only then leaves
+	m = keys(t, m, "/", "p", "l", "enter")
+	if m.start.query != "pl" {
+		t.Fatalf("query %q", m.start.query)
+	}
+	m = keys(t, m, "esc")
+	if m.start.query != "" || m.start.bookFilter != "b" || m.viewMode != ViewStart {
+		t.Fatalf("Esc clears the filter first: %q %q", m.start.query, m.start.bookFilter)
+	}
 	// h back to every book
 	m = keys(t, m, "h")
 	if m.start.bookFilter != "" || len(m.startRecents()) != 2 {
 		t.Fatalf("h clears the book filter: %q", m.start.bookFilter)
+	}
+	// o with no open panes opens like Enter
+	if o := keys(t, m, "o"); o.viewMode == ViewStart && o.SwitchTarget() == "" {
+		t.Fatal("o opens the note")
 	}
 }
 

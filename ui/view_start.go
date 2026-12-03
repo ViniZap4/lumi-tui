@@ -117,7 +117,7 @@ func (m Model) renderStart() string {
 	if rb >= 0 {
 		scope = reg[rb].Name
 	}
-	lines = append(lines, title(secRecent, "Recentes", " · "+scope)+dim.Render("   f livro"))
+	lines = append(lines, title(secRecent, "Recentes", " · "+scope)+dim.Render("   b livro"))
 	rec := m.startRecents()
 	if len(rec) == 0 {
 		switch {
@@ -186,7 +186,7 @@ func (m Model) renderStart() string {
 			focus = flat[s.cur[secBooks]]
 		}
 		hero := m.bookHero(reg[focus], heroW)
-		hero = append(hero, "", dim.Render("⏎ abrir · f recentes"))
+		hero = append(hero, "", dim.Render("⏎ abrir · b recentes"))
 		for i := 0; i < max(len(hero), len(list)); i++ {
 			l, r := "", ""
 			if i < len(hero) {

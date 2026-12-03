@@ -670,11 +670,10 @@ func (m Model) updateStartKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "l", "right", "enter":
 		return m.startOpen()
 	case "h", "left":
-		if s.bookFilter != "" {
-			s.bookFilter = ""
-			m.clampStart()
-		}
-	case "f":
+		m.startBack()
+	case "o":
+		return m.startOpenSplit()
+	case "b":
 		if s.sec == secBooks {
 			if ix := m.startRecentBook(); ix >= 0 {
 				s.bookFilter = m.shelfRegistry()[ix].ID
@@ -719,9 +718,7 @@ func (m Model) updateStartKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		return m.openFloatExplorer()
 	case "esc":
-		if s.query != "" {
-			s.query = ""
-			m.clampStart()
+		if m.startBack() {
 			return m, nil
 		}
 		return m.leaveStart()
@@ -773,6 +770,55 @@ func (m Model) leaveStart() (Model, tea.Cmd) {
 	}
 	m.viewMode = ViewHome
 	return m, nil
+}
+
+// startBack (h, Esc) clears the filter, then the Recentes book. False
+// when there was nothing to clear (Esc then leaves Início).
+func (m *Model) startBack() bool {
+	s := m.start
+	switch {
+	case s.query != "":
+		s.query = ""
+	case s.bookFilter != "":
+		s.bookFilter = ""
+	default:
+		return false
+	}
+	m.clampStart()
+	return true
+}
+
+// startOpenSplit (o) opens the Hoje / Recentes note under the cursor in
+// a vertical split beside the open panes; with nothing open, a note of
+// another book, or a book row, it opens like Enter.
+func (m Model) startOpenSplit() (tea.Model, tea.Cmd) {
+	s := m.start
+	var bookRoot, rel string
+	switch s.sec {
+	case secToday:
+		if today, _ := m.startTodayItems(); s.cur[secToday] < len(today) {
+			bookRoot, rel = today[s.cur[secToday]].Root, today[s.cur[secToday]].Note
+		}
+	case secRecent:
+		if list := m.startRecents(); s.cur[secRecent] < len(list) {
+			bookRoot, rel = list[s.cur[secRecent]].Root, list[s.cur[secRecent]].Path
+		}
+	}
+	if rel == "" || m.ws == nil || m.ws.root == nil || !sameRoot(bookRoot, m.rootDir) {
+		return m.startOpen()
+	}
+	abs := filepath.Join(bookRoot, filepath.FromSlash(rel))
+	if !pathIsInsideVault(bookRoot, abs) {
+		return m, nil
+	}
+	note, err := filesystem.ReadNote(abs)
+	if err != nil || note == nil {
+		return m.startOpen()
+	}
+	m.syncFocusOut()
+	cmd := m.splitWith(note, "vsplit")
+	m.viewMode = ViewFullNote
+	return m, tea.Batch(cmd, m.shapeCmd())
 }
 
 // startOpen opens what is under the cursor.
