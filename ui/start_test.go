@@ -96,25 +96,63 @@ func TestStartTodayPicksOverdueThenTodayCapped(t *testing.T) {
 	}
 }
 
-func TestStartSectionNavigation(t *testing.T) {
+func TestStartFlatNavigation(t *testing.T) {
 	s := &startState{}
 	counts := [secCount]int{2, 0, 3, len(startActions)}
-	startMove(s, counts, 5)
-	if s.cur[secToday] != 1 {
-		t.Fatalf("j clamps inside the section: %d", s.cur[secToday])
+	// j crosses sections (the empty Recentes has no rows)
+	startMove(s, counts, 1)
+	startMove(s, counts, 1)
+	if s.sec != secBooks || s.cur[secBooks] != 0 {
+		t.Fatalf("j j → %d/%v", s.sec, s.cur)
 	}
+	// a count, clamped at the end (no wrap)
+	startMove(s, counts, 100)
+	if s.sec != secActions || s.cur[secActions] != len(startActions)-1 {
+		t.Fatalf("100j → %d/%v", s.sec, s.cur)
+	}
+	startMove(s, counts, -7)
+	if s.sec != secBooks || s.cur[secBooks] != 1 {
+		t.Fatalf("7k → %d/%v", s.sec, s.cur)
+	}
+	// gg / G
+	startSetFlat(s, counts, 0)
+	if s.sec != secToday || s.cur[secToday] != 0 {
+		t.Fatalf("gg → %d/%v", s.sec, s.cur)
+	}
+	startSetFlat(s, counts, 1<<30)
+	if s.sec != secActions {
+		t.Fatalf("G → %d", s.sec)
+	}
+	// n / N wrap
+	startCycle(s, counts, 1)
+	if s.sec != secToday || s.cur[secToday] != 0 {
+		t.Fatalf("n wraps to the first item: %d/%v", s.sec, s.cur)
+	}
+	startCycle(s, counts, -1)
+	if s.sec != secActions {
+		t.Fatalf("N wraps to the last item: %d", s.sec)
+	}
+	// Tab skips empty sections and wraps
+	s.sec = secToday
 	startTab(s, counts, 1)
 	if s.sec != secBooks {
 		t.Fatalf("Tab skips the empty Recentes: %d", s.sec)
 	}
-	startTab(s, counts, 1)
-	startTab(s, counts, 1)
-	if s.sec != secToday || s.cur[secToday] != 1 {
-		t.Fatalf("Tab wraps and keeps each section's cursor: %d %v", s.sec, s.cur)
-	}
+	startTab(s, counts, -1)
 	startTab(s, counts, -1)
 	if s.sec != secActions {
 		t.Fatalf("Shift-Tab wraps backwards: %d", s.sec)
+	}
+	// counts parse
+	s.count = "12"
+	if n := s.takeCount(); n != 12 || s.count != "" {
+		t.Fatalf("count %d", n)
+	}
+	if n := s.takeCount(); n != 1 {
+		t.Fatalf("no count → %d", n)
+	}
+	if !startMatch("acao", "Revisão da Ação") || startMatch("xyz", "Ação") || !startMatch("", "x") {
+		t.Fatal("filter folds case and accents")
 	}
 }
 
@@ -284,7 +322,7 @@ func TestStartBooksAndActions(t *testing.T) {
 	// Agenda quick action: the 7-day list (a fresh model: copies share
 	// the motion state of the overlay opened above)
 	m, _, _, _ = newStartModel(t)
-	ag := keys(t, m, "shift+tab", "l", "enter")
+	ag := keys(t, m, "shift+tab", "j", "enter")
 	if ag.start.agendaDays != 7 || !strings.Contains(stripAnsi(ag.View()), "Agenda · próximos 7 dias") {
 		t.Fatalf("agenda: %d", ag.start.agendaDays)
 	}

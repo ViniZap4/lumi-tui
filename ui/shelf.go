@@ -9,6 +9,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/vinizap/lumi/tui-client/account"
 	"github.com/vinizap/lumi/tui-client/books"
+	"github.com/vinizap/lumi/tui-client/recents"
 	"github.com/vinizap/lumi/tui-client/theme"
 )
 
@@ -35,6 +36,24 @@ type booksLevel struct {
 	acct     int    // account under the cursor (accounts layer)
 	cursor   int    // flat book index across the groups (Livros)
 	prefix   string // pending g chord
+	count    string // pending count (5j)
+	// query filters the books by name (`/`; typing: the input has the
+	// keys). The cursor indexes the filtered list.
+	query  string
+	typing bool
+	// recent is the device's recents, read once when the level opens
+	// (each row's "last opened here").
+	recent []recents.Entry
+}
+
+// takeCount consumes the pending count (1 without one).
+func (bk *booksLevel) takeCount() int {
+	n := 0
+	for _, c := range bk.count {
+		n = n*10 + int(c-'0')
+	}
+	bk.count = ""
+	return max(1, min(n, 9999))
 }
 
 // shelfGroup is one account's books, in selector order.
@@ -100,6 +119,44 @@ func firstOf(groups []shelfGroup, g int) int {
 	return n
 }
 
+// filterGroups keeps the books whose name matches query (groups left
+// empty drop out).
+func filterGroups(groups []shelfGroup, reg []books.Book, query string) []shelfGroup {
+	if strings.TrimSpace(query) == "" {
+		return groups
+	}
+	var out []shelfGroup
+	for _, g := range groups {
+		ng := g
+		ng.idx = nil
+		for _, ix := range g.idx {
+			if startMatch(query, reg[ix].Name) {
+				ng.idx = append(ng.idx, ix)
+			}
+		}
+		if len(ng.idx) > 0 {
+			out = append(out, ng)
+		}
+	}
+	return out
+}
+
+// bkGroups is the shelf as shown: grouped, filtered by the books
+// level's query.
+func (m Model) bkGroups() []shelfGroup {
+	reg := m.shelfRegistry()
+	g := shelfGroups(reg)
+	if m.bk != nil && !m.bk.accounts {
+		g = filterGroups(g, reg, m.bk.query)
+	}
+	return g
+}
+
+// bkPageRows is half the shelf list's height (⌃d / ⌃u).
+func (m Model) bkPageRows() int {
+	return max(1, (m.overlayRect().h-5)/2)
+}
+
 func (m Model) shelfRegistry() []books.Book {
 	if m.bookMgr == nil {
 		return nil
@@ -113,7 +170,7 @@ func (m *Model) openBooksLevel() {
 	if !m.floatExp {
 		m.openOverlay()
 	}
-	bk := &booksLevel{}
+	bk := &booksLevel{recent: recents.Load()}
 	reg := m.shelfRegistry()
 	for i, ix := range shelfFlat(shelfGroups(reg)) {
 		if reg[ix].ID == m.activeBookID {
@@ -130,7 +187,7 @@ func (m Model) shelfBook() int {
 	if m.bk == nil || m.bk.accounts {
 		return -1
 	}
-	flat := shelfFlat(shelfGroups(m.shelfRegistry()))
+	flat := shelfFlat(m.bkGroups())
 	if m.bk.cursor < 0 || m.bk.cursor >= len(flat) {
 		return -1
 	}
@@ -141,8 +198,33 @@ func (m Model) updateBooksLevel(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	bk := m.bk
 	key := msg.String()
 	reg := m.shelfRegistry()
-	groups := shelfGroups(reg)
+	groups := m.bkGroups()
 	flat := shelfFlat(groups)
+	if bk.typing {
+		switch key {
+		case "ctrl+c":
+			return m, tea.Quit
+		case "esc":
+			bk.query, bk.typing, bk.cursor = "", false, 0
+		case "enter":
+			bk.typing = false
+		case "down", "ctrl+n":
+			bk.cursor = clamp(bk.cursor+1, 0, max(0, len(flat)-1))
+		case "up", "ctrl+p":
+			bk.cursor = clamp(bk.cursor-1, 0, max(0, len(flat)-1))
+		default:
+			if v, ok := editLine(bk.query, msg); ok {
+				bk.query, bk.cursor = v, 0
+			}
+		}
+		return m, nil
+	}
+	if bk.prefix == "" && len(key) == 1 && key[0] >= '0' && key[0] <= '9' && (key[0] != '0' || bk.count != "") {
+		if len(bk.count) < 4 {
+			bk.count += key
+		}
+		return m, nil
+	}
 	if bk.prefix != "" {
 		pre := bk.prefix
 		bk.prefix = ""
@@ -175,16 +257,63 @@ func (m Model) updateBooksLevel(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 	}
+	n := 1
+	if key == "j" || key == "k" || key == "down" || key == "up" {
+		n = bk.takeCount()
+	}
+	bk.count = ""
 	switch key {
 	case "esc", "q":
+		if key == "esc" && bk.query != "" {
+			bk.query, bk.cursor = "", 0
+			return m, nil
+		}
 		m.closeOverlay()
 		return m, m.shapeCmd()
+	case "/":
+		if bk.accounts {
+			bk.accounts = false
+			bk.cursor = firstOf(groups, bk.acct)
+		}
+		bk.typing = true
+	case "n", "N":
+		if bk.query != "" && !bk.accounts && len(flat) > 0 {
+			d := 1
+			if key == "N" {
+				d = -1
+			}
+			bk.cursor = ((bk.cursor+d)%len(flat) + len(flat)) % len(flat)
+		}
+	case "tab", "shift+tab":
+		d := 1
+		if key == "shift+tab" {
+			d = -1
+		}
+		if len(groups) == 0 {
+			return m, nil
+		}
+		if bk.accounts {
+			bk.acct = ((bk.acct+d)%len(groups) + len(groups)) % len(groups)
+			return m, nil
+		}
+		g := ((groupOf(groups, bk.cursor)+d)%len(groups) + len(groups)) % len(groups)
+		bk.cursor = firstOf(groups, g)
+	case "ctrl+d", "ctrl+u":
+		d := m.bkPageRows()
+		if key == "ctrl+u" {
+			d = -d
+		}
+		if bk.accounts {
+			bk.acct = clamp(bk.acct+d, 0, max(0, len(groups)-1))
+		} else {
+			bk.cursor = clamp(bk.cursor+d, 0, max(0, len(flat)-1))
+		}
 	case "g":
 		bk.prefix = "g"
 	case "j", "down", "k", "up":
-		d := 1
+		d := n
 		if key == "k" || key == "up" {
-			d = -1
+			d = -n
 		}
 		if bk.accounts {
 			bk.acct = clamp(bk.acct+d, 0, max(0, len(groups)-1))
@@ -201,11 +330,21 @@ func (m Model) updateBooksLevel(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if bk.accounts {
 			return m, nil
 		}
-		if len(groups) < shelfAccountsMin {
+		if len(shelfGroups(reg)) < shelfAccountsMin {
 			return m, m.showToast("Livros é o topo — sem camada de contas", ToastInfo, 2400*time.Millisecond)
 		}
 		bk.accounts = true
 		bk.acct = groupOf(groups, bk.cursor)
+		if bk.query != "" {
+			// the layer counts every book: the filter goes
+			all := shelfGroups(reg)
+			for i := range all {
+				if len(groups) > 0 && all[i].key == groups[bk.acct].key {
+					bk.acct = i
+				}
+			}
+			bk.query = ""
+		}
 		m.startReveal()
 	case "l", "right", "enter":
 		if bk.accounts {
@@ -236,7 +375,7 @@ func (m Model) updateBooksLevel(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			}
 			// the cursor follows the book
 			reg = m.shelfRegistry()
-			for i, ix := range shelfFlat(shelfGroups(reg)) {
+			for i, ix := range shelfFlat(filterGroups(shelfGroups(reg), reg, bk.query)) {
 				if reg[ix].ID == id {
 					bk.cursor = i
 				}
@@ -257,9 +396,6 @@ func (m Model) updateBooksLevel(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "a":
 		m.openAccounts()
 	default:
-		if len(key) == 1 && key[0] >= '1' && key[0] <= '9' {
-			return m.switchToBook(int(key[0] - '1'))
-		}
 		if mm, cmd, ok := m.globalKey(key); ok {
 			return mm, cmd
 		}
@@ -316,13 +452,15 @@ func shelfScroll(rows []shelfRow, bk *booksLevel, h int) int {
 	return max(0, at-h+1)
 }
 
-// shelfWidths splits the overlay between the list and the preview.
-func shelfWidths(w int) (list, preview int) {
+// shelfWidths splits the overlay between the focused book's title
+// column (left, as on Início) and the dense list (right). Narrow: the
+// list alone.
+func shelfWidths(w int) (hero, list int) {
 	if w < 70 {
-		return w, 0
+		return 0, w
 	}
-	preview = max(28, w*38/100)
-	return w - preview - 3, preview
+	hero = max(28, w*36/100)
+	return hero, w - hero - 3
 }
 
 // acctState is whether this device holds a session for an account.
@@ -388,9 +526,9 @@ func (m Model) renderBooksLevel(w, h int) string {
 	faint := lipgloss.NewStyle().Foreground(t.Separator)
 	text := lipgloss.NewStyle().Foreground(t.Text)
 	reg := m.shelfRegistry()
-	groups := shelfGroups(reg)
+	groups := m.bkGroups()
 	bk := m.bk
-	layer := len(groups) >= shelfAccountsMin
+	layer := len(shelfGroups(reg)) >= shelfAccountsMin
 
 	// breadcrumb: Contas › user@host › Livros  (or just Livros)
 	crumb := lipgloss.NewStyle().Foreground(primaryColor).Bold(true)
@@ -399,7 +537,7 @@ func (m Model) renderBooksLevel(w, h int) string {
 	switch {
 	case bk.accounts:
 		head = crumb.Render("⌂ Contas e servidores")
-	case layer:
+	case layer && len(groups) > 0:
 		g := groups[groupOf(groups, bk.cursor)]
 		name, host := groupTitle(g)
 		who := name + "@" + host
@@ -411,6 +549,13 @@ func (m Model) renderBooksLevel(w, h int) string {
 		head = crumb.Render("◫ Livros")
 	}
 	stat := dim.Render(plural(len(reg), "livro", "livros") + " · " + plural(len(groups), "conta", "contas") + " ")
+	switch {
+	case bk.typing:
+		stat = lipgloss.NewStyle().Foreground(t.Accent).Bold(true).Render("/ ") + text.Render(bk.query) +
+			lipgloss.NewStyle().Foreground(t.Accent).Render("▏ ")
+	case bk.query != "":
+		stat = lipgloss.NewStyle().Foreground(t.Accent).Render("/"+bk.query) + dim.Render("  n N · Esc limpa ")
+	}
 	head = " " + head
 	head = padVisual(head, max(0, w-lipgloss.Width(stat))) + stat
 	out := []string{cutVisual(head, 0, w), faint.Render(strings.Repeat("─", w))}
@@ -421,12 +566,15 @@ func (m Model) renderBooksLevel(w, h int) string {
 		return strings.Join(out, "\n")
 	}
 
-	listW, prevW := shelfWidths(w)
+	heroW, listW := shelfWidths(w)
 	states := shelfAccountStates()
 	rows := shelfRows(groups, bk.accounts)
 	top := shelfScroll(rows, bk, colH)
 	shown := m.revealRows(colH)
 	var list []string
+	if len(rows) == 0 {
+		list = append(list, dim.Render("  nenhum livro corresponde a “"+bk.query+"”"))
+	}
 	for i := top; i < len(rows) && len(list) < colH; i++ {
 		if len(list) >= shown {
 			list = append(list, "")
@@ -435,20 +583,22 @@ func (m Model) renderBooksLevel(w, h int) string {
 		list = append(list, m.shelfLine(rows[i], groups, reg, states, listW))
 	}
 
-	var prev []string
-	if prevW > 0 {
+	var hero []string
+	if heroW > 0 {
 		if bk.accounts {
 			if bk.acct < len(groups) {
-				prev = m.shelfAccountPreview(groups[bk.acct], reg, states, prevW)
+				hero = m.shelfAccountPreview(groups[bk.acct], reg, states, heroW)
 			}
 		} else if ix := m.shelfBook(); ix >= 0 {
-			prev = m.bkPreviewLines(reg[ix], prevW)
+			hero = m.bkPreviewLines(reg[ix], heroW)
 		}
 	}
-	cols := []string{strings.Join(fitBlock(list, listW, colH), "\n")}
-	if prevW > 0 {
-		cols = append(cols, faint.Render(strings.Repeat(" │ \n", colH-1)+" │ "), strings.Join(fitBlock(prev, prevW, colH), "\n"))
+	var cols []string
+	if heroW > 0 {
+		cols = append(cols, strings.Join(fitBlock(hero, heroW, colH), "\n"),
+			faint.Render(strings.Repeat(" │ \n", colH-1)+" │ "))
 	}
+	cols = append(cols, strings.Join(fitBlock(list, listW, colH), "\n"))
 	out = append(out, lipgloss.JoinHorizontal(lipgloss.Top, cols...))
 	return strings.Join(out, "\n")
 }
@@ -498,34 +648,44 @@ func (m Model) shelfLine(r shelfRow, groups []shelfGroup, reg []books.Book, stat
 		}
 		return line + right
 	}
-	// a book
+	// a book: name · badge · when it was last opened here (· gN)
 	ix := groups[r.group].idx[r.flat-firstOf(groups, r.group)]
 	b := reg[ix]
-	v, _ := m.bookMgr.View(b.ID)
-	st := v.Status.State
-	key := "    "
-	if ix < 9 {
-		key = fmt.Sprintf("g%d  ", ix+1)
+	st := m.stateOf(b)
+	key := ""
+	if ix < 9 && w >= 44 {
+		key = fmt.Sprintf("  g%d", ix+1)
 	}
-	sub := st.Label()
-	if !b.LastOpenedAt.IsZero() {
-		sub += " · há " + humanSince(time.Since(b.LastOpenedAt))
-	}
-	open := ""
+	badge := bookBadge(b)
 	if b.ID == m.activeBookID {
-		open = "aberto  "
+		badge = "aberto"
 	}
-	right := open + key
-	nameW := max(4, min(lipgloss.Width(b.Name), w/2))
+	right := denseRight(badge, bookWhen(b, m.recentsAll())) + key + " "
+	name := b.Name
+	nameW := max(4, w-lipgloss.Width(right)-7)
 	// the cursor row: an accent slab and a › marker (not colour alone)
-	plain := " › ▤ " + truncate(b.Name, nameW) + "  " + m.syncGlyphPlain(st) + " " + sub
 	if r.flat == bk.cursor {
+		plain := " › " + m.syncGlyphPlain(st) + " " + truncate(name, nameW)
 		return selectRow(padVisual(cutVisual(plain, 0, w-lipgloss.Width(right)), w-lipgloss.Width(right))+right, w)
 	}
-	left := "   " + lipgloss.NewStyle().Foreground(t.Primary).Render("▤") + " " +
-		lipgloss.NewStyle().Foreground(t.Text).Render(truncate(b.Name, nameW)) + "  " + m.syncGlyph(st) + " " + dim.Render(sub)
-	rs := lipgloss.NewStyle().Foreground(accentColor).Render(open) + lipgloss.NewStyle().Foreground(secondaryColor).Render(key)
+	left := "   " + m.syncGlyph(st) + " " + lipgloss.NewStyle().Foreground(t.Text).Render(truncate(name, nameW))
+	rs := dim.Render(denseRight(badge, bookWhen(b, m.recentsAll()))) + lipgloss.NewStyle().Foreground(secondaryColor).Render(key) + " "
+	if b.ID == m.activeBookID {
+		rs = lipgloss.NewStyle().Foreground(accentColor).Render(denseRight(badge, bookWhen(b, m.recentsAll()))) +
+			lipgloss.NewStyle().Foreground(secondaryColor).Render(key) + " "
+	}
 	return padVisual(cutVisual(left, 0, w-lipgloss.Width(right)), w-lipgloss.Width(right)) + rs
+}
+
+// recentsAll is the device's recents (Início's when loaded).
+func (m Model) recentsAll() []recents.Entry {
+	if m.bk != nil && m.bk.recent != nil {
+		return m.bk.recent
+	}
+	if m.start != nil && m.start.recent != nil {
+		return m.start.recent
+	}
+	return recents.Load()
 }
 
 // syncGlyphPlain is syncGlyph without colour (inside a selected row).
@@ -573,34 +733,27 @@ func (m Model) shelfAccountPreview(g shelfGroup, reg []books.Book, states map[st
 	return append(out, "", dim.Render(truncate(" ⏎ ou l mostra os livros desta conta", w-1)))
 }
 
-// bkPreviewLines is the preview column of book b; its last line holds
-// the clickable actions.
+// bkPreviewLines is the title column of book b (HOME2: the owner's
+// reference layout): name, sync state · notes, account, a few details,
+// the keys; its last line holds the clickable actions.
 func (m Model) bkPreviewLines(b books.Book, right int) []string {
 	t := theme.Current
 	dim := lipgloss.NewStyle().Foreground(t.TextDim)
 	text := lipgloss.NewStyle().Foreground(t.Text)
 	v, _ := m.bookMgr.View(b.ID)
-	st := v.Status.State
 	row := func(k, val string) string {
-		return dim.Render(" "+padRight(k, 12)) + text.Render(truncate(val, max(4, right-14)))
+		return dim.Render(" "+padRight(k, 11)) + text.Render(truncate(val, max(4, right-13)))
 	}
-	where := "Local · este aparelho"
-	if b.IsBound() {
-		where = b.Account + "@" + books.Host(b.ServerURL)
+	var pcol []string
+	for _, l := range m.bookHero(b, right-2) {
+		pcol = append(pcol, " "+l)
 	}
-	pcol := []string{
-		lipgloss.NewStyle().Bold(true).Foreground(primaryColor).Render(" ▤ " + truncate(b.Name, right-4)),
-		dim.Render(" " + truncate(where, right-2)), "",
-	}
-	pcol = append(pcol, row("estado", st.Glyph()+" "+st.Label()))
-	opened := "nunca neste aparelho"
-	if !b.LastOpenedAt.IsZero() {
-		opened = "há " + humanSince(time.Since(b.LastOpenedAt))
+	pcol = append(pcol, "")
+	opened := "nunca aqui"
+	if at := bookLastOpen(b, m.recentsAll()); !at.IsZero() {
+		opened = recents.Relative(at, time.Now())
 	}
 	pcol = append(pcol, row("aberto", opened))
-	if b.IsBound() {
-		pcol = append(pcol, row("servidor", b.ServerURL))
-	}
 	if b.Path == "" {
 		pcol = append(pcol, row("pasta", "(sem pasta neste aparelho)"))
 	} else {
@@ -612,20 +765,24 @@ func (m Model) bkPreviewLines(b books.Book, right int) []string {
 	if !v.LastSynced.IsZero() {
 		pcol = append(pcol, row("sincronizou", "há "+humanSince(time.Since(v.LastSynced))))
 	}
-	hint := " ⏎ ou l abre este livro"
-	if b.ID == m.activeBookID {
-		hint = " aberto agora — ⏎ ou l volta às notas"
+	// the keys (⏎ abrir is on the action line below)
+	keys := []string{"/ filtrar · Tab conta", "? atalhos"}
+	if lipgloss.Width(keys[0]+" · "+keys[1]) <= right-2 {
+		keys = []string{keys[0] + " · " + keys[1]}
 	}
-	if b.IsBound() && b.Path == "" && st == books.StateSignIn {
-		hint = " ⏎ entra na conta e depois clona"
+	pcol = append(pcol, "")
+	for _, k := range keys {
+		pcol = append(pcol, dim.Render(" "+k))
 	}
-	pcol = append(pcol, "", dim.Render(truncate(hint, max(4, right-1))))
+	if b.IsBound() && b.Path == "" && v.Status.State == books.StateSignIn {
+		pcol = append(pcol, dim.Render(truncate(" ⏎ entra na conta e depois clona", max(4, right-1))))
+	}
 	pcol = append(pcol, "", bkPreviewActionLine(b, right))
 	return pcol
 }
 
 // booksLevelMouse: click a book or an account to select it (double-click
-// opens), click a preview action to run it. x, y are content
+// opens), click a title-column action to run it. x, y are content
 // coordinates inside the overlay.
 func (m Model) booksLevelMouse(x, y int, iw int) (tea.Model, tea.Cmd) {
 	bk := m.bk
@@ -633,15 +790,15 @@ func (m Model) booksLevelMouse(x, y int, iw int) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	reg := m.shelfRegistry()
-	groups := shelfGroups(reg)
-	listW, prevW := shelfWidths(iw)
+	groups := m.bkGroups()
+	heroW, _ := shelfWidths(iw)
 	// as renderFloatExplorer sizes it: inner height - footer - head
 	colH := max(1, max(1, m.overlayRect().h-3)-2)
 	rows := shelfRows(groups, bk.accounts)
 	row := y - 2 + shelfScroll(rows, bk, colH)
 	dbl := m.isDoubleClick(x, y)
 	switch {
-	case x < listW:
+	case x >= heroW+3 || heroW == 0:
 		if row < 0 || row >= len(rows) {
 			return m, nil
 		}
@@ -656,14 +813,14 @@ func (m Model) booksLevelMouse(x, y int, iw int) (tea.Model, tea.Cmd) {
 		if dbl {
 			return m.updateBooksLevel(keyFor("enter"))
 		}
-	case prevW > 0 && x >= listW+3 && !bk.accounts:
+	case x < heroW && !bk.accounts:
 		ix := m.shelfBook()
 		if ix < 0 {
 			return m, nil
 		}
-		lines := m.bkPreviewLines(reg[ix], prevW)
+		lines := m.bkPreviewLines(reg[ix], heroW)
 		if y-2 == len(lines)-1 {
-			if k := bkPreviewActionAt(reg[ix], x-(listW+3)); k != "" {
+			if k := bkPreviewActionAt(reg[ix], x); k != "" {
 				return m.updateBooksLevel(keyFor(k))
 			}
 		}

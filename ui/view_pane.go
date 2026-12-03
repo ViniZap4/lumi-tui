@@ -172,7 +172,7 @@ func fitBlock(lines []string, w, h int) []string {
 }
 
 // renderPane draws one pane: a header line and the view. The pane at
-// the top-left corner carries the "≡ notes" explorer button.
+// the top-left corner carries the "≡ notas" explorer button.
 func (m Model) renderPane(p *notePane, w, h int, origin bool) []string {
 	t := theme.Current
 	focused := m.ws.focus == p

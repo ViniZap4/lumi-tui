@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"fmt"
 	"path/filepath"
 	"strings"
 
@@ -15,7 +14,7 @@ import (
 // floating explorer opens over it on arrival.
 
 // notesButton is the top-line explorer button (mouse; also `-`).
-const notesButton = " ≡ notes "
+const notesButton = " ≡ notas "
 
 // notesButtonWidth is its width in columns (the click target).
 var notesButtonWidth = lipgloss.Width(notesButton)
@@ -61,87 +60,34 @@ func (m Model) syncGlyph(st books.State) string {
 	return style.Render(g)
 }
 
-// renderHome paints the empty home.
+// renderHome paints the empty book view (HOME2, owner 2026-12-03: the
+// per-book home is no longer a destination — the book's recents live
+// in Início). A quiet backdrop for the floating explorer: one faint
+// line with the book and the two ways out.
 func (m Model) renderHome() string {
 	t := theme.Current
 	h := m.contentHeight()
-	dim := lipgloss.NewStyle().Foreground(t.TextDim)
-	text := lipgloss.NewStyle().Foreground(t.Text)
-	key := lipgloss.NewStyle().Foreground(secondaryColor).Bold(true)
+	faint := lipgloss.NewStyle().Foreground(t.TextDim)
+	key := lipgloss.NewStyle().Foreground(secondaryColor)
 
 	top := m.renderNotesButton()
 	brand := lipgloss.NewStyle().Foreground(primaryColor).Bold(true).Render("lumi ")
 	top = padVisual(top, m.width-lipgloss.Width(brand)) + brand
 
-	w := min(m.width-4, 64)
-	var block []string
-	block = append(block, lipgloss.NewStyle().Foreground(primaryColor).Bold(true).Render(truncate(m.bookName(), w)))
-	state := dim.Render("pasta local")
+	name := m.bookName()
 	if m.bookMgr != nil {
 		if v, ok := m.bookMgr.View(m.activeBookID); ok {
-			st := v.Status.State
-			state = m.syncGlyph(st) + " " + lipgloss.NewStyle().Foreground(stateColor(st)).Render(st.Label())
-			if n := len(v.Pending); n > 0 {
-				state += lipgloss.NewStyle().Foreground(t.Warning).Render(" · " + pendingLabel(n))
-			}
-			if v.Book.IsBound() {
-				state += dim.Render(" · " + v.Book.Account + "@" + books.Host(v.Book.ServerURL))
-			}
+			name = m.syncGlyph(v.Status.State) + " " + faint.Render(name)
 		}
 	}
-	block = append(block, state, "")
-	block = append(block, dim.Render("Notas recentes"))
-	if len(m.recent) == 0 {
-		block = append(block, dim.Render("  nenhuma nota ainda — a cria uma no explorador"))
-	}
-	for i, it := range m.recent {
-		num := "  "
-		if i < 9 {
-			num = fmt.Sprintf("%d ", i+1)
-		}
-		rel := m.displayRel(filepath.Dir(it.Path))
-		if rel == "~/." {
-			rel = "~"
-		}
-		name := truncate(it.Name, max(8, w-lipgloss.Width(rel)-8))
-		row := " " + num + name
-		pad := max(1, w-lipgloss.Width(row)-lipgloss.Width(rel))
-		line := text.Render(row) + strings.Repeat(" ", pad) + dim.Render(rel)
-		if i == m.homeCursor {
-			line = lipgloss.NewStyle().Foreground(t.Background).Background(accentColor).Bold(true).
-				Render(padRight(row+strings.Repeat(" ", pad)+rel, w))
-		}
-		block = append(block, line)
-	}
-	block = append(block, "", key.Render("-")+dim.Render(" explorar   ")+key.Render("space")+dim.Render(" comandos   ")+
-		key.Render("gb")+dim.Render(" livros   ")+key.Render("?")+dim.Render(" teclas"))
-
-	for i := range block {
-		block[i] = padVisual(block[i], w)
-	}
+	line := name + faint.Render(" · ") + key.Render("-") + faint.Render(" explorador · ") +
+		key.Render("Esc") + faint.Render(" início")
+	w := lipgloss.Width(line)
 	left := max(0, (m.width-w)/2)
-	topPad := max(1, (h-len(block))/2)
 	out := []string{top}
-	for i := 1; i < topPad; i++ {
+	for i := 1; i < max(1, h/2); i++ {
 		out = append(out, "")
 	}
-	for _, l := range block {
-		out = append(out, strings.Repeat(" ", left)+l)
-	}
+	out = append(out, strings.Repeat(" ", left)+cutVisual(line, 0, m.width))
 	return strings.Join(out, "\n")
-}
-
-// homeRowAt maps a body row to a recent-note index (-1: none).
-func (m Model) homeRowAt(y int) int {
-	h := m.contentHeight()
-	n := 4 + max(1, len(m.recent)) + 2 // name, state, blank, label, rows, blank, keys
-	if len(m.recent) == 0 {
-		return -1
-	}
-	topPad := max(1, (h-n)/2)
-	i := y - topPad - 4
-	if i < 0 || i >= len(m.recent) {
-		return -1
-	}
-	return i
 }

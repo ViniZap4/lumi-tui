@@ -25,7 +25,7 @@ func TestOpenedOrdersDedupsAndCaps(t *testing.T) {
 		}
 	}
 	// reopening an older note moves it to the front, once
-	if err := Opened(Entry{Root: "/b/", Path: "n5.md", Title: "Cinco", At: base.Add(time.Hour)}); err != nil {
+	if err := Opened(Entry{Root: "/b/", Path: "n5.md", Title: "Cinco", At: base.Add(3 * time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
 	got := Load()
@@ -92,5 +92,24 @@ func TestRelative(t *testing.T) {
 		if got := Relative(c.at, now); got != c.want {
 			t.Errorf("Relative(%v) = %q, want %q", c.at, got, c.want)
 		}
+	}
+}
+
+func TestOfFiltersOneBook(t *testing.T) {
+	now := time.Now()
+	list := []Entry{
+		{BookID: "a", Root: "/a", Path: "1.md", At: now},
+		{BookID: "b", Root: "/b", Path: "2.md", At: now},
+		{Root: "/a/", Path: "3.md", At: now},
+		{BookID: "a", Root: "/a", Path: "4.md", At: now},
+	}
+	if got := Of(list, "a", "/a", 0); len(got) != 3 || got[1].Path != "3.md" {
+		t.Fatalf("by id or folder: %+v", got)
+	}
+	if got := Of(list, "a", "", 2); len(got) != 2 || got[1].Path != "4.md" {
+		t.Fatalf("by id, limited: %+v", got)
+	}
+	if Show > Max {
+		t.Fatal("Show must fit in Max")
 	}
 }

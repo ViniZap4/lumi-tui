@@ -391,7 +391,7 @@ func (m *Model) closePane() tea.Cmd {
 			m.pendingSelect = p.buf.path
 		}
 		m.saveLayout()
-		return tea.Batch(cmd, nav, m.loadItems, m.loadRecent)
+		return tea.Batch(cmd, nav, m.loadItems)
 	}
 	for i, k := range par.kids {
 		if k == n {

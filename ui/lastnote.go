@@ -2,14 +2,12 @@ package ui
 
 import (
 	"encoding/json"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
 	"github.com/vinizap/lumi/tui-client/config"
 	"github.com/vinizap/lumi/tui-client/filesystem"
 )
@@ -176,59 +174,4 @@ func (m *Model) openBook() {
 	m.cursor = 0
 	m.clearFilter()
 	m.openOverlay()
-}
-
-// --- recent notes (empty home) ---------------------------------------
-
-const recentMax = 8
-
-type recentLoadedMsg struct{ items []Item }
-
-// loadRecent lists the book's most recently changed notes.
-func (m Model) loadRecent() tea.Msg {
-	return recentLoadedMsg{items: recentNotes(m.rootDir, recentMax)}
-}
-
-func recentNotes(root string, n int) []Item {
-	type cand struct {
-		path string
-		mod  time.Time
-	}
-	var all []cand
-	_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return nil
-		}
-		if d.IsDir() {
-			if p != root && strings.HasPrefix(d.Name(), ".") {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if strings.HasPrefix(d.Name(), ".") || !filesystem.IsNoteFile(d.Name()) {
-			return nil
-		}
-		if info, err := d.Info(); err == nil {
-			all = append(all, cand{p, info.ModTime()})
-		}
-		return nil
-	})
-	sort.SliceStable(all, func(i, j int) bool {
-		if !all[i].mod.Equal(all[j].mod) {
-			return all[i].mod.After(all[j].mod)
-		}
-		return all[i].path < all[j].path
-	})
-	var out []Item
-	for _, c := range all {
-		if len(out) == n {
-			break
-		}
-		note, _ := filesystem.ReadNote(c.path)
-		if note == nil {
-			continue
-		}
-		out = append(out, Item{Name: note.Title, Path: c.path, Note: note})
-	}
-	return out
 }

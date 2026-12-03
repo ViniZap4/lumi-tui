@@ -220,10 +220,6 @@ type Model struct {
 	floatExp bool
 	// mo drives the springs (motion.go); shared by Model copies.
 	mo *motion
-	// recent lists the book's latest notes on the empty home;
-	// homeCursor is the selected row.
-	recent     []Item
-	homeCursor int
 	// overlayBeforeConfig: settings were opened from the explorer,
 	// which comes back when they close.
 	overlayBeforeConfig bool

@@ -509,10 +509,10 @@ func TestMouseClickDoubleClickWheel(t *testing.T) {
 	if m.viewMode != ViewFullNote || m.floatExp || m.ws.focus.buf.note.Title != "One" {
 		t.Fatalf("double-click on a note: view %v explorer %v", m.viewMode, m.floatExp)
 	}
-	// the "≡ notes" button reopens it; a click outside closes it
+	// the "≡ notas" button reopens it; a click outside closes it
 	m = click(m, 1, 0)
 	if !m.floatExp {
-		t.Fatal("≡ notes button should open the explorer")
+		t.Fatal("≡ notas button should open the explorer")
 	}
 	m = click(m, 0, m.contentHeight()-1)
 	if m.floatExp {

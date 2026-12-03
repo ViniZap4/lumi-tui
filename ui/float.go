@@ -14,7 +14,7 @@ import (
 // A centred bordered overlay (~80% × 80%) with yazi Miller columns and
 // a preview, or a full-height sheet on small terminals. It opens over
 // the notes or over the empty home with `-`, `<leader>e`, `:explore`,
-// the palette and the "≡ notes" button in the top line. The same
+// the palette and the "≡ notas" button in the top line. The same
 // overlay has a books level, the Livros shelf (shelf.go), reached with
 // `gb` or `h` at the book root.
 //
