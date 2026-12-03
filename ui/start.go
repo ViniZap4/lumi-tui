@@ -26,7 +26,7 @@ import (
 // Ações, gg / G first / last item, ⌃d / ⌃u half a screen, Tab /
 // Shift-Tab change section, ⏎ / l open, h drops the Recentes book
 // filter, f sets / cycles it, / filters every section (n / N next /
-// previous item, Esc clears), x checks a Hoje item, gb the books level,
+// previous item, Esc clears), x checks a Hoje item, gb the Livros section,
 // g1–g9 a book, - the explorer, Space the palette (`Space g h` from
 // anywhere comes back here, also `:inicio` and the palette's "Início"),
 // Esc back to the open book, q quit.
@@ -620,6 +620,12 @@ func (m Model) updateStartKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			startSetFlat(s, counts, 0)
 			return m, nil
 		case "gb":
+			// SPEC-KEYMAP Início: gb goes to the Livros section; with no
+			// books there it opens the books level.
+			if counts[secBooks] > 0 {
+				s.sec, s.cur[secBooks] = secBooks, 0
+				return m, nil
+			}
 			m.openBooksLevel()
 			return m, nil
 		case "ga":

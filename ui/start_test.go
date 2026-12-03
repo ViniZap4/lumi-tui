@@ -315,9 +315,9 @@ func TestStartBooksAndActions(t *testing.T) {
 	if out.SwitchTarget() != b {
 		t.Fatalf("other book: %q", out.SwitchTarget())
 	}
-	// gb opens the books level over Início
-	if g := keys(t, m, "g", "b"); !g.floatExp || g.bk == nil {
-		t.Fatal("gb")
+	// gb goes to the Livros section (SPEC-KEYMAP Início)
+	if g := keys(t, m, "shift+tab", "g", "b"); g.floatExp || g.start.sec != secBooks || g.start.cur[secBooks] != 0 {
+		t.Fatalf("gb: float %v sec %d", g.floatExp, g.start.sec)
 	}
 	// Agenda quick action: the 7-day list (a fresh model: copies share
 	// the motion state of the overlay opened above)
