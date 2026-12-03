@@ -19,14 +19,20 @@ type keymapSection struct {
 var keymapHelp = []keymapSection{
 	{"Início", [][2]string{
 		{"␣gh  :inicio", "go to Início (books, recent notes, today)"},
-		{"j k  Tab ⇧Tab", "move in a section / next / previous section"},
-		{"⏎  x  Esc", "open / check a Hoje item / back to the book"},
+		{"j k  5j  gg G", "move across Hoje, Recentes, Livros, Ações"},
+		{"⌃d ⌃u  Tab ⇧Tab", "half page / next / previous section"},
+		{"⏎ l  x", "open / check a Hoje item"},
+		{"/  n N  Esc", "filter / next, previous match / clear"},
+		{"b  o", "Recentes of one book (cycle; on Livros: that book) / open in a vsplit"},
+		{"h  Esc", "clear the filter, then the book (Esc then leaves)"},
+		{"Esc", "back to the book (its empty view: Esc comes back here)"},
 	}},
 	{"Navigate (floating explorer)", [][2]string{
-		{"- <leader>e :explore", "open it (also ≡ notes, palette)"},
+		{"- <leader>e :explore", "open it (also ≡ notas, palette)"},
 		{"⏎  ⌃v  ⌃s", "open here / vertical / horizontal split"},
 		{"Esc  q", "close (click outside too)"},
 		{"gb  h at book root", "Livros: books grouped by account"},
+		{"Livros: / n N  Tab", "filter books / next match / next account"},
 		{"[  ]", "previous / next book"},
 		{"<leader>z  :zen", "Modo zen: no legend / status line (shown while a key is pending)"},
 	}},

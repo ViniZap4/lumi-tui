@@ -50,7 +50,7 @@ func (m Model) onBooksChanged() (tea.Model, tea.Cmd) {
 		// The feed pulled server changes into this folder.
 		m.lastMirrorGen = v.MirrorGen
 		m.mo.to(animPulse, 1, 0) // the sync dot pulses
-		cmds = append(cmds, m.loadItems, m.loadRecent)
+		cmds = append(cmds, m.loadItems)
 		if m.showNav {
 			cmds = append(cmds, m.loadNavItems)
 		}
@@ -272,7 +272,7 @@ func bkPreviewActions(b books.Book) []bkAction {
 	if b.IsBound() && b.Path == "" {
 		return []bkAction{{"⏎ c clonar aqui", "c"}, {"L ligar pasta", "L"}, {"a contas", "a"}}
 	}
-	return []bkAction{{"⏎ abrir", "enter"}, {"J/K ordem", ""}, {"s detalhes", "s"}}
+	return []bkAction{{"⏎ abrir", "enter"}, {"s detalhes", "s"}, {"J/K ordem", ""}}
 }
 
 // bkPreviewActionLine renders the actions (" ⏎ abrir · J/K ordem · …").

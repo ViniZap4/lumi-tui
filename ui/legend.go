@@ -179,7 +179,7 @@ func legendFor(ctx LegendContext, pending string) []LegendItem {
 	case CtxVisual:
 		return []LegendItem{{"y", "copy"}, {"h j k l", "extend"}, {"w b e", "word"}, {"Esc", "normal"}}
 	case CtxFilter:
-		return []LegendItem{{"⏎", "keep filter"}, {"↑ ↓", "move"}, {"Esc", "clear"}, {"n N", "next/prev (after ⏎)"}}
+		return []LegendItem{{"⏎", "manter filtro"}, {"↑ ↓", "mover"}, {"Esc", "limpar"}, {"n N", "próximo/anterior (após ⏎)"}}
 	case CtxPrompt:
 		return []LegendItem{{"⏎", "confirm"}, {"Esc", "cancel"}, {"a/b/name", "in folders"}, {"dir/", "folder"}, {"/x", "from root"}}
 	case CtxConfirm:
@@ -190,9 +190,10 @@ func legendFor(ctx LegendContext, pending string) []LegendItem {
 		// the Livros shelf, pt-BR like the web's BOOKS_ITEMS; h reaches
 		// "Contas e servidores" only with 3+ accounts
 		return []LegendItem{
-			{"j k", "mover"}, {"⏎ l", "abrir livro"}, {"h", "contas"}, {"Esc", "fechar"}, {"g1–9", "livro n"},
-			{"gh", "este livro"}, {"c", "clonar aqui"}, {"L", "ligar pasta"}, {"J K", "ordem"}, {"s", "detalhes"},
-			{"a", "contas"},
+			{"j k", "mover"}, {"⏎ l", "abrir livro"}, {"/", "filtrar"}, {"Tab", "conta"}, {"h", "contas"},
+			{"Esc", "fechar"}, {"gg G", "início/fim"}, {"⌃d ⌃u", "meia página"}, {"n N", "próximo/anterior"},
+			{"g1–9", "livro n"}, {"gh", "este livro"}, {"c", "clonar aqui"}, {"L", "ligar pasta"}, {"J K", "ordem"},
+			{"s", "detalhes"}, {"a", "contas"},
 		}
 	case CtxSettings:
 		return []LegendItem{{"j k", "move"}, {"h l", "change"}, {"⏎", "edit"}, {"Esc ,", "back"}}
@@ -202,13 +203,14 @@ func legendFor(ctx LegendContext, pending string) []LegendItem {
 		return []LegendItem{{"any key", "close"}}
 	case CtxStart:
 		return []LegendItem{
-			{"j k", "mover"}, {"Tab", "seção"}, {"⏎", "abrir"}, {"x", "marcar"}, {"gb", "livros"},
-			{"a", "nova nota"}, {"/", "buscar"}, {"space", "comandos"}, {"Esc", "voltar"}, {"q", "sair"},
+			{"j k", "mover"}, {"Tab", "seção"}, {"⏎ l", "abrir"}, {"x", "marcar"}, {"/", "filtrar"},
+			{"b", "recentes do livro"}, {"o", "abrir em divisão"}, {"gb", "livros"}, {"gg G", "início/fim"}, {"⌃d ⌃u", "meia página"},
+			{"a", "nova nota"}, {"space", "comandos"}, {"Esc", "voltar"}, {"q", "sair"},
 		}
 	case CtxHome:
 		return []LegendItem{
-			{"-", "explore"}, {"j k", "recent"}, {"⏎ 1–9", "open"}, {"/", "search"}, {"gb", "books"},
-			{"space", "commands"}, {"?", "keys"}, {",", "settings"}, {"q", "quit"},
+			{"-", "explorador"}, {"Esc", "início"}, {"gb", "livros"}, {"/", "buscar"},
+			{"space", "comandos"}, {"?", "atalhos"}, {",", "ajustes"},
 		}
 	}
 	return nil

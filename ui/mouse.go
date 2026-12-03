@@ -11,7 +11,7 @@ import (
 
 // Mouse (keyboard-first, mouse-friendly): click selects and focuses a
 // pane, double-click opens, the wheel scrolls whatever is under the
-// pointer. The "≡ notes" button (top-left) opens the floating explorer;
+// pointer. The "≡ notas" button (top-left) opens the floating explorer;
 // a click outside the overlay closes it. Clicking the status line's
 // book segment opens `gs`.
 
@@ -175,7 +175,7 @@ func (m Model) updateMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	if msg.Y >= m.contentHeight() {
 		return m, nil
 	}
-	// The "≡ notes" button in the top line opens the explorer.
+	// The "≡ notas" button in the top line opens the explorer.
 	if press && msg.Y == 0 && msg.X < notesButtonWidth && m.viewMode != ViewConfig {
 		return m.openFloatExplorer()
 	}
@@ -191,19 +191,9 @@ func (m Model) updateMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	}
-	// empty home: wheel moves, click selects, double-click opens
-	if wheel != 0 {
-		m.homeCursor = clamp(m.homeCursor+wheel, 0, max(0, len(m.recent)-1))
-		return m, nil
-	}
-	if press {
-		if i := m.homeRowAt(msg.Y); i >= 0 {
-			dbl := m.isDoubleClick(msg.X, msg.Y)
-			m.homeCursor = i
-			if dbl {
-				return m.openRecent(i)
-			}
-		}
+	// the empty book view: a click opens the explorer
+	if press && m.viewMode == ViewHome {
+		return m.openFloatExplorer()
 	}
 	return m, nil
 }

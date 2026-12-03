@@ -11,7 +11,7 @@ import (
 type yankFlashMsg time.Time
 
 func (m Model) Init() tea.Cmd {
-	cmds := []tea.Cmd{m.loadItems, m.loadRecent, m.shapeCmd()}
+	cmds := []tea.Cmd{m.loadItems, m.shapeCmd()}
 	if m.mouseOn {
 		cmds = append(cmds, tea.EnableMouseCellMotion)
 	}
@@ -89,11 +89,6 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case startDailyMsg:
 		return m.onStartDaily(msg)
-
-	case recentLoadedMsg:
-		m.recent = msg.items
-		m.homeCursor = clamp(m.homeCursor, 0, max(0, len(m.recent)-1))
-		return m, nil
 
 	case tea.WindowSizeMsg:
 		m.width = msg.Width

@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/charmbracelet/lipgloss"
-	"github.com/vinizap/lumi/tui-client/books"
 	"github.com/vinizap/lumi/tui-client/recents"
 	"github.com/vinizap/lumi/tui-client/theme"
 )
@@ -36,19 +35,34 @@ func (m Model) renderStart() string {
 	// header
 	lines = append(lines, head.Render(greeting(now))+dim.Render(" · "+longDatePT(now)))
 	lines = append(lines, m.startAccountsLine(w))
+	// the `/` filter line (blank without one)
+	switch {
+	case s.typing:
+		lines = append(lines, lipgloss.NewStyle().Foreground(t.Accent).Bold(true).Render("/ ")+text.Render(s.query)+
+			lipgloss.NewStyle().Foreground(t.Accent).Render("▏"))
+	case s.query != "":
+		lines = append(lines, lipgloss.NewStyle().Foreground(t.Accent).Render("/ "+s.query)+dim.Render("   n N próximo · Esc limpa"))
+	}
 	lines = append(lines, "")
 
-	row := func(sec, i int, left, right string) string {
+	// rowW paints one item row w columns wide; active marks the cursor.
+	rowW := func(sec, i int, left, right string, w int) (string, bool) {
 		active := s.sec == sec && s.cur[sec] == i
 		rw := lipgloss.Width(right)
 		left = truncate(left, max(4, w-rw-3))
 		pad := max(1, w-lipgloss.Width(left)-rw-2)
 		if active {
-			cursorLine = len(lines)
 			return lipgloss.NewStyle().Foreground(t.Background).Background(accentColor).Bold(true).
-				Render(padRight(" "+left+strings.Repeat(" ", pad)+right+" ", w))
+				Render(padRight(" "+left+strings.Repeat(" ", pad)+right+" ", w)), true
 		}
-		return " " + text.Render(left) + strings.Repeat(" ", pad) + dim.Render(right)
+		return " " + text.Render(left) + strings.Repeat(" ", pad) + dim.Render(right), false
+	}
+	row := func(sec, i int, left, right string) string {
+		r, on := rowW(sec, i, left, right, w)
+		if on {
+			cursorLine = len(lines)
+		}
+		return r
 	}
 	title := func(sec int, label, hint string) string {
 		st := dim
@@ -70,6 +84,8 @@ func (m Model) renderStart() string {
 	switch {
 	case s.err != "" && len(today) == 0:
 		lines = append(lines, warn.Render("  agenda indisponível: "+truncate(s.err, w-24)))
+	case len(today) == 0 && s.query != "":
+		lines = append(lines, dim.Render("  nada corresponde ao filtro"))
 	case len(today) == 0 && s.loaded:
 		lines = append(lines, dim.Render("  nada para hoje"))
 	case len(today) == 0:
@@ -93,84 +109,127 @@ func (m Model) renderStart() string {
 	}
 	lines = append(lines, "")
 
-	// Recentes
-	lines = append(lines, title(secRecent, "Recentes", ""))
-	if len(s.recent) == 0 {
-		lines = append(lines, dim.Render("  as notas que você abrir aparecem aqui"))
+	// Recentes: every book's, or one book's (f; the Livros row under the
+	// cursor previews its own)
+	reg := m.shelfRegistry()
+	scope := "Todos os livros"
+	rb := m.startRecentBook()
+	if rb >= 0 {
+		scope = reg[rb].Name
 	}
-	for i, e := range s.recent {
-		name := e.Title
-		if name == "" {
-			name = strings.TrimSuffix(e.Path[strings.LastIndex(e.Path, "/")+1:], ".md")
+	lines = append(lines, title(secRecent, "Recentes", " · "+scope)+dim.Render("   b livro"))
+	rec := m.startRecents()
+	if len(rec) == 0 {
+		switch {
+		case s.query != "":
+			lines = append(lines, dim.Render("  nada corresponde ao filtro"))
+		case rb >= 0:
+			lines = append(lines, dim.Render("  nenhuma nota deste livro aberta aqui ainda"))
+		default:
+			lines = append(lines, dim.Render("  as notas que você abrir aparecem aqui"))
 		}
-		lines = append(lines, row(secRecent, i, kindOf(e.Abs()).glyph()+" "+name, e.Book+" · "+recents.Relative(e.At, time.Now())))
+	}
+	for i, e := range rec {
+		right := recents.Relative(e.At, time.Now())
+		if rb < 0 {
+			right = e.Book + " · " + right
+		} else if d := e.Path[:max(0, strings.LastIndex(e.Path, "/"))]; d != "" {
+			right = d + "  " + padLeftVisual(right, 9)
+		}
+		lines = append(lines, row(secRecent, i, kindOf(e.Abs()).glyph()+" "+recentTitle(e), right))
 	}
 	lines = append(lines, "")
 
-	// Livros
+	// Livros: the focused book's title column beside a dense list (wide),
+	// the list alone (narrow)
 	lines = append(lines, title(secBooks, "Livros", ""))
-	reg := m.shelfRegistry()
 	flat := m.startBooks()
 	if len(flat) == 0 {
-		lines = append(lines, dim.Render("  nenhum livro ainda — lumi books link <pasta> ou gb"))
+		if s.query != "" {
+			lines = append(lines, dim.Render("  nenhum livro corresponde ao filtro"))
+		} else {
+			lines = append(lines, dim.Render("  nenhum livro ainda — lumi books link <pasta> ou gb"))
+		}
 	}
+	heroW := 0
+	if m.width >= 90 && len(flat) > 0 {
+		heroW = 24
+	}
+	listW := w
+	if heroW > 0 {
+		listW = w - heroW - 2
+	}
+	var list []string
+	listCursor := -1
 	group := ""
 	for i, ix := range flat {
 		b := reg[ix]
 		if g := bookGroup(b); g != group {
 			group = g
 			name, host := groupTitle(shelfGroup{key: g, server: b.ServerURL, account: b.Account})
-			lines = append(lines, dim.Render("  "+name+" · "+host))
+			list = append(list, dim.Render("  "+name+" · "+host))
 		}
-		badge := "local"
-		if b.IsBound() {
-			badge = "servidor"
-		}
-		st := books.StateLocal
-		if m.bookMgr != nil {
-			if v, ok := m.bookMgr.View(b.ID); ok {
-				st = v.Status.State
-			}
-		}
-		right := badge + " · " + st.Label()
-		if !b.LastOpenedAt.IsZero() {
-			right += " · " + recents.Relative(b.LastOpenedAt, time.Now())
-		}
-		num := "  "
-		if ix < 9 {
-			num = fmt.Sprintf("%d ", ix+1)
-		}
-		left := num + st.Glyph() + " " + b.Name
+		left := m.stateOf(b).Glyph() + " " + b.Name
 		if b.Path == "" {
 			left += " (sem pasta)"
 		}
-		lines = append(lines, row(secBooks, i, left, right))
+		r, on := rowW(secBooks, i, left, denseRight(bookBadge(b), bookWhen(b, s.recent)), listW)
+		if on {
+			listCursor = len(list)
+		}
+		list = append(list, r)
+	}
+	base := len(lines)
+	if heroW > 0 {
+		focus := flat[0]
+		if s.sec == secBooks && s.cur[secBooks] < len(flat) {
+			focus = flat[s.cur[secBooks]]
+		}
+		hero := m.bookHero(reg[focus], heroW)
+		hero = append(hero, "", dim.Render("⏎ abrir · b recentes"))
+		for i := 0; i < max(len(hero), len(list)); i++ {
+			l, r := "", ""
+			if i < len(hero) {
+				l = hero[i]
+			}
+			if i < len(list) {
+				r = list[i]
+			}
+			lines = append(lines, padVisual(cutVisual(l, 0, heroW), heroW)+"  "+r)
+		}
+	} else {
+		lines = append(lines, list...)
+	}
+	if listCursor >= 0 {
+		cursorLine = base + listCursor
 	}
 	lines = append(lines, "")
 
-	// quick actions: one row
-	var acts []string
-	for i, a := range startActions {
-		label := a.label + " " + a.keys
-		if s.sec == secActions && s.cur[secActions] == i {
-			cursorLine = len(lines)
-			acts = append(acts, lipgloss.NewStyle().Foreground(t.Background).Background(accentColor).Bold(true).Render(" "+label+" "))
+	// quick actions: one row (hidden while filtering)
+	if s.query == "" {
+		var acts []string
+		for i, a := range startActions {
+			label := strings.TrimSpace(a.label + " " + a.keys)
+			if s.sec == secActions && s.cur[secActions] == i {
+				cursorLine = len(lines) + 1
+				acts = append(acts, lipgloss.NewStyle().Foreground(t.Background).Background(accentColor).Bold(true).Render(" "+label+" "))
+			} else {
+				acts = append(acts, text.Render(" "+a.label)+dim.Render(" "+a.keys+" "))
+			}
+		}
+		lines = append(lines, title(secActions, "Ações", ""))
+		actRow := strings.Join(acts, " ")
+		if lipgloss.Width(actRow) > w {
+			// narrow: two rows
+			half := (len(acts) + 1) / 2
+			lines = append(lines, strings.Join(acts[:half], " "))
+			if s.sec == secActions && s.cur[secActions] >= half {
+				cursorLine = len(lines)
+			}
+			lines = append(lines, strings.Join(acts[half:], " "))
 		} else {
-			acts = append(acts, text.Render(" "+a.label)+dim.Render(" "+a.keys+" "))
+			lines = append(lines, actRow)
 		}
-	}
-	lines = append(lines, title(secActions, "Ações", ""))
-	actRow := strings.Join(acts, " ")
-	if lipgloss.Width(actRow) > w {
-		// narrow: two rows
-		half := (len(acts) + 1) / 2
-		lines = append(lines, strings.Join(acts[:half], " "))
-		if s.sec == secActions && s.cur[secActions] >= half {
-			cursorLine = len(lines)
-		}
-		lines = append(lines, strings.Join(acts[half:], " "))
-	} else {
-		lines = append(lines, actRow)
 	}
 
 	for i := range lines {

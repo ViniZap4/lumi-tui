@@ -18,37 +18,38 @@ func TestFreshBookShowsEmptyHomeWithExplorerOpen(t *testing.T) {
 	if m.legendContext() != CtxFloat || m.modeName() != "EXPLORE" {
 		t.Fatalf("context %v", m.legendContext())
 	}
-	if v := stripAnsi(m.View()); !strings.Contains(v, "╭") || !strings.Contains(v, "≡ notes") {
-		t.Fatal("home shows the ≡ notes button under the open overlay")
+	if v := stripAnsi(m.View()); !strings.Contains(v, "╭") || !strings.Contains(v, "≡ notas") {
+		t.Fatal("home shows the ≡ notas button under the open overlay")
 	}
 	m = keys(t, m, "esc")
 	if m.floatExp || m.viewMode != ViewHome || m.legendContext() != CtxHome {
 		t.Fatal("Esc closes the explorer, leaving the empty home")
 	}
+	// a quiet backdrop: no hero, no recents list (HOME2)
 	v := stripAnsi(m.View())
-	for _, want := range []string{filepath.Base(dir), "Notas recentes", "One", "Two", "pasta local"} {
+	for _, want := range []string{filepath.Base(dir), "- explorador", "Esc início"} {
 		if !strings.Contains(v, want) {
-			t.Errorf("home missing %q", want)
+			t.Errorf("empty book view missing %q", want)
 		}
 	}
+	for _, gone := range []string{"Notas recentes", "One", "recent", "notes ", "explorer", "keys"} {
+		if strings.Contains(v, gone) {
+			t.Errorf("empty book view still shows %q", gone)
+		}
+	}
+	golden(t, "home-empty-book-100x30", v)
 	// every way in reopens the same overlay
-	for _, seq := range [][]string{{"-"}, {`\`, "e"}, {" ", ";", "e", "x", "p", "l", "o", "r", "e", "enter"}} {
+	for _, seq := range [][]string{{"-"}, {"enter"}, {"j"}, {`\`, "e"}, {" ", ";", "e", "x", "p", "l", "o", "r", "e", "enter"}} {
 		m2 := keys(t, m, seq...)
 		if !m2.floatExp || m2.bk != nil {
 			t.Fatalf("%v should open the explorer", seq)
 		}
 	}
-	// a recent note opens with ⏎ / its number
-	m2 := keys(t, m, "1")
-	if m2.viewMode != ViewFullNote || m2.floatExp {
-		t.Fatal("1 opens the first recent note")
-	}
-	_, cmd := m.Update(keyMsg("q"))
-	if cmd == nil {
-		t.Fatal("q on the home quits")
-	}
-	if _, ok := cmd().(tea.QuitMsg); !ok {
-		t.Fatal("q on the home quits")
+	// no dead end: Esc and q go to Início
+	for _, k := range []string{"esc", "q"} {
+		if m2 := keys(t, m, k); m2.viewMode != ViewStart {
+			t.Fatalf("%s on the empty book view → %v, want Início", k, m2.viewMode)
+		}
 	}
 }
 

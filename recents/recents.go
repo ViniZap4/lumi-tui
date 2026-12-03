@@ -16,8 +16,12 @@ import (
 	"time"
 )
 
-// Max is how many notes Início lists.
-const Max = 12
+// Max is how many notes the record keeps (Início's per-book filter
+// needs more history than the 12 it lists at once).
+const Max = 60
+
+// Show is how many notes Início lists (all books, or one book).
+const Show = 12
 
 // Entry is one opened note.
 type Entry struct {
@@ -47,7 +51,8 @@ var FileFn = func() string {
 	return filepath.Join(home, ".config", "lumi", "state", "recents.json")
 }
 
-// Load returns the recent notes, newest first (at most Max).
+// Load returns the recent notes, newest first (at most Max; Início
+// shows Show of them).
 func Load() []Entry {
 	f := FileFn()
 	if f == "" {
@@ -142,6 +147,21 @@ func filter(drop func(Entry) bool) error {
 		return nil
 	}
 	return save(out)
+}
+
+// Of is the entries of one book (by id, else by folder), newest first,
+// at most limit (0: no limit).
+func Of(list []Entry, bookID, root string, limit int) []Entry {
+	var out []Entry
+	for _, e := range list {
+		if (bookID != "" && e.BookID == bookID) || (root != "" && filepath.Clean(e.Root) == filepath.Clean(root)) {
+			out = append(out, e)
+			if limit > 0 && len(out) == limit {
+				break
+			}
+		}
+	}
+	return out
 }
 
 // Relative is a pt-BR relative time ("agora", "há 5 min", "há 2 h",

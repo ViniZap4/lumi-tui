@@ -11,6 +11,7 @@ import (
 	"github.com/vinizap/lumi/tui-client/books"
 	"github.com/vinizap/lumi/tui-client/filesystem"
 	"github.com/vinizap/lumi/tui-client/recents"
+	"github.com/vinizap/lumi/tui-client/transclude"
 )
 
 // Início (HOME.md, owner 2026-12-03): what `lumi` with no arguments
@@ -20,11 +21,15 @@ import (
 // opened in this terminal), Livros (grouped by account) and a row of
 // quick actions.
 //
-// Keys: j/k move inside a section, Tab / Shift-Tab change section, ⏎ / l
-// open, x checks a Hoje item, gb the books level, g1–g9 a book, - the
-// explorer, / search, Space the palette (`Space g h` from anywhere comes
-// back here, also `:inicio` and the palette's "Início"), Esc back to the
-// open book, q quit.
+// Keys (HOME2, owner 2026-12-03; SPEC-KEYMAP context home): j/k (with
+// counts) move across ONE list spanning Hoje → Recentes → Livros →
+// Ações, gg / G first / last item, ⌃d / ⌃u half a screen, Tab /
+// Shift-Tab change section, ⏎ / l open, h drops the Recentes book
+// filter, f sets / cycles it, / filters every section (n / N next /
+// previous item, Esc clears), x checks a Hoje item, gb the Livros section,
+// g1–g9 a book, - the explorer, Space the palette (`Space g h` from
+// anywhere comes back here, also `:inicio` and the palette's "Início"),
+// Esc back to the open book, q quit.
 
 // StartItem is one agenda item on Início (agenda.read across books).
 type StartItem struct {
@@ -89,7 +94,7 @@ var startActions = []startAction{
 	{"calendar", "Calendário", "␣dc"},
 	{"daily", "Hoje", "␣dh"},
 	{"palette", "Paleta", "␣␣"},
-	{"search", "Buscar", "/"},
+	{"search", "Buscar", ""},
 }
 
 // startState is Início's state (shared by Model copies).
@@ -105,6 +110,14 @@ type startState struct {
 	gen     int
 
 	recent []recents.Entry
+
+	// query is the `/` filter (typing: the input line has the keys).
+	query  string
+	typing bool
+	// bookFilter is the sticky Recentes book filter (registry id, ""
+	// for every book); count is a pending count prefix (5j).
+	bookFilter string
+	count      string
 
 	// agendaDays > 0: the agenda list (Agenda 7 days, Calendário 30).
 	agendaDays int
@@ -342,33 +355,204 @@ func sortAgenda(items []StartItem) {
 	})
 }
 
-// startToday is Hoje's list now.
+// startMatch: the `/` filter matches text (case- and accent-insensitive
+// substring; an empty filter matches everything).
+func startMatch(query string, text ...string) bool {
+	q := strings.TrimSpace(transclude.Fold(query))
+	if q == "" {
+		return true
+	}
+	return strings.Contains(transclude.Fold(strings.Join(text, " ")), q)
+}
+
+func (m Model) startQuery() string {
+	if m.start == nil {
+		return ""
+	}
+	return m.start.query
+}
+
+// startTodayItems is Hoje's list now (filtered), and how many matched.
 func (m Model) startTodayItems() ([]StartItem, int) {
 	if m.start == nil {
 		return nil, 0
 	}
-	return startToday(m.start.items, dayStr(startNow()), startTodayMax)
+	items := m.start.items
+	if q := m.start.query; q != "" {
+		items = nil
+		for _, it := range m.start.items {
+			if startMatch(q, it.Title, it.Book) {
+				items = append(items, it)
+			}
+		}
+	}
+	return startToday(items, dayStr(startNow()), startTodayMax)
 }
 
-// startBooks is every book in shelf order (registry indexes).
+// startBooks is every book in shelf order (registry indexes), filtered.
 func (m Model) startBooks() []int {
-	return shelfFlat(shelfGroups(m.shelfRegistry()))
+	reg := m.shelfRegistry()
+	all := shelfFlat(shelfGroups(reg))
+	q := m.startQuery()
+	if q == "" {
+		return all
+	}
+	var out []int
+	for _, ix := range all {
+		if startMatch(q, reg[ix].Name) {
+			out = append(out, ix)
+		}
+	}
+	return out
 }
 
-// startCounts is how many rows each section has.
+// startRecentBook is the book Recentes shows: the sticky filter, else
+// the Livros row under the cursor (a preview), else none (-1: every
+// book).
+func (m Model) startRecentBook() int {
+	s := m.start
+	if s == nil {
+		return -1
+	}
+	reg := m.shelfRegistry()
+	if s.bookFilter != "" {
+		for i, b := range reg {
+			if b.ID == s.bookFilter {
+				return i
+			}
+		}
+		return -1
+	}
+	if s.sec == secBooks {
+		if flat := m.startBooks(); s.cur[secBooks] < len(flat) {
+			return flat[s.cur[secBooks]]
+		}
+	}
+	return -1
+}
+
+// startRecents is Recentes now: one book's or every book's (at most
+// recents.Show), filtered.
+func (m Model) startRecents() []recents.Entry {
+	if m.start == nil {
+		return nil
+	}
+	all := m.start.recent
+	if ix := m.startRecentBook(); ix >= 0 {
+		b := m.shelfRegistry()[ix]
+		all = recents.Of(all, b.ID, b.AbsPath(), 0)
+	}
+	var out []recents.Entry
+	for _, e := range all {
+		if startMatch(m.start.query, recentTitle(e), e.Book) {
+			out = append(out, e)
+			if len(out) == recents.Show {
+				break
+			}
+		}
+	}
+	return out
+}
+
+// recentTitle is a recent note's title (its file name without one).
+func recentTitle(e recents.Entry) string {
+	if e.Title != "" {
+		return e.Title
+	}
+	return strings.TrimSuffix(e.Path[strings.LastIndex(e.Path, "/")+1:], ".md")
+}
+
+// startCycleBook is `f` off Livros: every book → each book that has
+// recents (shelf order) → every book.
+func (m Model) startCycleBook() string {
+	reg := m.shelfRegistry()
+	var ids []string
+	for _, ix := range shelfFlat(shelfGroups(reg)) {
+		if len(recents.Of(m.start.recent, reg[ix].ID, reg[ix].AbsPath(), 1)) > 0 {
+			ids = append(ids, reg[ix].ID)
+		}
+	}
+	cur := m.start.bookFilter
+	if cur == "" {
+		if len(ids) == 0 {
+			return ""
+		}
+		return ids[0]
+	}
+	for i, id := range ids {
+		if id == cur && i+1 < len(ids) {
+			return ids[i+1]
+		}
+	}
+	return ""
+}
+
+// startCounts is how many rows each section has (Ações hide while a
+// filter is active).
 func (m Model) startCounts() [secCount]int {
 	today, _ := m.startTodayItems()
-	var rc int
-	if m.start != nil {
-		rc = len(m.start.recent)
+	acts := len(startActions)
+	if m.startQuery() != "" {
+		acts = 0
 	}
-	return [secCount]int{len(today), rc, len(m.startBooks()), len(startActions)}
+	return [secCount]int{len(today), len(m.startRecents()), len(m.startBooks()), acts}
 }
 
-// startMove moves the cursor inside the section (clamped).
+// startFlat is the cursor as an index into the one list across the
+// sections.
+func startFlat(s *startState, counts [secCount]int) int {
+	n := 0
+	for i := 0; i < s.sec; i++ {
+		n += counts[i]
+	}
+	return n + s.cur[s.sec]
+}
+
+// startSetFlat puts the cursor on item f of the one list (clamped).
+func startSetFlat(s *startState, counts [secCount]int, f int) {
+	total := 0
+	for _, c := range counts {
+		total += c
+	}
+	if total == 0 {
+		return
+	}
+	f = clamp(f, 0, total-1)
+	for i := 0; i < secCount; i++ {
+		if f < counts[i] {
+			s.sec, s.cur[i] = i, f
+			return
+		}
+		f -= counts[i]
+	}
+}
+
+// startMove moves the cursor d items across the sections (clamped at
+// both ends, no wrap).
 func startMove(s *startState, counts [secCount]int, d int) {
-	n := counts[s.sec]
-	s.cur[s.sec] = clamp(s.cur[s.sec]+d, 0, max(0, n-1))
+	startSetFlat(s, counts, startFlat(s, counts)+d)
+}
+
+// startCycle moves d items with wrap (n / N while filtering).
+func startCycle(s *startState, counts [secCount]int, d int) {
+	total := 0
+	for _, c := range counts {
+		total += c
+	}
+	if total == 0 {
+		return
+	}
+	startSetFlat(s, counts, ((startFlat(s, counts)+d)%total+total)%total)
+}
+
+// takeCount consumes the pending count (1 without one).
+func (s *startState) takeCount() int {
+	n := 0
+	for _, c := range s.count {
+		n = n*10 + int(c-'0')
+	}
+	s.count = ""
+	return max(1, min(n, 9999))
 }
 
 // startTab changes section, skipping empty ones (the actions are never
@@ -406,8 +590,18 @@ func (m *Model) clampStart() {
 	}
 }
 
-// updateStart handles keys on Início.
+// updateStart handles keys on Início; the cursor stays on something
+// that exists afterwards (Recentes follows the Livros row).
 func (m Model) updateStart(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	tm, cmd := m.updateStartKey(msg)
+	if mm, ok := tm.(Model); ok && mm.viewMode == ViewStart {
+		mm.clampStart()
+		return mm, cmd
+	}
+	return tm, cmd
+}
+
+func (m Model) updateStartKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	s := m.start
 	if s == nil {
 		m.enterStart()
@@ -417,15 +611,25 @@ func (m Model) updateStart(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if s.agendaDays > 0 {
 		return m.updateStartAgenda(key)
 	}
+	if s.typing {
+		return m.updateStartFilter(msg)
+	}
 	counts := m.startCounts()
 	if s.prefix != "" {
 		pre := s.prefix
 		s.prefix = ""
 		switch pre + key {
 		case "gg":
-			s.cur[s.sec] = 0
+			s.count = ""
+			startSetFlat(s, counts, 0)
 			return m, nil
 		case "gb":
+			// SPEC-KEYMAP Início: gb goes to the Livros section; with no
+			// books there it opens the books level.
+			if counts[secBooks] > 0 {
+				s.sec, s.cur[secBooks] = secBooks, 0
+				return m, nil
+			}
 			m.openBooksLevel()
 			return m, nil
 		case "ga":
@@ -442,42 +646,74 @@ func (m Model) updateStart(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 	}
+	// a count prefix: 1–9 start it, 0 extends it
+	if len(key) == 1 && key[0] >= '0' && key[0] <= '9' && (key[0] != '0' || s.count != "") {
+		if len(s.count) < 4 {
+			s.count += key
+		}
+		return m, nil
+	}
+	switch key {
+	case "j", "down", "ctrl+n":
+		startMove(s, counts, s.takeCount())
+		return m, nil
+	case "k", "up", "ctrl+p":
+		startMove(s, counts, -s.takeCount())
+		return m, nil
+	}
+	s.count = ""
 	switch key {
 	case "q", "ctrl+c":
 		return m, tea.Quit
-	case "j", "down":
-		startMove(s, counts, 1)
-	case "k", "up":
-		startMove(s, counts, -1)
-	case "l", "right":
-		if s.sec == secActions {
-			startMove(s, counts, 1)
-			return m, nil
+	case "ctrl+d", "ctrl+u":
+		d := max(1, m.contentHeight()/2)
+		if key == "ctrl+u" {
+			d = -d
 		}
+		startMove(s, counts, d)
+	case "l", "right", "enter":
 		return m.startOpen()
 	case "h", "left":
-		if s.sec == secActions {
-			startMove(s, counts, -1)
+		m.startBack()
+	case "o":
+		return m.startOpenSplit()
+	case "b":
+		if s.sec == secBooks {
+			if ix := m.startRecentBook(); ix >= 0 {
+				s.bookFilter = m.shelfRegistry()[ix].ID
+				s.sec, s.cur[secRecent] = secRecent, 0
+			}
+		} else {
+			s.bookFilter = m.startCycleBook()
+			s.cur[secRecent] = 0
 		}
+		m.clampStart()
 	case "G":
-		s.cur[s.sec] = max(0, counts[s.sec]-1)
+		startSetFlat(s, counts, 1<<30)
 	case "tab":
 		startTab(s, counts, 1)
 	case "shift+tab":
 		startTab(s, counts, -1)
-	case "enter":
-		return m.startOpen()
+	case "/":
+		s.typing = true
+	case "n", "N":
+		if s.query != "" {
+			d := 1
+			if key == "N" {
+				d = -1
+			}
+			startCycle(s, counts, d)
+		}
 	case "x":
 		return m.startToggle()
 	case "g":
 		s.prefix = "g"
-	case "R":
+	case "r", "R":
 		s.recent = recents.Load()
+		m.clampStart()
 		return m, m.loadStartAgenda(0)
 	case "a":
 		return m.startAction("new")
-	case "/":
-		return m.startAction("search")
 	case "-":
 		if m.ws != nil && m.ws.root != nil {
 			m.viewMode = ViewFullNote
@@ -486,11 +722,43 @@ func (m Model) updateStart(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		return m.openFloatExplorer()
 	case "esc":
+		if m.startBack() {
+			return m, nil
+		}
 		return m.leaveStart()
 	default:
 		if mm, cmd, ok := m.globalKey(key); ok {
 			return mm, cmd
 		}
+	}
+	return m, nil
+}
+
+// updateStartFilter: the `/` input line has the keys. Live filter; ⏎
+// keeps it (cursor on the first match), Esc clears it.
+func (m Model) updateStartFilter(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	s := m.start
+	switch msg.String() {
+	case "ctrl+c":
+		return m, tea.Quit
+	case "esc":
+		s.query, s.typing = "", false
+		m.clampStart()
+		return m, nil
+	case "enter":
+		s.typing = false
+		startSetFlat(s, m.startCounts(), 0)
+		return m, nil
+	case "down", "ctrl+n":
+		startMove(s, m.startCounts(), 1)
+		return m, nil
+	case "up", "ctrl+p":
+		startMove(s, m.startCounts(), -1)
+		return m, nil
+	}
+	if v, ok := editLine(s.query, msg); ok {
+		s.query = v
+		startSetFlat(s, m.startCounts(), 0)
 	}
 	return m, nil
 }
@@ -505,7 +773,56 @@ func (m Model) leaveStart() (Model, tea.Cmd) {
 		return m, nil // a loose folder: Início stays the home
 	}
 	m.viewMode = ViewHome
-	return m, m.loadRecent
+	return m, nil
+}
+
+// startBack (h, Esc) clears the filter, then the Recentes book. False
+// when there was nothing to clear (Esc then leaves Início).
+func (m *Model) startBack() bool {
+	s := m.start
+	switch {
+	case s.query != "":
+		s.query = ""
+	case s.bookFilter != "":
+		s.bookFilter = ""
+	default:
+		return false
+	}
+	m.clampStart()
+	return true
+}
+
+// startOpenSplit (o) opens the Hoje / Recentes note under the cursor in
+// a vertical split beside the open panes; with nothing open, a note of
+// another book, or a book row, it opens like Enter.
+func (m Model) startOpenSplit() (tea.Model, tea.Cmd) {
+	s := m.start
+	var bookRoot, rel string
+	switch s.sec {
+	case secToday:
+		if today, _ := m.startTodayItems(); s.cur[secToday] < len(today) {
+			bookRoot, rel = today[s.cur[secToday]].Root, today[s.cur[secToday]].Note
+		}
+	case secRecent:
+		if list := m.startRecents(); s.cur[secRecent] < len(list) {
+			bookRoot, rel = list[s.cur[secRecent]].Root, list[s.cur[secRecent]].Path
+		}
+	}
+	if rel == "" || m.ws == nil || m.ws.root == nil || !sameRoot(bookRoot, m.rootDir) {
+		return m.startOpen()
+	}
+	abs := filepath.Join(bookRoot, filepath.FromSlash(rel))
+	if !pathIsInsideVault(bookRoot, abs) {
+		return m, nil
+	}
+	note, err := filesystem.ReadNote(abs)
+	if err != nil || note == nil {
+		return m.startOpen()
+	}
+	m.syncFocusOut()
+	cmd := m.splitWith(note, "vsplit")
+	m.viewMode = ViewFullNote
+	return m, tea.Batch(cmd, m.shapeCmd())
 }
 
 // startOpen opens what is under the cursor.
@@ -519,8 +836,8 @@ func (m Model) startOpen() (tea.Model, tea.Cmd) {
 			return m.startOpenNote(it.BookID, it.Root, it.Note)
 		}
 	case secRecent:
-		if s.cur[secRecent] < len(s.recent) {
-			e := s.recent[s.cur[secRecent]]
+		if list := m.startRecents(); s.cur[secRecent] < len(list) {
+			e := list[s.cur[secRecent]]
 			return m.startOpenNote(e.BookID, e.Root, e.Path)
 		}
 	case secBooks:
@@ -596,7 +913,7 @@ func (m Model) openThisBook() (Model, tea.Cmd) {
 		return m, m.shapeCmd()
 	}
 	m.openBook()
-	return m, tea.Batch(m.loadItems, m.loadRecent, m.shapeCmd())
+	return m, tea.Batch(m.loadItems, m.shapeCmd())
 }
 
 // startAction runs a quick action.

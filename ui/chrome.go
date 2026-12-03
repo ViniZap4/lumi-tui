@@ -25,7 +25,7 @@ func (m Model) legendVisible() bool {
 	if m.zen {
 		return m.zenReveal()
 	}
-	return m.legendOn || m.showInput || m.showConfirm || m.filterTyping
+	return m.legendOn || m.showInput || m.showConfirm || m.filterTyping || m.legendContext() == CtxFilter
 }
 
 func (m Model) statusVisible() bool { return !m.zen || m.zenReveal() }
@@ -68,7 +68,8 @@ func (m Model) legendContext() LegendContext {
 		return CtxAccounts
 	case m.clone != nil:
 		return CtxClone
-	case m.filterTyping:
+	case m.filterTyping, m.floatExp && m.bk != nil && m.bk.typing,
+		!m.floatExp && m.viewMode == ViewStart && m.start != nil && m.start.typing:
 		return CtxFilter
 	case m.viewMode == ViewConfig:
 		return CtxSettings
