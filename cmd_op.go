@@ -19,6 +19,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/ViniZap4/lumi-spec/go/ops"
+
 	"github.com/vinizap/lumi/tui-client/config"
 	"github.com/vinizap/lumi/tui-client/internal/opsreg"
 )
@@ -721,6 +723,19 @@ func compactJSON(v any) string {
 	return string(b)
 }
 
+// statusBox is a task or card's checkbox as written: the status marker
+// and modifier when the planner reports one (`[!]`, `[/]`, `[x!]`), else
+// `[x]` / `[ ]` from checked. A card without a checkbox reads `[ ]`.
+func statusBox(checked bool, st *ops.StatusView) string {
+	if st != nil && st.Symbol != "" {
+		return "[" + st.Symbol + st.Modifier + "]"
+	}
+	if checked {
+		return "[x]"
+	}
+	return "[ ]"
+}
+
 // printBoard renders board.read as lanes with each card's address, ready
 // to paste into --card.
 func printBoard(w io.Writer, res any) bool {
@@ -730,9 +745,10 @@ func printBoard(w io.Writer, res any) bool {
 			Complete bool   `json:"complete"`
 			WIP      int    `json:"wip"`
 			Cards    []struct {
-				Addr    any    `json:"addr"`
-				Text    string `json:"text"`
-				Checked bool   `json:"checked"`
+				Addr    any             `json:"addr"`
+				Text    string          `json:"text"`
+				Checked bool            `json:"checked"`
+				Status  *ops.StatusView `json:"status"`
 			} `json:"cards"`
 		} `json:"lanes"`
 	}
@@ -752,10 +768,7 @@ func printBoard(w io.Writer, res any) bool {
 		}
 		fmt.Fprintf(w, "## %s (%d)%s\n", l.Title, len(l.Cards), extra)
 		for _, c := range l.Cards {
-			box := "[ ]"
-			if c.Checked {
-				box = "[x]"
-			}
+			box := statusBox(c.Checked, c.Status)
 			lines := strings.Split(c.Text, "\n")
 			fmt.Fprintf(w, "  %s %s  %s\n", box, lines[0], compactJSON(c.Addr))
 			for _, x := range lines[1:] {
@@ -807,11 +820,12 @@ func printOutline(w io.Writer, res any) bool {
 			Line  int    `json:"line"`
 		} `json:"headings"`
 		Tasks []struct {
-			Addr    any    `json:"addr"`
-			Text    string `json:"text"`
-			Checked bool   `json:"checked"`
-			Line    int    `json:"line"`
-			Depth   int    `json:"depth"`
+			Addr    any             `json:"addr"`
+			Text    string          `json:"text"`
+			Checked bool            `json:"checked"`
+			Status  *ops.StatusView `json:"status"`
+			Line    int             `json:"line"`
+			Depth   int             `json:"depth"`
 		} `json:"tasks"`
 		Links []struct {
 			Target string `json:"target"`
@@ -831,10 +845,7 @@ func printOutline(w io.Writer, res any) bool {
 	if len(v.Tasks) > 0 {
 		fmt.Fprintln(w, "Tarefas:")
 		for _, t := range v.Tasks {
-			box := "[ ]"
-			if t.Checked {
-				box = "[x]"
-			}
+			box := statusBox(t.Checked, t.Status)
 			fmt.Fprintf(w, "  %4d  %s%s %s  %s\n", t.Line, strings.Repeat("  ", t.Depth), box, t.Text, compactJSON(t.Addr))
 		}
 	}

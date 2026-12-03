@@ -15,6 +15,7 @@ package main
 //	lumi roadmap <livro>/<projeto> [--json]
 //	lumi task status <livro>/<nota> <status|próximo> [--match T | --line N] [--modifier !|?|*|nenhum]
 //	lumi task statuses [--book B] [--json]
+//	lumi task toggle <livro>/<nota> (--match T | --line N) [--checked true|false]
 //
 // Everything is a registry op (milestone.create, epic.create,
 // issue.create, issue.set, issue.list, project.status, project.list,
@@ -22,9 +23,12 @@ package main
 // bound books, the go/ops planners for local ones.
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
 	"math"
+	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -54,6 +58,7 @@ const projectsUsage = `Projetos (docs/SPEC-PROJECTS.md):
   lumi roadmap <livro>/<projeto> [--json]
   lumi task status <livro>/<nota> <status|próximo> [--match T | --line N] [--modifier !|?|*|nenhum]
   lumi task statuses [--book B] [--json]
+  lumi task toggle <livro>/<nota> (--match T | --line N) [--checked true|false]
 Datas aceitam hoje, amanhã, +3d, 25/12, 2026-12-25.
 `
 
@@ -905,6 +910,35 @@ func localTaskStatuses(root string) []ops.TaskStatus {
 	return out
 }
 
+// bookTaskStatuses is the task status registry of a target's book
+// (nil = the defaults): a bound book's book settings from the server
+// (GET /api/vaults/:vault/settings, task_statuses), else the local
+// book's .lumi/book.yaml. A failed fetch reads as the defaults: the
+// server still applies its own registry to every op.
+func bookTaskStatuses(t *opTarget) []ops.TaskStatus {
+	if t == nil {
+		return nil
+	}
+	if !t.remote() {
+		return localTaskStatuses(t.root)
+	}
+	s, cerr := bookSession(t.book, "", nil)
+	if cerr != nil {
+		return nil
+	}
+	status, _, data, cerr := s.do(http.MethodGet, "/api/vaults/"+url.PathEscape(t.book.VaultID)+"/settings", nil)
+	if cerr != nil || status != http.StatusOK {
+		return nil
+	}
+	var v struct {
+		TaskStatuses []ops.TaskStatus `json:"task_statuses"`
+	}
+	if json.Unmarshal(data, &v) != nil || len(v.TaskStatuses) == 0 || ops.ValidateTaskStatuses(v.TaskStatuses) != "" {
+		return nil
+	}
+	return v.TaskStatuses
+}
+
 var statusTypeWords = map[string]string{
 	"todo": ops.StatusTodo, "a fazer": ops.StatusTodo, "aberta": ops.StatusTodo, "aberto": ops.StatusTodo,
 	"doing": ops.StatusInProgress, "in-progress": ops.StatusInProgress, "andamento": ops.StatusInProgress, "fazendo": ops.StatusInProgress,
@@ -956,7 +990,7 @@ func runTaskStatusCmd(args []string, stdout, stderr io.Writer) int {
 	if cerr != nil {
 		return emit(stdout, stderr, f.json, nil, cerr, nil)
 	}
-	set := ops.NewStatusSet(localTaskStatuses(t.root))
+	set := ops.NewStatusSet(bookTaskStatuses(t))
 	line := 0
 	if v := f.get("line"); v != "" {
 		n, err := strconv.Atoi(v)
@@ -1043,16 +1077,102 @@ func runTaskStatusCmd(args []string, stdout, stderr io.Writer) int {
 	})
 }
 
+const taskToggleUsage = "uso: lumi task toggle <livro>/<nota> (--match TEXTO | --line N) [--checked true|false] [--book B] [--json]"
+
+// isTaskToggle reports whether argv is `task toggle …` naming the task by
+// --match or --line (the generic `--task <addr>` form stays the op sugar).
+func isTaskToggle(argv []string) bool {
+	if len(argv) < 2 || argv[0] != "task" || argv[1] != "toggle" || hasFlag(argv, "--args") || hasFlag(argv, "--task") {
+		return false
+	}
+	for _, a := range argv[2:] {
+		if a == "--match" || a == "--line" || strings.HasPrefix(a, "--match=") || strings.HasPrefix(a, "--line=") {
+			return true
+		}
+	}
+	return false
+}
+
+// runTaskToggleCmd is `lumi task toggle` with --match / --line, like task
+// status, date set and task promote: task.toggle on markdown notes,
+// card.toggle on boards.
+func runTaskToggleCmd(args []string, stdout, stderr io.Writer) int {
+	f, cerr := parseCmdFlags(args, []string{"book", "match", "line", "checked"}, nil)
+	if cerr != nil {
+		return emit(stdout, stderr, f.json, nil, cerr, nil)
+	}
+	if len(f.pos) != 1 || (f.get("match") == "" && f.get("line") == "") {
+		return emit(stdout, stderr, f.json, nil, usageErr(taskToggleUsage), nil)
+	}
+	t, cerr := resolveOpTarget(f.get("book"), f.pos[0], true)
+	if cerr != nil {
+		return emit(stdout, stderr, f.json, nil, cerr, nil)
+	}
+	line := 0
+	if v := f.get("line"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 {
+			return emit(stdout, stderr, f.json, nil, usageErr("--line é um número de linha (1, 2, …)"), nil)
+		}
+		line = n
+	}
+	target, cerr := dateTarget(t, line, f.get("match"), "", false)
+	if cerr != nil {
+		return emit(stdout, stderr, f.json, nil, cerr, nil)
+	}
+	a := map[string]any{}
+	switch strings.ToLower(f.get("checked")) {
+	case "":
+	case "true", "sim", "1":
+		a["checked"] = true
+	case "false", "nao", "não", "0":
+		a["checked"] = false
+	default:
+		return emit(stdout, stderr, f.json, nil, usageErr("--checked é true ou false"), nil)
+	}
+	op := "task.toggle"
+	if _, isCard := target["lane"]; isCard {
+		op, a["card"] = "card.toggle", target
+	} else {
+		a["task"] = target
+	}
+	res, resp, cerr := runOp(op, a, t)
+	data := map[string]any{"book": t.bookName(), "note": t.rel, "result": res}
+	if resp != nil && resp.ChangesetID != "" {
+		data["changeset_id"] = resp.ChangesetID
+	}
+	return emit(stdout, stderr, f.json, data, cerr, func(w io.Writer) {
+		if cerr != nil {
+			return
+		}
+		var r struct {
+			Checked bool            `json:"checked"`
+			Status  *ops.StatusView `json:"status"`
+			Next    any             `json:"next"`
+		}
+		_ = reJSON(res, &r)
+		fmt.Fprintf(w, "%s em %s/%s\n", statusBox(r.Checked, r.Status), t.bookName(), t.rel)
+		if r.Next != nil {
+			fmt.Fprintln(w, "próxima ocorrência criada acima")
+		}
+		if resp != nil && resp.ChangesetID != "" {
+			fmt.Fprintf(w, "desfazer: lumi undo %s\n", resp.ChangesetID)
+		}
+	})
+}
+
 func runTaskStatusesCmd(args []string, stdout, stderr io.Writer) int {
 	f, cerr := parseCmdFlags(args, []string{"book"}, nil)
 	if cerr != nil {
 		return emit(stdout, stderr, f.json, nil, cerr, nil)
 	}
-	root := ""
+	var tgt *opTarget
 	if t, cerr := resolveOpTarget(f.get("book"), "", false); cerr == nil {
-		root = t.root
+		tgt = t
+	} else if f.get("book") != "" {
+		return emit(stdout, stderr, f.json, nil, cerr, nil)
 	}
-	set := ops.NewStatusSet(localTaskStatuses(root))
+	set := ops.NewStatusSet(bookTaskStatuses(tgt))
 	list := set.List()
 	data := map[string]any{"task_statuses": list, "modifiers": ops.TaskModifiers}
 	return emit(stdout, stderr, f.json, data, nil, func(w io.Writer) {

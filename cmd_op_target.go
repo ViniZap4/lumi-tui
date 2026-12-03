@@ -168,8 +168,10 @@ func withNoteExt(root, rel string) string {
 }
 
 // boundNoteID is the server id of a bound book's note, from the sync
-// cache or the local file's frontmatter ("" when unknown: the executor
-// then resolves the path).
+// cache or the `id:` of the local file's frontmatter ("" when unknown:
+// the executor then resolves the path, for every kind). Ids the local
+// reader synthesises (a canvas's file name, a plain note's stem) are not
+// server ids and are never sent.
 func boundNoteID(b books.Book, rel string) string {
 	if dir, err := feed.CacheDir(); err == nil && b.VaultID != "" {
 		c := feed.LoadCache(dir, b.ID, b.VaultID, b.ServerURL)
@@ -180,7 +182,10 @@ func boundNoteID(b books.Book, rel string) string {
 		}
 	}
 	if root := b.AbsPath(); root != "" {
-		if n, err := filesystem.ReadNote(filepath.Join(root, filepath.FromSlash(rel))); err == nil {
+		if filesystem.IsCanvas(rel) {
+			return ""
+		}
+		if n, err := filesystem.ReadNote(filepath.Join(root, filepath.FromSlash(rel))); err == nil && n.HadFrontmatter && n.RawFrontmatter == nil {
 			return n.ID
 		}
 	}

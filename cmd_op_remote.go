@@ -362,7 +362,21 @@ func (s *opSession) failure(status int, h http.Header, body []byte) (*cliErr, *o
 // ---- executor ---------------------------------------------------------------
 
 // execRemote runs an op on a bound book through POST /api/vaults/:vault/ops.
+// A note named by an id this device cached that the server no longer
+// knows (the note was deleted and recreated, e.g. a rebuilt book, and the
+// sync cache still maps its path to the old id) is retried once by its
+// book path, which the executor resolves for every kind (.md, .canvas).
 func execRemote(inv *opInvocation, t *opTarget) (*opResponse, *cliErr) {
+	resp, cerr := execRemoteOnce(inv, t)
+	if cerr != nil && cerr.Code == "not_found" && inv.op.Scope == "note" && t.noteID != "" && t.rel != "" {
+		byPath := *t
+		byPath.noteID = ""
+		return execRemoteOnce(inv, &byPath)
+	}
+	return resp, cerr
+}
+
+func execRemoteOnce(inv *opInvocation, t *opTarget) (*opResponse, *cliErr) {
 	s, cerr := bookSession(t.book, inv.account, inv.auth)
 	if cerr != nil {
 		return nil, cerr

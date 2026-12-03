@@ -43,6 +43,8 @@ type fakeExec struct {
 	// override answers a request instead of planning it.
 	override func(req map[string]any) (int, http.Header, any)
 	reverted []string
+	// settings answers GET /api/vaults/:vault/settings (nil: 404).
+	settings any
 }
 
 type idemEntry struct {
@@ -88,6 +90,8 @@ func (f *fakeExec) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/api/changesets/"), "/revert")
 		f.reverted = append(f.reverted, id)
 		writeJSON(w, 200, nil, map[string]any{"changeset_id": "cs_revert", "results": []any{map[string]any{"ok": true, "note": "quadro.md"}}})
+	case r.Method == "GET" && r.URL.Path == "/api/vaults/"+opVault+"/settings" && f.settings != nil:
+		writeJSON(w, 200, nil, f.settings)
 	case r.Method == "GET" && r.URL.Path == "/api/vaults/"+opVault+"/changes":
 		if r.URL.Query().Get("after") == "1" {
 			writeJSON(w, 410, nil, map[string]any{"error": "resync_required", "head": 9})

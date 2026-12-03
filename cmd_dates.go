@@ -316,13 +316,23 @@ func collectAgenda(tgts []*opTarget, args map[string]any, stderr io.Writer) ([]a
 	return all, nil
 }
 
-// agendaSection files an item under the agenda's pt-BR sections.
+// agendaSection files an item under the agenda's pt-BR sections
+// (SPEC-DATES §7). Atrasadas is the planner's overdue flag only (undone,
+// due before today). An item filed before today that is not overdue is a
+// span still running (start or date ≤ today ≤ end or due: a sprint, a
+// trip) under "Em andamento", else a past item (done, with --done, or a
+// past date without a due) under "Anteriores".
 func agendaSection(it agendaItem, today string) string {
 	switch {
 	case it.Date == "":
 		return "Sem data"
-	case it.Overdue || (it.Date < today && !it.Done):
+	case it.Overdue:
 		return "Atrasadas"
+	case it.Date < today:
+		if end := agendaSpanEnd(it); end != "" && end[:10] >= today {
+			return "Em andamento"
+		}
+		return "Anteriores"
 	case it.Date == today:
 		return "Hoje"
 	}
@@ -336,7 +346,15 @@ func agendaSection(it agendaItem, today string) string {
 	return "Mais tarde"
 }
 
-var sectionOrder = []string{"Atrasadas", "Hoje", "Amanhã", "Próximos 7 dias", "Mais tarde", "Sem data"}
+// agendaSpanEnd is the end of an item's span (end, else due), or "".
+func agendaSpanEnd(it agendaItem) string {
+	if it.End != "" {
+		return it.End
+	}
+	return it.Due
+}
+
+var sectionOrder = []string{"Anteriores", "Atrasadas", "Hoje", "Em andamento", "Amanhã", "Próximos 7 dias", "Mais tarde", "Sem data"}
 
 func writeAgenda(w io.Writer, items []agendaItem, today string) {
 	if len(items) == 0 {
@@ -377,7 +395,10 @@ func agendaLine(it agendaItem, section string) string {
 	}
 	var b strings.Builder
 	b.WriteString(box + " ")
-	if section != "Hoje" && section != "Amanhã" && it.Date != "" {
+	switch {
+	case section == "Em andamento":
+		b.WriteString(it.Date[5:10] + "→" + agendaSpanEnd(it)[5:10] + " ")
+	case section != "Hoje" && section != "Amanhã" && it.Date != "":
 		b.WriteString(it.Date[5:] + " ")
 	}
 	if it.Time != "" {
@@ -640,8 +661,19 @@ func runDailyCmd(args []string, stdout, stderr io.Writer) int {
 	if resp != nil && resp.ChangesetID != "" {
 		data["changeset_id"] = resp.ChangesetID
 	}
+	// The file on this device: a local book's always; a bound book's only
+	// once the sync has brought it here (the note lives on the server,
+	// named by its book path and, when this device knows it, its id).
 	if t.root != "" && out.Path != "" {
-		data["file"] = filepath.Join(t.root, filepath.FromSlash(out.Path))
+		f := filepath.Join(t.root, filepath.FromSlash(out.Path))
+		if _, err := os.Stat(f); err == nil || !t.remote() {
+			data["file"] = f
+		}
+	}
+	if t.remote() && out.Path != "" {
+		if id := boundNoteID(*t.book, out.Path); id != "" {
+			data["note_id"] = id
+		}
 	}
 	return emit(stdout, stderr, jsonOut, data, cerr, func(w io.Writer) {
 		if out.Path == "" {
@@ -654,6 +686,12 @@ func runDailyCmd(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(w, "%s: %s/%s\n", verb, t.bookName(), out.Path)
 		if f, ok := data["file"].(string); ok {
 			fmt.Fprintln(w, f)
+		} else if t.remote() {
+			line := "no servidor (abrir: lumi open " + quote(t.bookName()+"/"+strings.TrimSuffix(out.Path, ".md")) + ")"
+			if id, ok := data["note_id"].(string); ok {
+				line += " · id " + id
+			}
+			fmt.Fprintln(w, line)
 		}
 	})
 }

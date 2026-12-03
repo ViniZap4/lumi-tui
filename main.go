@@ -122,6 +122,9 @@ func main() {
 			if len(os.Args) >= 3 && os.Args[2] == "statuses" {
 				os.Exit(runTaskStatusesCmd(os.Args[3:], os.Stdout, os.Stderr))
 			}
+			if isTaskToggle(os.Args[1:]) {
+				os.Exit(runTaskToggleCmd(os.Args[3:], os.Stdout, os.Stderr))
+			}
 		case "help":
 			if len(os.Args) >= 3 && os.Args[2] == "op" {
 				os.Exit(runHelpOp(os.Args[3:], os.Stdout, os.Stderr))
