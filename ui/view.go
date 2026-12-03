@@ -27,6 +27,8 @@ func (m Model) View() string {
 			body = m.renderConfig()
 		case ViewFullNote:
 			body = m.renderWorkspace()
+		case ViewStart:
+			body = m.renderStart()
 		default:
 			body = m.renderHome()
 		}

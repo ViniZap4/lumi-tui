@@ -936,6 +936,8 @@ func (m Model) accountAction(kind string, r acctRow) (tea.Model, tea.Cmd) {
 			f.SignOutMac(t.Server, t.Username, now)
 			f.Remove(t.Server, t.Username)
 		}
+		// LGPD: the account's notes leave Início's Recentes.
+		ClearRecentsForAccount(t.Username, t.Server)
 		// No token left here either way: stop this account's live feed.
 		if m.bookMgr != nil {
 			m.bookMgr.RemoveAccount(t.Server, t.Username)

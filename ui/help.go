@@ -17,6 +17,11 @@ type keymapSection struct {
 }
 
 var keymapHelp = []keymapSection{
+	{"Início", [][2]string{
+		{"␣gh  :inicio", "go to Início (books, recent notes, today)"},
+		{"j k  Tab ⇧Tab", "move in a section / next / previous section"},
+		{"⏎  x  Esc", "open / check a Hoje item / back to the book"},
+	}},
 	{"Navigate (floating explorer)", [][2]string{
 		{"- <leader>e :explore", "open it (also ≡ notes, palette)"},
 		{"⏎  ⌃v  ⌃s", "open here / vertical / horizontal split"},

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/vinizap/lumi/tui-client/config"
 	"github.com/vinizap/lumi/tui-client/filesystem"
 )
 
@@ -119,13 +120,41 @@ func (m *Model) noteRemembered() {
 	}
 	m.lastRemembered = p
 	_ = rememberLastNote(m.rootDir, p)
+	m.rememberRecent(p)
 }
 
-// openBook lands on the book: its last note (with the saved pane layout
-// when that layout holds it), else the empty home with the floating
-// explorer open.
+// bookLanding resolves where opening a book lands (config
+// on_book_open, HOME.md "Opening a BOOK"): openNote for last_note with a
+// last note; else the explorer's folder and the row to select —
+// last_folder: the last note's folder with that note selected; root (the
+// default, and every fallback): the book root, first item.
+func bookLanding(mode, root, last string) (dir, sel string, openNote bool) {
+	if last != "" && pathIsInsideVault(root, last) {
+		switch mode {
+		case config.OnBookOpenLastNote:
+			return "", "", true
+		case config.OnBookOpenLastFolder:
+			if d := filepath.Dir(last); pathIsInsideVault(root, d) {
+				if st, err := os.Stat(d); err == nil && st.IsDir() {
+					return d, last, false
+				}
+			}
+		}
+	}
+	return root, "", false
+}
+
+// openBook lands on the book per on_book_open: the last note (with the
+// saved pane layout when that layout holds it), or the empty home with
+// the floating explorer open at the root or the last note's folder.
 func (m *Model) openBook() {
-	if last := lastNoteFor(m.rootDir); last != "" {
+	mode := config.OnBookOpenRoot
+	if m.cfg != nil && m.cfg.OnBookOpen != "" {
+		mode = m.cfg.OnBookOpen
+	}
+	last := lastNoteFor(m.rootDir)
+	dir, sel, openNote := bookLanding(mode, m.rootDir, last)
+	if openNote {
 		if note, err := filesystem.ReadNote(last); err == nil && note != nil {
 			m.currentDir = filepath.Dir(last)
 			m.pendingSelect = last
@@ -135,11 +164,17 @@ func (m *Model) openBook() {
 			if m.ws != nil && m.ws.focus != nil {
 				m.fullNote = m.ws.focus.buf.note
 				m.lastRemembered = m.ws.focus.buf.path
+				m.viewMode = ViewFullNote
 				return
 			}
 		}
+		dir, sel = m.rootDir, ""
 	}
 	m.viewMode = ViewHome
+	m.currentDir = dir
+	m.pendingSelect = sel
+	m.cursor = 0
+	m.clearFilter()
 	m.openOverlay()
 }
 

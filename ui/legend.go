@@ -30,6 +30,7 @@ const (
 	CtxHelp     LegendContext = "help"
 	CtxDetails  LegendContext = "details"
 	CtxHome     LegendContext = "home"
+	CtxStart    LegendContext = "start" // Início
 	// Part 2 (notes workspace)
 	CtxEditor  LegendContext = "editor" // built-in editor, normal mode
 	CtxInsert  LegendContext = "insert"
@@ -199,6 +200,11 @@ func legendFor(ctx LegendContext, pending string) []LegendItem {
 		return []LegendItem{{"j k", "scroll"}, {"q Esc ?", "close"}}
 	case CtxDetails:
 		return []LegendItem{{"any key", "close"}}
+	case CtxStart:
+		return []LegendItem{
+			{"j k", "mover"}, {"Tab", "seção"}, {"⏎", "abrir"}, {"x", "marcar"}, {"gb", "livros"},
+			{"a", "nova nota"}, {"/", "buscar"}, {"space", "comandos"}, {"Esc", "voltar"}, {"q", "sair"},
+		}
 	case CtxHome:
 		return []LegendItem{
 			{"-", "explore"}, {"j k", "recent"}, {"⏎ 1–9", "open"}, {"/", "search"}, {"gb", "books"},

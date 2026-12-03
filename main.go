@@ -12,6 +12,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/vinizap/lumi/tui-client/account"
 	"github.com/vinizap/lumi/tui-client/books"
+	"github.com/vinizap/lumi/tui-client/config"
 	"github.com/vinizap/lumi/tui-client/feed"
 	"github.com/vinizap/lumi/tui-client/internal/opsreg"
 	"github.com/vinizap/lumi/tui-client/ui"
@@ -24,7 +25,7 @@ var Version = "dev"
 const usage = `lumi — terminal markdown notes
 
 Usage:
-  lumi                       open the notes dir from $LUMI_NOTES_DIR or the current dir
+  lumi                       Início: books, recent notes, today (config on_launch: home|last)
   lumi <directory>           open a directory of .md files (lumi-managed or plain)
   lumi <file.md>             open a single .md file (parent dir becomes the workspace)
   lumi login <server-url>    sign in to a lumi-server v2 instance (Phase 5)
@@ -119,10 +120,19 @@ func main() {
 		store = &books.Store{Registry: &books.Registry{}}
 	}
 
-	// When the user gave lumi no hint at all (no CLI arg AND no
-	// $LUMI_NOTES_DIR), offer the book picker before falling back to the
-	// current folder, when there are books with a folder on this device.
-	if splash && initialNote == "" {
+	// No hint at all (no CLI arg AND no $LUMI_NOTES_DIR): Início (HOME.md,
+	// config on_launch: home, the default), anchored to the book of the
+	// current folder, else the active book, else the current folder.
+	// on_launch: last keeps the older flow (the book picker first).
+	startHome := splash && initialNote == "" && config.Load().OnLaunch != config.OnLaunchLast
+	if startHome {
+		if abs, err := filepath.Abs(rootDir); err == nil && store.Registry.ByPath(abs) == nil {
+			if b := store.Registry.ActiveBook(); b != nil && b.Path != "" {
+				rootDir = b.AbsPath()
+			}
+		}
+	}
+	if splash && initialNote == "" && !startHome {
 		var withFolder []books.Book
 		for _, b := range store.Registry.Books {
 			if b.Path != "" {
@@ -164,10 +174,15 @@ func main() {
 	// Shared sign-in with Lumi.app (SPEC-LIVROS §8).
 	acctSync := startAccountSync(ctx, mgr, accounts)
 	defer acctSync.stop()
+	installHomeServices(mgr)
 
 	for {
 		activeID := ""
-		if !splash {
+		if startHome {
+			if b, ok := mgr.BookByPath(rootDir); ok {
+				activeID = b.ID
+			}
+		} else if !splash {
 			if b, ok := mgr.BookByPath(rootDir); ok {
 				activeID = b.ID
 				// Opening a book counts as using it (active + last_opened_at).
@@ -183,7 +198,13 @@ func main() {
 
 		// Opens the note, or the book's last note, or the empty home
 		// with the floating explorer open (ui/lastnote.go).
-		model := ui.NewModelWithInitialNote(rootDir, initialNote).WithBooks(mgr, activeID)
+		var model ui.Model
+		if startHome {
+			model = ui.NewStartModel(rootDir).WithBooks(mgr, activeID)
+			startHome = false
+		} else {
+			model = ui.NewModelWithInitialNote(rootDir, initialNote).WithBooks(mgr, activeID)
+		}
 
 		p := tea.NewProgram(model, ui.ProgramOptions(nil, nil)...)
 		acctSync.setSend(p.Send)
@@ -200,7 +221,7 @@ func main() {
 		}
 		// `gb` / `g1`–`g9` picked another book: restart the model on it.
 		if fm, ok := final.(ui.Model); ok && fm.SwitchTarget() != "" {
-			rootDir, initialNote, splash = fm.SwitchTarget(), "", false
+			rootDir, initialNote, splash = fm.SwitchTarget(), fm.SwitchNote(), false
 			continue
 		}
 		return

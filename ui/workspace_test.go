@@ -2,6 +2,7 @@ package ui
 
 import (
 	"encoding/json"
+	"github.com/vinizap/lumi/tui-client/config"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -464,6 +465,7 @@ func TestLayoutPersistsPerBook(t *testing.T) {
 	m = moveTo(t, m, "Two")
 	m = keys(t, m, "enter")
 	// reopening the book lands on its last note with the saved layout
+	useBookOpen(t, config.OnBookOpenLastNote)
 	fresh := drive(NewModelWithInitialNote(dir, ""))
 	if fresh.viewMode != ViewFullNote || fresh.floatExp {
 		t.Fatalf("reopen: view %v explorer %v", fresh.viewMode, fresh.floatExp)

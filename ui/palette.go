@@ -35,6 +35,7 @@ type paletteEntry struct {
 
 // paletteCommands is the command list (ids run by runCommand).
 var paletteCommands = []paletteEntry{
+	{kind: palCommand, label: "Início", detail: "inicio home", keys: "␣gh :inicio", id: "inicio"},
 	{kind: palCommand, label: "New note or folder", keys: "a", id: "create"},
 	{kind: palCommand, label: "Rename / move", keys: "r", id: "rename"},
 	{kind: palCommand, label: "Delete", keys: "d", id: "delete"},
@@ -66,6 +67,9 @@ var paletteCommands = []paletteEntry{
 	{kind: palCommand, label: "Keys (help)", keys: "?", id: "help"},
 	{kind: palCommand, label: "Quit", keys: "q", id: "quit"},
 }
+
+// leaderSequences are the `Space …` sequences the palette runs at once.
+var leaderSequences = map[string]string{"gh": "inicio"}
 
 // collectNotes walks the book for the palette (skipping dot dirs).
 func collectNotes(root string) []paletteEntry {
@@ -174,6 +178,12 @@ func (m Model) updatePalette(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		// line (":" is vim only, owner 2026-12-01).
 		if m.paletteQuery == "" && v == ";" {
 			v = ":"
+		}
+		// The Space leader tree (SPEC-KEYMAP §3.1): a fresh query that is
+		// exactly a sequence runs it (`Space g h` → Início).
+		if id, ok := leaderSequences[v]; ok {
+			m.showPalette = false
+			return m.runCommand(id)
 		}
 		m.paletteQuery = v
 		m.paletteCursor = 0

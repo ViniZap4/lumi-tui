@@ -622,6 +622,8 @@ func (m Model) runCommand(id string) (tea.Model, tea.Cmd) {
 		}
 	}
 	switch id {
+	case "inicio":
+		return m.goStart()
 	case "create":
 		m.showInput, m.inputMode, m.inputValue = true, "create", ""
 	case "rename":

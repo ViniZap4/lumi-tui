@@ -1,0 +1,30 @@
+
+
+            Bom dia · quarta-feira, 2 de dezembro de 2026
+            ◌ ana@lumi.example
+
+            Hoje
+             [ ] atrasada 30/11  Revisar plano                                     Beta
+             [ ] 10:00  Pagar conta                                               Alpha
+
+            Recentes
+             ▤ One                                                        Alpha · agora
+             ▤ Plano                                                       Beta · agora
+
+            Livros
+              Local · este aparelho
+             1 ▫ Alpha                                               local · não ligado
+             2 ▫ Beta                                                local · não ligado
+              ana · lumi.example
+             3 ● Equipe (sem pasta)                           servidor · precisa entrar
+
+            Ações
+             Nova nota a   Agenda ␣da   Calendário ␣dc
+             Hoje ␣dh   Paleta ␣␣   Buscar /
+
+
+
+
+
+ j k mover   Tab seção   ⏎ abrir   x marcar   gb livros   a nova nota   / buscar   Esc voltar   …
+ INÍCIO  Início                                                                 ▫ não ligado  Alpha

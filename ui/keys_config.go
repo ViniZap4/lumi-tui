@@ -23,8 +23,18 @@ func (m *Model) enterConfig() {
 	if m.floatExp {
 		m.closeOverlay()
 	}
+	if m.start != nil {
+		m.start.beforeConfig = m.viewMode == ViewStart
+	}
 	m.viewMode = ViewConfig
 	m.configItems = m.buildConfigItems(cfg)
+}
+
+func orStr(v, def string) string {
+	if v == "" {
+		return def
+	}
+	return v
 }
 
 func (m Model) buildConfigItems(cfg *config.Config) []ConfigItem {
@@ -53,6 +63,10 @@ func (m Model) buildConfigItems(cfg *config.Config) []ConfigItem {
 		{Label: "vimrc " + vimrcSummary(), Kind: ConfigCycle, Key: "vimrc", Value: boolStr(cfg.Vimrc), Options: []string{"off", "on"}},
 		{Label: "Reduce motion", Kind: ConfigCycle, Key: "reduce_motion", Value: boolStr(cfg.ReduceMotion), Options: []string{"off", "on"}},
 		{Label: "Open config file", Kind: ConfigAction, Key: "open_editor"},
+
+		{Label: "Abrir", Kind: ConfigHeader},
+		{Label: "Ao abrir o lumi", Kind: ConfigCycle, Key: "on_launch", Value: orStr(cfg.OnLaunch, config.OnLaunchHome), Options: []string{config.OnLaunchHome, config.OnLaunchLast}},
+		{Label: "Ao abrir um livro", Kind: ConfigCycle, Key: "on_book_open", Value: orStr(cfg.OnBookOpen, config.OnBookOpenRoot), Options: []string{config.OnBookOpenRoot, config.OnBookOpenLastFolder, config.OnBookOpenLastNote}},
 
 		{Label: "Servers", Kind: ConfigHeader},
 		{Label: "Accounts and servers (ga)", Kind: ConfigAction, Key: "accounts"},
@@ -86,6 +100,10 @@ func (m Model) updateConfig(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.viewMode = ViewHome
 		if m.ws != nil && m.ws.root != nil {
 			m.viewMode = ViewFullNote
+		}
+		if m.start != nil && m.start.beforeConfig {
+			m.start.beforeConfig = false
+			m.viewMode = ViewStart
 		}
 		if m.overlayBeforeConfig {
 			m.overlayBeforeConfig = false
@@ -241,6 +259,10 @@ func (m *Model) applyConfigChange(key, value string) tea.Cmd {
 	case "show_hidden":
 		cfg.ShowHidden = value == "on"
 		m.showHidden = cfg.ShowHidden
+	case "on_launch":
+		cfg.OnLaunch = value
+	case "on_book_open":
+		cfg.OnBookOpen = value
 	case "books_dir":
 		if v := strings.TrimSpace(value); v != "" && !strings.Contains(v, "..") {
 			cfg.BooksDir = strings.TrimRight(v, "/")

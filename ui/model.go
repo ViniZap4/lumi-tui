@@ -22,6 +22,7 @@ const (
 	ViewHome     ViewMode = iota // empty book home (no note open)
 	ViewFullNote                 // the notes workspace (panes)
 	ViewConfig                   // in-app settings
+	ViewStart                    // Início: books, recents, today (HOME.md)
 )
 
 // ConfigItemKind represents the kind of config item.
@@ -236,6 +237,11 @@ type Model struct {
 	acct *accountsScreen
 	// ctxMenu is the explorer's right-click menu (float_mouse.go).
 	ctxMenu *ctxMenu
+	// start is Início's state (start.go); nil until first shown.
+	start *startState
+	// switchNote is the note to open with switchTo (Início's Recentes
+	// and Hoje across books).
+	switchNote string
 }
 
 // NewModelWithInitialNote builds the model for the book at rootDir.
@@ -243,6 +249,25 @@ type Model struct {
 // opens; otherwise the book's last opened note does, or, with none,
 // the empty home with the floating explorer open.
 func NewModelWithInitialNote(rootDir, notePath string) Model {
+	m := newBaseModel(rootDir)
+	if notePath != "" {
+		if note, err := filesystem.ReadNote(notePath); err == nil && note != nil {
+			m.currentDir = filepath.Dir(notePath)
+			if !pathIsInsideVault(rootDir, m.currentDir) {
+				m.currentDir = rootDir
+			}
+			m.pendingSelect = notePath
+			m.openNoteIn(note, "replace")
+			return m
+		}
+	}
+	m.openBook()
+	return m
+}
+
+// newBaseModel is the model for the book at rootDir before it lands
+// anywhere (a note, the book's home or Início).
+func newBaseModel(rootDir string) Model {
 	cfg := config.Load()
 
 	// Resolve the theme based on config
@@ -274,17 +299,5 @@ func NewModelWithInitialNote(rootDir, notePath string) Model {
 		trans:         newTransCache(),
 		mo:            newMotion(cfg.ReduceMotion),
 	}
-	if notePath != "" {
-		if note, err := filesystem.ReadNote(notePath); err == nil && note != nil {
-			m.currentDir = filepath.Dir(notePath)
-			if !pathIsInsideVault(rootDir, m.currentDir) {
-				m.currentDir = rootDir
-			}
-			m.pendingSelect = notePath
-			m.openNoteIn(note, "replace")
-			return m
-		}
-	}
-	m.openBook()
 	return m
 }

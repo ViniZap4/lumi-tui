@@ -18,6 +18,9 @@ func (m Model) Init() tea.Cmd {
 	if m.bookMgr != nil {
 		cmds = append(cmds, m.waitForBooks)
 	}
+	if m.viewMode == ViewStart {
+		cmds = append(cmds, m.loadStartAgenda(0))
+	}
 	m.afterUpdate()
 	cmds = append(cmds, m.mo.kick())
 	return tea.Batch(cmds...)
@@ -77,6 +80,15 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case frameMsg:
 		return m, m.mo.frame()
+
+	case startAgendaMsg:
+		return m.onStartAgenda(msg)
+
+	case startToggledMsg:
+		return m.onStartToggled(msg)
+
+	case startDailyMsg:
+		return m.onStartDaily(msg)
 
 	case recentLoadedMsg:
 		m.recent = msg.items
@@ -243,6 +255,8 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		switch m.viewMode {
 		case ViewHome:
 			return m.updateHome(msg)
+		case ViewStart:
+			return m.updateStart(msg)
 		case ViewFullNote:
 			return m.updateNote(msg)
 		case ViewConfig:

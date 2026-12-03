@@ -1,6 +1,10 @@
 package config
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
 
 func TestExplorerSettingsRoundTrip(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
@@ -51,5 +55,29 @@ func TestLinkFormatRoundTrip(t *testing.T) {
 	}
 	if got := Load().LinkFormat; got != LinkFormatWiki {
 		t.Fatalf("saved %q", got)
+	}
+}
+
+func TestOnLaunchParseAndRoundTrip(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	if c := Load(); c.OnLaunch != OnLaunchHome {
+		t.Fatalf("default %q", c.OnLaunch)
+	}
+	c := Load()
+	c.OnLaunch = OnLaunchLast
+	if err := c.Save(); err != nil {
+		t.Fatal(err)
+	}
+	if got := Load().OnLaunch; got != OnLaunchLast {
+		t.Fatalf("saved %q", got)
+	}
+	// an unknown value keeps the default
+	p := filepath.Join(home, ".config", "lumi", "config.yaml")
+	if err := os.WriteFile(p, []byte("on_launch: banana\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := Load().OnLaunch; got != OnLaunchHome {
+		t.Fatalf("bogus value → %q", got)
 	}
 }

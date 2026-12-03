@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/vinizap/lumi/tui-client/account"
+	"github.com/vinizap/lumi/tui-client/books"
+	"github.com/vinizap/lumi/tui-client/recents"
 )
 
 const accountsUsage = `lumi accounts — signed-in servers (shared with Lumi.app)
@@ -257,6 +259,8 @@ func runAccountsSignOut(args []string, remove bool, stdout, stderr io.Writer) in
 		fmt.Fprintf(stderr, "Error writing accounts file: %v\n", err)
 		return 1
 	}
+	// LGPD: the account's notes leave Início's Recentes.
+	_ = recents.ClearAccount(a.Username + "@" + books.Host(a.Server))
 	switch {
 	case remove:
 		fmt.Fprintf(stdout, "Removed %s on %s from this Mac (terminal and Lumi.app).\n", a.Username, a.Server)

@@ -95,6 +95,9 @@ func (m Model) switchToBook(idx int) (tea.Model, tea.Cmd) {
 		return m.beginBookFlow(b, cloneKindClone)
 	}
 	if b.ID == m.activeBookID {
+		if m.viewMode == ViewStart {
+			return m.openThisBook()
+		}
 		return m, nil
 	}
 	if err := m.bookMgr.SetActive(b.ID); err != nil {

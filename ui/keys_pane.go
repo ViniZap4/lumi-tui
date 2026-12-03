@@ -432,6 +432,8 @@ func (m Model) runEffect(p *notePane, ef vim.Effect) (Model, tea.Cmd) {
 			m.toggleZen()
 		case "cmdline":
 			m.openPalette(":")
+		case "inicio":
+			return m.goStart()
 		}
 	case vim.EffEx:
 		return m.exCommand(p, ef)
@@ -499,6 +501,8 @@ func (m Model) exCommand(p *notePane, ef vim.Effect) (Model, tea.Cmd) {
 		return m, m.shapeCmd()
 	case "Ex", "Explore", "explore", "explorer":
 		return m.openFloatExplorer()
+	case "inicio", "início", "home":
+		return m.goStart()
 	case "zen":
 		m.toggleZen()
 	case "lumi":

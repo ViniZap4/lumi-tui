@@ -115,6 +115,9 @@ func (m Model) legendContext() LegendContext {
 		}
 		return proseCtx(m.focusEngine(), CtxReader)
 	}
+	if m.viewMode == ViewStart {
+		return CtxStart
+	}
 	return CtxHome
 }
 
@@ -201,6 +204,8 @@ func (m Model) modeName() string {
 		return "READ"
 	case CtxHome:
 		return "HOME"
+	case CtxStart:
+		return "INÍCIO"
 	case CtxVisual, CtxEditor, CtxInsert, CtxCmdline:
 		if e := m.focusEngine(); e != nil {
 			return e.Mode().String()
@@ -260,6 +265,8 @@ func (m Model) renderStatusLine() string {
 		}
 	case m.viewMode == ViewHome:
 		left = append(left, dim.Render(m.bookName()))
+	case m.viewMode == ViewStart:
+		left = append(left, dim.Render("Início"))
 	case m.viewMode == ViewFullNote:
 		if m.ws != nil && m.ws.focus != nil {
 			p := m.ws.focus

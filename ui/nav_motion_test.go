@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"github.com/vinizap/lumi/tui-client/config"
 	"os"
 	"path/filepath"
 	"strings"
@@ -145,6 +146,7 @@ func TestLastNoteRestoredPerBookFromConfigDir(t *testing.T) {
 		t.Fatal("nothing may be written into the book folder")
 	}
 
+	useBookOpen(t, config.OnBookOpenLastNote)
 	re := drive(NewModelWithInitialNote(dir, ""))
 	if re.viewMode != ViewFullNote || re.floatExp || re.ws.focus.buf.note.Title != "Two" {
 		t.Fatalf("reopen: view %v explorer %v", re.viewMode, re.floatExp)

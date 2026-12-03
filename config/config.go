@@ -53,7 +53,29 @@ type Config struct {
 	// "markdown" (default, `[Título](<rel/path.md>)`) or "wiki" (the
 	// shortest unambiguous `[[…]]`). Ops get it as ctx.link_style.
 	LinkFormat string
+	// OnLaunch is what `lumi` with no arguments opens (HOME.md, owner
+	// 2026-12-03): "home" (Início, default) or "last" (the book picker /
+	// last book and its last note, the older behaviour).
+	OnLaunch string
+	// OnBookOpen is where opening a book lands (HOME.md "Opening a BOOK",
+	// owner 2026-12-03): "root" (default: the explorer at the book root),
+	// "last_folder" (the explorer in the last note's folder, that note
+	// selected) or "last_note" (the last note and its pane layout).
+	OnBookOpen string
 }
+
+// What `lumi` opens with no arguments (config `on_launch`).
+const (
+	OnLaunchHome = "home"
+	OnLaunchLast = "last"
+)
+
+// Where opening a book lands (config `on_book_open`).
+const (
+	OnBookOpenRoot       = "root"
+	OnBookOpenLastFolder = "last_folder"
+	OnBookOpenLastNote   = "last_note"
+)
 
 // Link formats (config `link_format`, ops ctx.link_style).
 const (
@@ -95,6 +117,8 @@ func Load() *Config {
 		WebOrigins:      map[string]string{},
 		BooksDir:        "~/lumi",
 		LinkFormat:      LinkFormatMarkdown,
+		OnLaunch:        OnLaunchHome,
+		OnBookOpen:      OnBookOpenRoot,
 	}
 
 	// UserHomeDir falls back to $HOME on Unix and the registry on
@@ -214,6 +238,15 @@ func Load() *Config {
 			if value == LinkFormatMarkdown || value == LinkFormatWiki {
 				cfg.LinkFormat = value
 			}
+		case "on_launch":
+			if value == OnLaunchHome || value == OnLaunchLast {
+				cfg.OnLaunch = value
+			}
+		case "on_book_open":
+			switch value {
+			case OnBookOpenRoot, OnBookOpenLastFolder, OnBookOpenLastNote:
+				cfg.OnBookOpen = value
+			}
 		case "web_origins":
 			for _, pair := range strings.Fields(value) {
 				if k, v, ok := strings.Cut(pair, "="); ok && strings.HasPrefix(v, "http") {
@@ -291,11 +324,18 @@ books_dir: %s
 
 # Links lumi writes: markdown (explicit path, recommended) or wiki (Obsidian style)
 link_format: %s
+
+# What lumi opens with no arguments: home (Início) or last (the last book and note)
+on_launch: %s
+
+# Opening a book: root (explorer at the book root), last_folder (explorer
+# in the last note's folder) or last_note (the last note and its layout)
+on_book_open: %s
 `, editorCmd, c.ThemeMode, c.DarkTheme, c.LightTheme, showLn, c.CursorStyle, c.PreviewLines, c.SearchType,
 		b(c.ShowPreview), b(c.ShowLegend), b(c.PaneNav), b(c.Mouse), b(c.ShowHidden), b(c.Zen),
 		orDefault(c.DefaultEditor, "internal"), orDefault(c.OpenIn, "reader"), strings.Join(c.EscapeSequences, ","),
 		c.EscapeTimeoutMs, b(c.Vimrc), b(c.Autosave), c.AutosaveMs, b(c.ClipboardSync), b(c.ReduceMotion), c.webOrigins(),
-		orDefault(c.BooksDir, "~/lumi"), orDefault(c.LinkFormat, LinkFormatMarkdown))
+		orDefault(c.BooksDir, "~/lumi"), orDefault(c.LinkFormat, LinkFormatMarkdown), orDefault(c.OnLaunch, OnLaunchHome), orDefault(c.OnBookOpen, OnBookOpenRoot))
 
 	return os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte(content), 0644)
 }
