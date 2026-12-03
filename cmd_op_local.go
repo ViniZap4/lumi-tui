@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/ViniZap4/lumi-spec/go/ops"
+
+	"github.com/vinizap/lumi/tui-client/booktpl"
 )
 
 // Local-only books (and loose folders) are planned in-process with the
@@ -24,6 +26,15 @@ import (
 
 // opToday is the date planners stamp with (tests pin it).
 var opToday = func() string { return time.Now().Format("2006-01-02") }
+
+// opNow is the wall clock templates render {{time}} with (tests pin it).
+var opNow = func() string { return time.Now().Format("2006-01-02T15:04:05") }
+
+// templateOps read the book's templates folder and folder rules
+// (SPEC-TEMPLATES); a broken .lumi/book.yaml fails them loudly.
+var templateOps = map[string]bool{
+	"note.create": true, "task.promote": true, "card.promote": true, "template.list": true, "template.insert": true,
+}
 
 const maxLocalNote = 4 << 20 // notes larger than this are skipped by multi-note ops and search
 
@@ -89,6 +100,16 @@ func execLocal(inv *opInvocation, t *opTarget) (*opResponse, *cliErr) {
 	ctx := ops.Ctx{Frontmatter: ops.FrontmatterInline, Today: opToday(), Seed: key + "#0", Path: t.rel, LinkStyle: inv.linkStyle}
 	// SPEC-DATES §5: a local book's daily setting lives in .lumi/book.yaml.
 	ctx.Daily = localDaily(t.root)
+	// SPEC-TEMPLATES: the clock, the book's name, templates folder and rules.
+	ctx.Now = opNow()
+	if t.book != nil {
+		ctx.Book = t.book.Name
+	}
+	if bs, err := booktpl.Local(t.root); err == nil {
+		bs.Ctx(&ctx)
+	} else if templateOps[inv.op.Name] {
+		return nil, newCliErr("invalid_args", ".lumi/book.yaml: "+err.Error(), nil)
+	}
 	resp := &opResponse{Local: true, DryRun: inv.dryRun}
 	if inv.op.Scope == "note" {
 		return resp, execLocalNote(inv, t, raw, ctx, resp)
@@ -104,6 +125,9 @@ func execLocalNote(inv *opInvocation, t *opTarget, raw json.RawMessage, ctx ops.
 	}
 	text := string(data)
 	ctx.Kind = kindOf(t.rel, text)
+	if inv.op.Name == "template.insert" {
+		ctx.Template = localTemplate(t.root, inv.args, ctx)
+	}
 	out, oerr := opsRun(inv.op.Name, text, raw, ctx)
 	if oerr != nil {
 		return fromOpError(oerr)
@@ -199,6 +223,27 @@ func execLocalMulti(inv *opInvocation, t *opTarget, raw json.RawMessage, ctx ops
 		resp.ChangesetID = cs.ID
 	}
 	resp.Results = append(resp.Results, r)
+	return nil
+}
+
+// localTemplate reads the template a template.insert names (the first
+// existing candidate; nil lets the planner answer not_found).
+func localTemplate(root string, args map[string]any, ctx ops.Ctx) *ops.TemplateNote {
+	arg, _ := args["template"].(string)
+	cands, err := ops.TemplateCandidates(arg, ctx)
+	if err != nil {
+		return nil
+	}
+	for _, rel := range cands {
+		if !safeRel(rel) {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
+		if err != nil {
+			continue
+		}
+		return &ops.TemplateNote{Path: rel, Text: string(data), Kind: kindOf(rel, string(data))}
+	}
 	return nil
 }
 

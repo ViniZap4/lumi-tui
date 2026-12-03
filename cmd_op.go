@@ -233,6 +233,7 @@ var primaryArg = map[string]string{
 	"lane.add": "title", "search": "query", "note.create": "path", "board.create": "path",
 	"canvas.create": "path", "project.create": "path", "project.status": "project",
 	"sprint.create": "project", "sprint.plan": "sprint", "sprint.close": "sprint",
+	"template.insert": "template",
 }
 
 // parseOpFlags parses the flags shared by `lumi op` and the sugar verbs.
@@ -666,6 +667,14 @@ func printHuman(w io.Writer, inv *opInvocation, resp *opResponse) {
 			}
 		case inv.op.Name == "links.convert" || inv.op.Name == "note.move":
 			if printLinks(w, inv.op.Name, r.Result) {
+				continue
+			}
+		case inv.op.Name == "template.list":
+			if printTemplates(w, r.Result) {
+				continue
+			}
+		case inv.op.Name == "note.create" || inv.op.Name == "task.promote" || inv.op.Name == "card.promote":
+			if printCreated(w, inv.op.Name, r.Result) {
 				continue
 			}
 		}

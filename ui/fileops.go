@@ -291,6 +291,13 @@ func (m Model) applyCreate(p createPlan) (dir, sel string, err error) {
 		}
 		return filepath.Dir(abs), abs, nil
 	case planNote:
+		// SPEC-TEMPLATES §3: a folder rule names, fills and shapes the note.
+		if abs, ok, err := m.createByRule(p.folder, p.title); ok {
+			if err != nil {
+				return "", "", err
+			}
+			return filepath.Dir(abs), abs, nil
+		}
 		dir := m.absOf(p.folder)
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return "", "", err

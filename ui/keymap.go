@@ -459,6 +459,7 @@ func (m Model) updateListPane(key string) (tea.Model, tea.Cmd) {
 		}
 	case "a":
 		m.showInput, m.inputMode, m.inputValue = true, "create", ""
+		return m, m.refreshRulesCmd()
 	case "r":
 		if it, ok := m.currentItem(); ok {
 			m.showInput = true
@@ -626,6 +627,7 @@ func (m Model) runCommand(id string) (tea.Model, tea.Cmd) {
 		return m.goStart()
 	case "create":
 		m.showInput, m.inputMode, m.inputValue = true, "create", ""
+		return m, tea.Batch(open, m.refreshRulesCmd())
 	case "rename":
 		mm, cmd := m.updateListPane("r")
 		return mm, tea.Batch(open, cmd)

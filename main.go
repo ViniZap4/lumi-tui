@@ -47,6 +47,9 @@ Usage:
   lumi daily [date] [--book B]           open (create) the daily note
   lumi date set <book>/<note> <field> <value> [--match T | --line N | --node ID | --note]
   lumi calendar token create|list|revoke  ICS calendar feeds (lpc_ tokens) for bound books
+  lumi note create <path> [--template M] [--kind note|board|canvas] [--rules=false]   new note (folder rules apply)
+  lumi template list [--book B] | template insert <book>/<note> <template> [--at '{"line":N}']
+  lumi task promote <book>/<note> (--line N | --match T) [--title T] [--folder F] [--template M]   task → note
   lumi help op [<name>]                  operations, arguments and exit codes
   lumi mcp [--read-only] [--book B]      MCP server on stdio (claude mcp add lumi -- lumi mcp)
   lumi ai token|pending|approve|deny|policy|consent …   AI tokens, approvals, book policy, consent
@@ -101,6 +104,9 @@ func main() {
 			if len(os.Args) >= 3 && os.Args[2] == "op" {
 				os.Exit(runHelpOp(os.Args[3:], os.Stdout, os.Stderr))
 			}
+		}
+		if isTaskPromote(os.Args[1:]) {
+			os.Exit(runTaskPromoteCmd(os.Args[3:], os.Stdout, os.Stderr))
 		}
 		if isSugarVerb(os.Args[1:]) {
 			os.Exit(runSugarCmd(os.Args[1:], os.Stdout, os.Stderr))

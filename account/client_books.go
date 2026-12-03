@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+
+	"github.com/ViniZap4/lumi-spec/go/ops"
 )
 
 // Federation is the `federation` object SPEC-LIVROS §3.5 adds to each
@@ -134,4 +136,22 @@ func (c *Client) RenameVault(ctx context.Context, vaultID, name string) (*Remote
 		return nil, err
 	}
 	return &v, nil
+}
+
+// GetBookSettings calls `GET /api/vaults/:vault/settings` and returns the
+// templates folder and folder rules (SPEC-TEMPLATES §3).
+func (c *Client) GetBookSettings(ctx context.Context, vaultID string) (string, []ops.FolderRule, error) {
+	if vaultID == "" {
+		return "", nil, fmt.Errorf("GetBookSettings: vaultID is required")
+	}
+	var v struct {
+		Templates struct {
+			Folder string `json:"folder"`
+		} `json:"templates"`
+		Rules []ops.FolderRule `json:"rules"`
+	}
+	if err := c.do(ctx, "GET", "/api/vaults/"+url.PathEscape(vaultID)+"/settings", nil, true, &v); err != nil {
+		return "", nil, err
+	}
+	return v.Templates.Folder, v.Rules, nil
 }

@@ -130,7 +130,7 @@ func quote(s string) string { return "\"" + s + "\"" }
 // server executor look notes up by their exact book path, extension
 // included; `path` (creates) gets its extension from the planner, and
 // `folder` / `project` are folders.
-var multiNoteArgs = []string{"board", "sprint", "backlog", "next"}
+var multiNoteArgs = []string{"board", "sprint", "backlog", "next", "note"}
 
 // resolveMultiPaths turns the note names of a multi-note op into full
 // book paths ("sprints/2026-S49" → "sprints/2026-S49.md", "./x" → "x.md")
