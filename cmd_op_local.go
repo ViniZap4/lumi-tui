@@ -87,6 +87,8 @@ func execLocal(inv *opInvocation, t *opTarget) (*opResponse, *cliErr) {
 	defer unlock()
 	key := newULID()
 	ctx := ops.Ctx{Frontmatter: ops.FrontmatterInline, Today: opToday(), Seed: key + "#0", Path: t.rel, LinkStyle: inv.linkStyle}
+	// SPEC-DATES §5: a local book's daily setting lives in .lumi/book.yaml.
+	ctx.Daily = localDaily(t.root)
 	resp := &opResponse{Local: true, DryRun: inv.dryRun}
 	if inv.op.Scope == "note" {
 		return resp, execLocalNote(inv, t, raw, ctx, resp)

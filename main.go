@@ -41,6 +41,11 @@ Usage:
   lumi op <name> --args '{…}' [--json]   run any lumi-ops/1 operation (lumi op --list)
   lumi changes <book> [--after N]        the book's change feed
   lumi undo <changeset_id>               revert a change made with lumi op
+  lumi agenda [--days N] [--book B] [--json] [--watch]   dated tasks, cards, notes; --watch prints due reminders
+  lumi remind list [--days N] [--book B]  upcoming reminders
+  lumi daily [date] [--book B]           open (create) the daily note
+  lumi date set <book>/<note> <field> <value> [--match T | --line N | --node ID | --note]
+  lumi calendar token create|list|revoke  ICS calendar feeds (lpc_ tokens) for bound books
   lumi help op [<name>]                  operations, arguments and exit codes
   lumi mcp [--read-only] [--book B]      MCP server on stdio (claude mcp add lumi -- lumi mcp)
   lumi ai token|pending|approve|deny|policy|consent …   AI tokens, approvals, book policy, consent
@@ -81,6 +86,16 @@ func main() {
 			os.Exit(runAICmd(os.Args[2:], os.Stdout, os.Stderr))
 		case "mcp":
 			os.Exit(runMcpCmd(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
+		case "agenda":
+			os.Exit(runAgendaCmd(os.Args[2:], os.Stdout, os.Stderr))
+		case "remind":
+			os.Exit(runRemindCmd(os.Args[2:], os.Stdout, os.Stderr))
+		case "daily":
+			os.Exit(runDailyCmd(os.Args[2:], os.Stdout, os.Stderr))
+		case "date":
+			os.Exit(runDateCmd(os.Args[2:], os.Stdout, os.Stderr))
+		case "calendar":
+			os.Exit(runCalendarCmd(os.Args[2:], os.Stdout, os.Stderr))
 		case "help":
 			if len(os.Args) >= 3 && os.Args[2] == "op" {
 				os.Exit(runHelpOp(os.Args[3:], os.Stdout, os.Stderr))

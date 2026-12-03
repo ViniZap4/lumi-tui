@@ -48,7 +48,7 @@ func TestRegistryMatchesPlanners(t *testing.T) {
 		if !have[o.Name] {
 			t.Errorf("%s has no go/ops planner", o.Name)
 		}
-		if (o.Scope == "multi") != ops.IsMulti(o.Name) {
+		if (o.Scope == "multi" || o.Scope == "vault") != ops.IsMulti(o.Name) {
 			t.Errorf("%s scope %s disagrees with go/ops", o.Name, o.Scope)
 		}
 		delete(have, o.Name)
