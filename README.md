@@ -138,6 +138,27 @@ lumi note create ideias/nova --book Trabalho --text "# Nova ideia"
 lumi op note.edit Trabalho/inbox --args '{"edits":[{"old_text":"pão","new_text":"pão integral"}]}'
 ```
 
+**Links**
+
+```bash
+lumi links convert Trabalho/inbox                  # wikilinks → links markdown explícitos (uma nota)
+lumi links convert Trabalho --dry-run              # o livro todo: mostra o que muda e o que fica de fora
+lumi links convert Trabalho/inbox --to wiki        # o caminho de volta
+lumi note move Trabalho/ideias/nova arquivo/       # move/renomeia e atualiza todos os links para ela
+```
+
+- Links ambíguos (dois arquivos com o mesmo nome) ou sem destino ficam
+  como estão e aparecem na lista de ignorados. `![[…]]` (transclusão) não
+  vira markdown; `--include-embeds` reescreve para o caminho completo.
+- `lumi note move` reescreve, num changeset só, os links markdown, os
+  wikilinks e as transclusões que apontam para a nota e os links
+  relativos da própria nota; anexos nunca se movem. `lumi undo` desfaz tudo.
+- No explorador, `r` e `m` numa nota com links mostram "Atualizar N links
+  em M notas?" (`y` move e atualiza, `s` só move, `n` cancela).
+- Formato dos links que o lumi escreve (`card promote`, …): `link_format:
+  markdown` (padrão, `[Título](<caminho/relativo.md>)`) ou `wiki` no
+  `~/.config/lumi/config.yaml`; `--link-format` vale para uma chamada.
+
 - Endereços (`--card`, `--task`) vêm de `lumi board` / `lumi outline`
   (ou do `--json`). Se a nota mudou desde a leitura, a operação falha com
   saída 5 e `error.details.fresh` traz uma leitura nova: releia e tente

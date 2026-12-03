@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/vinizap/lumi/tui-client/config"
 	"github.com/vinizap/lumi/tui-client/internal/opsreg"
 )
 
@@ -212,6 +213,9 @@ type opInvocation struct {
 	dryRun       bool
 	jsonOut      bool
 	includeEdits bool
+	// linkStyle is ctx.link_style ("markdown" | "wiki"): --link-format,
+	// else config.yaml link_format (default markdown).
+	linkStyle string
 	// auth overrides the credentials for bound books (lumi mcp: an lpk_
 	// agent token and the Lumi-Agent-Run header); nil = the TUI session.
 	auth *remoteAuth
@@ -267,6 +271,15 @@ func parseOpFlags(reg *opsreg.Registry, o *opsreg.Op, argv []string, sugar bool)
 			inv.jsonOut = true
 		case "dry-run":
 			inv.dryRun = true
+		case "link-format":
+			v, err := next()
+			if err != nil {
+				return nil, err
+			}
+			if v != config.LinkFormatMarkdown && v != config.LinkFormatWiki {
+				return nil, usageErr("--link-format é markdown ou wiki")
+			}
+			inv.linkStyle = v
 		case "edits":
 			inv.includeEdits = true
 		case "book", "account", "note", "args", "confirm":
@@ -327,6 +340,27 @@ func parseOpFlags(reg *opsreg.Registry, o *opsreg.Op, argv []string, sugar bool)
 	}
 	for k, v := range flagArgs {
 		inv.args[k] = v
+	}
+	// links.convert <book>[/<note>] and note move <book>/<from> <to>: the
+	// target is split from the book after resolution (linkOpTarget).
+	switch o.Name {
+	case "links.convert":
+		if inv.note == "" && len(positional) == 1 {
+			inv.note, positional = positional[0], nil
+		}
+		if _, ok := inv.args["scope"]; !ok {
+			inv.args["scope"] = "book" // "note" once the target names a note
+		}
+	case "note.move":
+		if inv.note == "" && len(positional) == 2 {
+			inv.note, positional = positional[0], positional[1:]
+		}
+		if _, ok := inv.args["to"]; !ok && len(positional) == 1 {
+			inv.args["to"], positional = positional[0], nil
+		}
+		if _, ok := inv.args["path"]; !ok && inv.note != "" {
+			inv.args["path"] = inv.note // replaced by the resolved path
+		}
 	}
 	// positionals: the note (note-scope ops), then the primary argument
 	if o.Scope == "note" && inv.note == "" && len(positional) > 0 {
@@ -417,6 +451,7 @@ Usage:
                                    lumi read B/nota · lumi board B/quadro
                                    lumi card move B/quadro --card '{…}' --to-lane Feito
                                    lumi append B/inbox "texto" · lumi search "x" --book B
+                                   lumi links convert B[/nota] [--to wiki] · lumi note move B/nota destino/
   lumi changes <book> [--after N]  the book's change feed (local books: local changesets)
   lumi undo <changeset_id>         revert a changeset (cs_… on the server, lcs_… local)
 
@@ -429,6 +464,8 @@ Flags:
                   "-" reads JSON from stdin, and a flag value "-" reads stdin
   --dry-run       plan and validate; return the edits, apply nothing
   --edits         include edits and inverse in the result
+  --link-format F markdown | wiki: how links the op writes look (default:
+                  config.yaml link_format, else markdown)
   --confirm T     confirm token for a destructive agent write (exit 9)
   --account U     account when a server has several
   --json          one JSON document on stdout: {ok, data | error}
@@ -535,7 +572,7 @@ func hasFlag(args []string, f string) bool {
 
 // runInvocation resolves the target and runs the op remotely or locally.
 func runInvocation(inv *opInvocation, stdout, stderr io.Writer) int {
-	tgt, cerr := resolveOpTarget(inv.book, inv.note, inv.op.Scope == "note")
+	tgt, cerr := resolveOpTarget(inv.book, inv.note, inv.op.Scope == "note" || inv.op.Name == "note.move")
 	if cerr != nil {
 		return emit(stdout, stderr, inv.jsonOut, nil, cerr, nil)
 	}
@@ -556,6 +593,12 @@ func runInvocation(inv *opInvocation, stdout, stderr io.Writer) int {
 // the one execution path of the CLI verbs and of lumi mcp. The error is
 // the request's, else the first failed result's (§13.1).
 func executeInvocation(inv *opInvocation, tgt *opTarget) (*opResponse, *cliErr) {
+	if inv.linkStyle == "" {
+		inv.linkStyle = config.Load().LinkFormat
+	}
+	if cerr := linkOpTarget(inv, tgt); cerr != nil {
+		return nil, cerr
+	}
 	if cerr := resolveMultiPaths(inv, tgt); cerr != nil {
 		return nil, cerr
 	}
@@ -604,6 +647,10 @@ func printHuman(w io.Writer, inv *opInvocation, resp *opResponse) {
 			}
 		case inv.op.Name == "search":
 			if printSearch(w, r.Result) {
+				continue
+			}
+		case inv.op.Name == "links.convert" || inv.op.Name == "note.move":
+			if printLinks(w, inv.op.Name, r.Result) {
 				continue
 			}
 		}
@@ -772,4 +819,87 @@ func printOutline(w io.Writer, res any) bool {
 		}
 	}
 	return true
+}
+
+// linkOpTarget fills the note of links.convert / note.move from the
+// resolved target: `lumi links convert B/nota` converts one note, `lumi
+// links convert B` the whole book; `lumi note move B/de para` moves de.
+func linkOpTarget(inv *opInvocation, t *opTarget) *cliErr {
+	switch inv.op.Name {
+	case "links.convert":
+		if t.rel != "" {
+			inv.args["scope"], inv.args["note"] = "note", t.rel
+		} else if inv.args["scope"] == "note" {
+			if _, ok := inv.args["note"]; !ok {
+				return usageErr("diga qual nota: lumi links convert <livro>/<nota> (ou o livro inteiro: lumi links convert <livro>)")
+			}
+		}
+	case "note.move":
+		if t.rel != "" {
+			inv.args["path"] = t.rel
+		} else if p, _ := inv.args["path"].(string); strings.TrimSpace(p) == "" {
+			return usageErr("uso: lumi note move <livro>/<nota> <destino>")
+		}
+		to, _ := inv.args["to"].(string)
+		to = strings.TrimPrefix(strings.TrimSpace(to), "./")
+		if to == "" || strings.HasPrefix(to, "/") || strings.HasPrefix(to, "../") || strings.Contains(to, "/../") {
+			return usageErr("o destino %q fica fora do livro", to)
+		}
+		inv.args["to"] = to
+	}
+	return nil
+}
+
+// printLinks renders links.convert and note.move results.
+func printLinks(w io.Writer, name string, res any) bool {
+	var v struct {
+		Converted    *int `json:"converted"`
+		NotesChanged int  `json:"notes_changed"`
+		Skipped      []struct {
+			Note   string `json:"note"`
+			Line   int    `json:"line"`
+			Text   string `json:"text"`
+			Reason string `json:"reason"`
+		} `json:"skipped"`
+		From      string `json:"from"`
+		To        string `json:"to"`
+		Rewritten []struct {
+			Note  string `json:"note"`
+			Count int    `json:"count"`
+		} `json:"rewritten"`
+	}
+	if b, err := json.Marshal(res); err != nil || json.Unmarshal(b, &v) != nil {
+		return false
+	}
+	if name == "note.move" {
+		n := 0
+		for _, r := range v.Rewritten {
+			n += r.Count
+		}
+		fmt.Fprintf(w, "movida: %s → %s\n", v.From, v.To)
+		fmt.Fprintf(w, "%s em %s\n", plural(n, "link atualizado", "links atualizados"), plural(len(v.Rewritten), "nota", "notas"))
+		for _, r := range v.Rewritten {
+			fmt.Fprintf(w, "  %s (%d)\n", r.Note, r.Count)
+		}
+		return true
+	}
+	if v.Converted == nil {
+		return false
+	}
+	fmt.Fprintf(w, "%s em %s\n", plural(*v.Converted, "link convertido", "links convertidos"), plural(v.NotesChanged, "nota", "notas"))
+	if len(v.Skipped) > 0 {
+		fmt.Fprintf(w, "%d ignorados (resolva à mão):\n", len(v.Skipped))
+		reason := map[string]string{"missing": "não encontrado", "ambiguous": "ambíguo", "unsupported": "sem forma equivalente"}
+		for _, s := range v.Skipped {
+			fmt.Fprintf(w, "  %s:%d  %s  (%s)\n", s.Note, s.Line, s.Text, firstNonEmpty(reason[s.Reason], s.Reason))
+		}
+	}
+	return true
+}
+
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return "1 " + one
+	}
+	return strconv.Itoa(n) + " " + many
 }

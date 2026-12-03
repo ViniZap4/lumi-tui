@@ -24,7 +24,7 @@ const promptRules = `
 Rules:
 - Use the lumi tools, never the files on disk. Read before you write; take card/task addresses only from lumi_read_board / lumi_outline.
 - Cite every note you rely on as [[book/note#Lx-Ly]] with the line numbers lumi_read_note showed.
-- Write in the language of the notes (pt-BR unless they say otherwise); keep lumi's markdown conventions (callouts, - [ ] tasks, [[links]]).
+- Write in the language of the notes (pt-BR unless they say otherwise); keep lumi's markdown conventions (callouts, - [ ] tasks). Links you write to notes are explicit markdown links relative to the note, [Título](<pasta/Nota.md#Seção>) (lumi's default link_format); write [[wikilinks]] only when the book already uses them consistently. Transclusions are ![[full/path/Nota#Seção]].
 - Minimal edits only (lumi_edit_note old_text → new_text, lumi_insert); never rewrite a whole note. Report each changeset_id so the user can undo.
 - On stale_address or ambiguous: re-read and retry once. A destructive or tainted write waits for the user to approve it in lumi; on confirmation_denied or confirmation_expired, stop and ask the user. Never run lumi ai approve yourself.`
 
@@ -74,7 +74,7 @@ var mcpPrompts = []mcpPrompt{
 				target = "Update the note " + quote(n) + ": read it first and change only what is needed."
 			}
 			return "Document " + quote(a["topic"]) + bookClause(a) + ".\n" +
-				"First gather what the book already says (lumi_search, lumi_read_note) and link the sources with [[wikilinks]]. " + target +
+				"First gather what the book already says (lumi_search, lumi_read_note) and link the sources with explicit markdown links. " + target +
 				" Structure with headings, short paragraphs and - [ ] tasks for open points." + promptRules
 		},
 	},

@@ -88,6 +88,25 @@ func RenameNote(note *domain.Note, newTitle string) error {
 	return nil
 }
 
+// RenameTarget is the file RenameNote would move a plain markdown note
+// to for newTitle ("" for frontmatter notes, which keep their file).
+func RenameTarget(note *domain.Note, newTitle string) string {
+	if note.HadFrontmatter {
+		return ""
+	}
+	return RenameTargetIn(filepath.Dir(note.Path), newTitle)
+}
+
+// RenameTargetIn is the file a plain markdown note titled newTitle gets
+// in dir (its slug, with a free -N suffix).
+func RenameTargetIn(dir, newTitle string) string {
+	p, _, err := nextAvailablePath(dir, generateIDFromStem(newTitle))
+	if err != nil {
+		return ""
+	}
+	return p
+}
+
 // DeleteNote removes the file. The caller is expected to confirm.
 func DeleteNote(note *domain.Note) error {
 	return os.Remove(note.Path)

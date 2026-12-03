@@ -15,7 +15,7 @@ import (
 // checkout (tui-client next to spec/), the embedded copy must equal
 // spec/ops/registry.json byte for byte. Standalone clones skip it.
 func TestRegistryMatchesSpecCheckout(t *testing.T) {
-	p := filepath.Join("..", "..", "..", "spec", "ops", "registry.json")
+	p := filepath.Join(specDir(), "ops", "registry.json")
 	want, err := os.ReadFile(p)
 	if err != nil {
 		t.Skipf("no umbrella spec checkout (%v)", err)
@@ -118,7 +118,7 @@ func TestValidate(t *testing.T) {
 // TestVectorArgsValidate: every vector's args in the umbrella spec pass
 // the CLI validator (it must not reject what planners accept).
 func TestVectorArgsValidate(t *testing.T) {
-	dir := filepath.Join("..", "..", "..", "spec", "ops", "vectors")
+	dir := filepath.Join(specDir(), "ops", "vectors")
 	files, _ := filepath.Glob(filepath.Join(dir, "*.json"))
 	if len(files) == 0 {
 		t.Skip("no umbrella spec checkout")
@@ -193,4 +193,13 @@ func TestHelpGenerated(t *testing.T) {
 			t.Errorf("help misses %q:\n%s", want, b.String())
 		}
 	}
+}
+
+// specDir is the lumi-spec checkout: $LUMI_SPEC_DIR, else the umbrella's
+// spec/ next to tui-client.
+func specDir() string {
+	if d := os.Getenv("LUMI_SPEC_DIR"); d != "" {
+		return d
+	}
+	return filepath.Join("..", "..", "..", "spec")
 }

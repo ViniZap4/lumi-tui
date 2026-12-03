@@ -49,7 +49,17 @@ type Config struct {
 	// BooksDir is where clone-in-place proposes new book folders
 	// (`<books_dir>/<slug>`); `~` is expanded at use.
 	BooksDir string
+	// LinkFormat is how lumi writes links (links contract 2026-12-02):
+	// "markdown" (default, `[Título](<rel/path.md>)`) or "wiki" (the
+	// shortest unambiguous `[[…]]`). Ops get it as ctx.link_style.
+	LinkFormat string
 }
+
+// Link formats (config `link_format`, ops ctx.link_style).
+const (
+	LinkFormatMarkdown = "markdown"
+	LinkFormatWiki     = "wiki"
+)
 
 // VimrcPath is where the built-in editor reads the user's vimrc.
 func VimrcPath() string {
@@ -84,6 +94,7 @@ func Load() *Config {
 		ClipboardSync:   true,
 		WebOrigins:      map[string]string{},
 		BooksDir:        "~/lumi",
+		LinkFormat:      LinkFormatMarkdown,
 	}
 
 	// UserHomeDir falls back to $HOME on Unix and the registry on
@@ -199,6 +210,10 @@ func Load() *Config {
 			if value != "" {
 				cfg.BooksDir = value
 			}
+		case "link_format":
+			if value == LinkFormatMarkdown || value == LinkFormatWiki {
+				cfg.LinkFormat = value
+			}
 		case "web_origins":
 			for _, pair := range strings.Fields(value) {
 				if k, v, ok := strings.Cut(pair, "="); ok && strings.HasPrefix(v, "http") {
@@ -273,11 +288,14 @@ web_origins: %s
 
 # Books: where clone-in-place proposes new book folders
 books_dir: %s
+
+# Links lumi writes: markdown (explicit path, recommended) or wiki (Obsidian style)
+link_format: %s
 `, editorCmd, c.ThemeMode, c.DarkTheme, c.LightTheme, showLn, c.CursorStyle, c.PreviewLines, c.SearchType,
 		b(c.ShowPreview), b(c.ShowLegend), b(c.PaneNav), b(c.Mouse), b(c.ShowHidden), b(c.Zen),
 		orDefault(c.DefaultEditor, "internal"), orDefault(c.OpenIn, "reader"), strings.Join(c.EscapeSequences, ","),
 		c.EscapeTimeoutMs, b(c.Vimrc), b(c.Autosave), c.AutosaveMs, b(c.ClipboardSync), b(c.ReduceMotion), c.webOrigins(),
-		orDefault(c.BooksDir, "~/lumi"))
+		orDefault(c.BooksDir, "~/lumi"), orDefault(c.LinkFormat, LinkFormatMarkdown))
 
 	return os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte(content), 0644)
 }

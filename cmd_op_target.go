@@ -92,6 +92,14 @@ func resolveOpTarget(bookRef, noteRef string, needNote bool) (*opTarget, *cliErr
 	}
 	t := &opTarget{book: b, root: b.AbsPath()}
 	if !needNote {
+		if note != "" {
+			// multi-note ops that name a note in the book (links.convert B/nota)
+			rel := filepath.ToSlash(filepath.Clean(filepath.FromSlash(note)))
+			if filepath.IsAbs(note) || rel == ".." || strings.HasPrefix(rel, "../") || rel == "." {
+				return nil, usageErr("o caminho %q fica fora do livro", note)
+			}
+			t.rel = withNoteExt(t.root, rel)
+		}
 		return t, nil
 	}
 	if note == "" {

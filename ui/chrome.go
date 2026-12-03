@@ -144,7 +144,11 @@ func (m Model) renderLegendRow() string {
 	switch {
 	case m.showConfirm:
 		q := lipgloss.NewStyle().Foreground(t.Warning).Bold(true).Render(" " + m.confirmMsg)
-		hint := lipgloss.NewStyle().Foreground(mutedColor).Render("  y confirm · n cancel")
+		h := "  y confirm · n cancel"
+		if m.confirmHint != "" {
+			h = "  " + m.confirmHint
+		}
+		hint := lipgloss.NewStyle().Foreground(mutedColor).Render(h)
 		return padVisual(q+hint, m.width)
 	case m.showInput:
 		label := lipgloss.NewStyle().Foreground(t.Primary).Bold(true).Render(" " + promptLabel(m.inputMode) + " › ")

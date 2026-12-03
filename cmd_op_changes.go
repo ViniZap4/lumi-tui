@@ -37,10 +37,13 @@ type localChangeset struct {
 }
 
 type localStep struct {
-	Note    string         `json:"note"`
-	Create  bool           `json:"create,omitempty"`
-	Edits   []ops.WireEdit `json:"edits"`
-	Inverse []ops.WireEdit `json:"inverse"`
+	Note   string `json:"note"`
+	Create bool   `json:"create,omitempty"`
+	// MovedFrom: note.move moved the note from here to Note; undo moves
+	// it back after reverting its edits.
+	MovedFrom string         `json:"moved_from,omitempty"`
+	Edits     []ops.WireEdit `json:"edits"`
+	Inverse   []ops.WireEdit `json:"inverse"`
 }
 
 func (c *localChangeset) notes() []string {
@@ -289,6 +292,7 @@ func revertLocal(cs *localChangeset) (*opResponse, *cliErr) {
 		abs, cur, next string
 		remove         bool
 		note           string
+		moveBack       string // abs path to move the note back to
 	}
 	var plan []planned
 	for i := len(cs.Steps) - 1; i >= 0; i-- {
@@ -315,7 +319,17 @@ func revertLocal(cs *localChangeset) (*opResponse, *cliErr) {
 		if aerr != nil {
 			return nil, newCliErr("stale_address", "a nota "+s.Note+" mudou depois da operação", map[string]any{"note": s.Note})
 		}
-		plan = append(plan, planned{abs: abs, cur: cur, next: next, remove: s.Create && next == "", note: s.Note})
+		pl := planned{abs: abs, cur: cur, next: next, remove: s.Create && next == "", note: s.Note}
+		if s.MovedFrom != "" {
+			if !safeRel(s.MovedFrom) {
+				return nil, newCliErr("invalid_args", "caminho inválido no changeset", nil)
+			}
+			pl.moveBack = filepath.Join(cs.Root, filepath.FromSlash(s.MovedFrom))
+			if _, err := os.Lstat(pl.moveBack); err == nil && !sameFile(abs, pl.moveBack) {
+				return nil, newCliErr("conflict", "já existe uma nota em "+s.MovedFrom+"; nada foi desfeito", map[string]any{"note": s.MovedFrom})
+			}
+		}
+		plan = append(plan, pl)
 	}
 	resp := &opResponse{Local: true}
 	for _, p := range plan {
@@ -323,8 +337,18 @@ func revertLocal(cs *localChangeset) (*opResponse, *cliErr) {
 			if err := os.Remove(p.abs); err != nil {
 				return resp, newCliErr("internal", err.Error(), nil)
 			}
-		} else if werr := writeNoteAtomic(p.abs, p.cur, p.next, false); werr != nil {
-			return resp, werr
+		} else if p.next != p.cur || p.moveBack == "" {
+			if werr := writeNoteAtomic(p.abs, p.cur, p.next, false); werr != nil {
+				return resp, werr
+			}
+		}
+		if p.moveBack != "" {
+			if err := os.MkdirAll(filepath.Dir(p.moveBack), 0o755); err != nil {
+				return resp, newCliErr("internal", err.Error(), nil)
+			}
+			if err := os.Rename(p.abs, p.moveBack); err != nil {
+				return resp, newCliErr("internal", err.Error(), nil)
+			}
 		}
 		resp.Results = append(resp.Results, opResult{OK: true, Note: p.note})
 	}

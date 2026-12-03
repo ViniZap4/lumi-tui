@@ -86,7 +86,7 @@ func execLocal(inv *opInvocation, t *opTarget) (*opResponse, *cliErr) {
 	}
 	defer unlock()
 	key := newULID()
-	ctx := ops.Ctx{Frontmatter: ops.FrontmatterInline, Today: opToday(), Seed: key + "#0", Path: t.rel}
+	ctx := ops.Ctx{Frontmatter: ops.FrontmatterInline, Today: opToday(), Seed: key + "#0", Path: t.rel, LinkStyle: inv.linkStyle}
 	resp := &opResponse{Local: true, DryRun: inv.dryRun}
 	if inv.op.Scope == "note" {
 		return resp, execLocalNote(inv, t, raw, ctx, resp)
@@ -173,6 +173,14 @@ func execLocalMulti(inv *opInvocation, t *opTarget, raw json.RawMessage, ctx ops
 		if aerr != nil {
 			return newCliErr("internal", "edits inválidas: "+aerr.Error(), nil)
 		}
+		if s.MoveTo != "" {
+			// note.move: rewrite the note's own links, then rename the file.
+			if werr := moveNoteLocal(t.root, rel, s.MoveTo, cur, next); werr != nil {
+				return werr
+			}
+			cs.Steps = append(cs.Steps, localStep{Note: s.MoveTo, MovedFrom: rel, Edits: s.Edits, Inverse: s.Inverse})
+			continue
+		}
 		if werr := writeNoteAtomic(abs, cur, next, s.Create); werr != nil {
 			if i > 0 {
 				// earlier steps stay applied, like a 207: keep their undo
@@ -190,6 +198,38 @@ func execLocalMulti(inv *opInvocation, t *opTarget, raw json.RawMessage, ctx ops
 	}
 	resp.Results = append(resp.Results, r)
 	return nil
+}
+
+// moveNoteLocal writes a moved note's rewritten text (when it changed)
+// and renames it to `to`, refusing to replace an existing file.
+func moveNoteLocal(root, from, to, cur, next string) *cliErr {
+	if !safeRel(to) {
+		return newCliErr("invalid_args", "caminho fora do livro: "+to, nil)
+	}
+	src := filepath.Join(root, filepath.FromSlash(from))
+	dst := filepath.Join(root, filepath.FromSlash(to))
+	if _, err := os.Lstat(dst); err == nil && !sameFile(src, dst) {
+		return newCliErr("conflict", "já existe: "+to, nil)
+	}
+	if next != cur {
+		if werr := writeNoteAtomic(src, cur, next, false); werr != nil {
+			return werr
+		}
+	}
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return newCliErr("internal", err.Error(), nil)
+	}
+	if err := os.Rename(src, dst); err != nil {
+		return newCliErr("internal", err.Error(), nil)
+	}
+	return nil
+}
+
+// sameFile: a case-only rename on a case-insensitive file system.
+func sameFile(a, b string) bool {
+	sa, err1 := os.Stat(a)
+	sb, err2 := os.Stat(b)
+	return err1 == nil && err2 == nil && os.SameFile(sa, sb)
 }
 
 func safeRel(rel string) bool {
@@ -216,14 +256,16 @@ func loadBookNotes(root string) (ops.MultiIn, error) {
 			return nil
 		}
 		low := strings.ToLower(name)
-		if !strings.HasSuffix(low, ".md") && !strings.HasSuffix(low, ".canvas") {
-			return nil
-		}
 		rel, rerr := filepath.Rel(root, p)
 		if rerr != nil {
 			return nil
 		}
 		rel = filepath.ToSlash(rel)
+		if !strings.HasSuffix(low, ".md") && !strings.HasSuffix(low, ".canvas") {
+			// attachments: link targets for links.convert / note.move
+			in.Paths = append(in.Paths, rel)
+			return nil
+		}
 		if info, ierr := d.Info(); ierr == nil && info.Size() > maxLocalNote {
 			in.Paths = append(in.Paths, rel)
 			return nil

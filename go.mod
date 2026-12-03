@@ -51,3 +51,5 @@ require (
 	golang.org/x/oauth2 v0.35.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect
 )
+
+replace github.com/ViniZap4/lumi-spec/go => ../links-spec/go

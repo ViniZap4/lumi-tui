@@ -49,10 +49,14 @@ func (m Model) updateTreeNavModal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 
 		if m.pendingMoveNote != nil {
-			filesystem.MoveNote(m.pendingMoveNote, destDir)
+			n := m.pendingMoveNote
 			m.pendingMoveNote = nil
 			m.showNav = false
-			return m, m.loadItems
+			if filepath.Dir(n.Path) == destDir {
+				return m, nil
+			}
+			to := m.relOf(filepath.Join(destDir, filepath.Base(n.Path)))
+			return m.startLinkMove(n, to, "")
 		}
 		if m.pendingMoveFolder != "" {
 			if strings.HasPrefix(destDir+string(filepath.Separator), m.pendingMoveFolder+string(filepath.Separator)) {

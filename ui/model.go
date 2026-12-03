@@ -8,6 +8,7 @@ import (
 	"github.com/vinizap/lumi/tui-client/domain"
 	"github.com/vinizap/lumi/tui-client/feed"
 	"github.com/vinizap/lumi/tui-client/filesystem"
+	"github.com/vinizap/lumi/tui-client/linkmove"
 	"github.com/vinizap/lumi/tui-client/theme"
 )
 
@@ -123,6 +124,15 @@ type Model struct {
 	confirmMsg          string
 	pendingDeleteNote   *domain.Note
 	pendingDeleteFolder string
+
+	// confirmHint replaces the confirm bar's "y confirm · n cancel".
+	confirmHint string
+	// pendingLinkMove is a note move waiting for "Atualizar N links em M
+	// notas?" (y: move and rewrite, s: move only, n/Esc: cancel), plus the
+	// title a frontmatter note takes after it.
+	pendingLinkMove  *linkmove.Plan
+	pendingLinkNote  *domain.Note
+	pendingLinkTitle string
 
 	// Pending move operation
 	pendingMoveNote   *domain.Note

@@ -379,6 +379,12 @@ func execRemote(inv *opInvocation, t *opTarget) (*opResponse, *cliErr) {
 	if inv.includeEdits {
 		body["include_edits"] = true
 	}
+	// The server writes markdown links by default; only a wiki choice is
+	// sent, and only for ops that write links (older servers refuse the
+	// unknown field).
+	if inv.linkStyle == "wiki" && writesLinks[inv.op.Name] {
+		body["link_style"] = "wiki"
+	}
 	var data []byte
 	for waited := false; ; {
 		status, h, d, cerr := s.do(http.MethodPost, "/api/vaults/"+t.book.VaultID+"/ops", body)
@@ -444,3 +450,6 @@ func revertRemote(s *opSession, id string) (*opResponse, *cliErr) {
 	}
 	return &resp, nil
 }
+
+// writesLinks are the ops whose planners write links (ctx.link_style).
+var writesLinks = map[string]bool{"card.promote": true}

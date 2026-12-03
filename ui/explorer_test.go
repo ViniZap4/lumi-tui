@@ -541,3 +541,51 @@ func TestEditLineIsRuneSafe(t *testing.T) {
 		t.Fatal("enter is not an edit")
 	}
 }
+
+// r / m on a linked note run note.move: "Atualizar N links em M notas?"
+// (y moves and rewrites, s only moves, n cancels).
+func TestRenameUpdatesLinks(t *testing.T) {
+	m, root := explorer(t)
+	os.WriteFile(filepath.Join(root, "ref.md"), []byte("ver [[one]] e [o](one.md)\n"), 0o644)
+	m = keys(t, m, "R")
+	m = moveTo(t, m, "One")
+	m = keys(t, m, "r", "ctrl+u")
+	for _, r := range "beta/" {
+		m = keys(t, m, string(r))
+	}
+	m = keys(t, m, "enter")
+	if !m.showConfirm || !strings.Contains(stripAnsi(m.renderLegendRow()), "Atualizar 1 link em 1 nota?") {
+		t.Fatalf("no link preview: %q", stripAnsi(m.renderLegendRow()))
+	}
+	m = keys(t, m, "n")
+	if _, err := os.Stat(filepath.Join(root, "one.md")); err != nil {
+		t.Fatal("n moved the note")
+	}
+	m = moveTo(t, m, "One")
+	m = keys(t, m, "r", "ctrl+u")
+	for _, r := range "beta/" {
+		m = keys(t, m, string(r))
+	}
+	m = keys(t, m, "enter", "y")
+	if _, err := os.Stat(filepath.Join(root, "beta", "one.md")); err != nil {
+		t.Fatalf("not moved: %v", err)
+	}
+	if got, _ := os.ReadFile(filepath.Join(root, "ref.md")); string(got) != "ver [[one]] e [o](beta/one.md)\n" {
+		t.Fatalf("links %q", got)
+	}
+	// s: move only
+	os.WriteFile(filepath.Join(root, "ref2.md"), []byte("[o](beta/one.md)\n"), 0o644)
+	m = keys(t, m, "R")
+	m = moveTo(t, m, "One")
+	m = keys(t, m, "r", "ctrl+u")
+	for _, r := range "../" {
+		m = keys(t, m, string(r))
+	}
+	m = keys(t, m, "enter", "s")
+	if _, err := os.Stat(filepath.Join(root, "one.md")); err != nil {
+		t.Fatalf("s did not move: %v", err)
+	}
+	if got, _ := os.ReadFile(filepath.Join(root, "ref2.md")); string(got) != "[o](beta/one.md)\n" {
+		t.Fatalf("s rewrote %q", got)
+	}
+}

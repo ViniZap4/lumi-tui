@@ -38,3 +38,18 @@ func TestNoteSettingsRoundTrip(t *testing.T) {
 		t.Fatalf("reloaded = %+v", r)
 	}
 }
+
+func TestLinkFormatRoundTrip(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	if c := Load(); c.LinkFormat != LinkFormatMarkdown {
+		t.Fatalf("default %q", c.LinkFormat)
+	}
+	c := Load()
+	c.LinkFormat = LinkFormatWiki
+	if err := c.Save(); err != nil {
+		t.Fatal(err)
+	}
+	if got := Load().LinkFormat; got != LinkFormatWiki {
+		t.Fatalf("saved %q", got)
+	}
+}
