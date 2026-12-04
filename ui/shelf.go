@@ -8,6 +8,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/vinizap/lumi/tui-client/account"
 	"github.com/vinizap/lumi/tui-client/books"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"github.com/vinizap/lumi/tui-client/recents"
 	"github.com/vinizap/lumi/tui-client/theme"
 )
@@ -180,9 +181,9 @@ func acctDot(st acctState) (glyph, label string, c lipgloss.Color) {
 	t := theme.Current
 	switch st {
 	case acctOK:
-		return "●", "conectado", t.Accent
+		return "●", i18n.T(i18n.CoreConnected), t.Accent
 	case acctNeedsLogin:
-		return "◌", "precisa entrar", t.Warning
+		return "◌", i18n.T(i18n.CoreNeedsSignIn), t.Warning
 	}
 	return "", "", t.TextDim
 }
@@ -190,7 +191,7 @@ func acctDot(st acctState) (glyph, label string, c lipgloss.Color) {
 // groupTitle is the header's name and host ("Local", "este aparelho").
 func groupTitle(g shelfGroup) (name, host string) {
 	if g.key == "local" {
-		return "Local", "este aparelho"
+		return i18n.T(i18n.CoreLocal), i18n.T(i18n.CoreThisDevice)
 	}
 	return g.account, books.Host(g.server)
 }

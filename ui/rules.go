@@ -10,6 +10,7 @@ package ui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -22,6 +23,7 @@ import (
 	"github.com/vinizap/lumi/tui-client/account"
 	"github.com/vinizap/lumi/tui-client/books"
 	"github.com/vinizap/lumi/tui-client/booktpl"
+	"github.com/vinizap/lumi/tui-client/i18n"
 )
 
 // rulesNow is the clock rule names and templates render with (tests pin it).
@@ -121,12 +123,12 @@ func (m Model) createByRule(folder, title string) (abs string, ok bool, err erro
 	out, oerr := ops.RunMulti("note.create", in, []byte(raw), ctx)
 	if oerr != nil {
 		if oerr.Code == ops.ErrNotFound {
-			return "", true, fmt.Errorf("o modelo da regra de %q não existe (%s)", r.Folder, r.Template)
+			return "", true, fmt.Errorf(i18n.T(i18n.CoreErrRuleTemplate), r.Folder, r.Template)
 		}
 		return "", true, fmt.Errorf("%s", oerr.Message)
 	}
 	if len(out.Steps) != 1 {
-		return "", true, fmt.Errorf("plano inesperado")
+		return "", true, errors.New(i18n.T(i18n.CoreErrUnexpectedPlan))
 	}
 	st := out.Steps[0]
 	text, aerr := ops.ApplyWire("", st.Edits)
@@ -135,7 +137,7 @@ func (m Model) createByRule(folder, title string) (abs string, ok bool, err erro
 	}
 	abs = m.absOf(st.Note)
 	if !strings.HasPrefix(abs, filepath.Clean(m.rootDir)+string(filepath.Separator)) {
-		return "", true, fmt.Errorf("caminho fora do livro: %s", st.Note)
+		return "", true, fmt.Errorf(i18n.T(i18n.CoreErrOutsideBook), st.Note)
 	}
 	if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
 		return "", true, err
@@ -143,7 +145,7 @@ func (m Model) createByRule(folder, title string) (abs string, ok bool, err erro
 	f, err := os.OpenFile(abs, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 	if err != nil {
 		if os.IsExist(err) {
-			return "", true, fmt.Errorf("%s já existe", st.Note)
+			return "", true, fmt.Errorf(i18n.T(i18n.CoreErrExists), st.Note)
 		}
 		return "", true, err
 	}

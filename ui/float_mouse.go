@@ -7,6 +7,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/mattn/go-runewidth"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"github.com/vinizap/lumi/tui-client/theme"
 )
 
@@ -206,10 +207,7 @@ func (m Model) explorerFooter(width int) (string, []footSpan) {
 	case m.filter != "":
 		stat = fmt.Sprintf("%d/%d", len(m.items), len(m.allItems))
 	default:
-		stat = fmt.Sprintf("%d itens", len(m.items))
-		if len(m.items) == 1 {
-			stat = "1 item"
-		}
+		stat = i18n.N(i18n.CoreNItems, len(m.items))
 	}
 	statSt := lipgloss.NewStyle().Foreground(mutedColor).Italic(true)
 	sw := runewidth.StringWidth(stat) + 1

@@ -274,7 +274,7 @@ func TestKanbanBoardKeys(t *testing.T) {
 		return string(data)
 	}
 	m = keys(t, m, "i")
-	if m.legendContext() != CtxBoard || m.modeName() != "EDIT" {
+	if m.legendContext() != CtxBoard || m.modeName() != "EDIÇÃO" {
 		t.Fatal("i → Edit")
 	}
 	m = keys(t, m, "x")

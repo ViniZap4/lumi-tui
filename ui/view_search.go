@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"github.com/vinizap/lumi/tui-client/theme"
 )
 
@@ -17,13 +18,13 @@ func (m Model) renderWithSearchModal(base string) string {
 	modal.WriteString(lipgloss.NewStyle().
 		Bold(true).
 		Foreground(primaryColor).
-		Render("  Find Notes"))
+		Render(i18n.T(i18n.CoreFindNotes)))
 	modal.WriteString("\n\n")
 
 	// Search input
-	typeLabel := "Filename"
+	typeLabel := i18n.T(i18n.CoreSearchFilename)
 	if m.searchType == "content" {
-		typeLabel = "Content"
+		typeLabel = i18n.T(i18n.CoreSearchContent)
 	}
 
 	inputBox := lipgloss.NewStyle().
@@ -40,12 +41,12 @@ func (m Model) renderWithSearchModal(base string) string {
 		modal.WriteString(lipgloss.NewStyle().
 			Foreground(mutedColor).
 			Italic(true).
-			Render("  No results"))
+			Render(i18n.T(i18n.CoreNoResults)))
 		modal.WriteString("\n")
 	} else {
 		modal.WriteString(lipgloss.NewStyle().
 			Foreground(mutedColor).
-			Render(fmt.Sprintf("  Results (%d)", len(m.searchResults))))
+			Render(i18n.T(i18n.CoreResultsN, len(m.searchResults))))
 		modal.WriteString("\n\n")
 
 		// Split: results left, preview right
@@ -109,7 +110,7 @@ func (m Model) renderWithSearchModal(base string) string {
 			previewBox.WriteString(lipgloss.NewStyle().
 				Foreground(mutedColor).
 				Italic(true).
-				Render("No preview available"))
+				Render(i18n.T(i18n.CoreNoPreview)))
 		}
 
 		// Combine side by side
@@ -132,7 +133,7 @@ func (m Model) renderWithSearchModal(base string) string {
 	}
 
 	modal.WriteString("\n")
-	modal.WriteString(HelpStyle.Render("ctrl+f=toggle | ↑↓=navigate | enter=open | esc=close"))
+	modal.WriteString(HelpStyle.Render(i18n.T(i18n.CoreSearchHelp)))
 
 	modalBox := lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).

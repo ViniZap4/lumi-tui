@@ -6,6 +6,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/vinizap/lumi/tui-client/domain"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"github.com/vinizap/lumi/tui-client/theme"
 	"github.com/vinizap/lumi/tui-client/transclude"
 )
@@ -36,7 +37,7 @@ func (m Model) openHover(p *notePane, l noteLink) (Model, tea.Cmd) {
 		n = m.resolveLink(p.buf.path, l.target)
 	}
 	if n == nil {
-		m.statusMsg = "nota não encontrada: " + l.target
+		m.statusMsg = i18n.T(i18n.CoreNoteNotFound, l.target)
 		return m, nil
 	}
 	m.hover = &hoverCard{note: n, anchor: l.anchor, from: p}
@@ -80,7 +81,7 @@ func (m Model) hoverOpen(how string) (tea.Model, tea.Cmd) {
 	m.hover = nil
 	if h.url != "" {
 		openURLFn(h.url)
-		m.statusMsg = "aberto no navegador"
+		m.statusMsg = i18n.T(i18n.CoreOpenedInBrowser)
 		return m, nil
 	}
 	if h.from != nil && m.ws != nil && m.ws.nodeOf(h.from) != nil {
@@ -105,11 +106,11 @@ func (m Model) renderHover(base string) string {
 	dim := lipgloss.NewStyle().Foreground(t.TextDim)
 	var b strings.Builder
 	if h.url != "" {
-		b.WriteString(lipgloss.NewStyle().Bold(true).Foreground(t.Primary).Render("link externo"))
+		b.WriteString(lipgloss.NewStyle().Bold(true).Foreground(t.Primary).Render(i18n.T(i18n.CoreExternalLink)))
 		b.WriteString("\n\n")
 		b.WriteString(lipgloss.NewStyle().Foreground(t.Accent).Render(wrapHard(h.url, w-4)))
 		b.WriteString("\n\n")
-		b.WriteString(dim.Render("⏎ abrir no navegador · Esc fechar"))
+		b.WriteString(dim.Render(i18n.T(i18n.CoreHoverURLKeys)))
 	} else {
 		b.WriteString(lipgloss.NewStyle().Bold(true).Foreground(t.Primary).Render(truncate(h.note.Title, w-4)))
 		b.WriteString("\n")
@@ -136,7 +137,7 @@ func (m Model) renderHover(base string) string {
 			b.WriteString("\n")
 		}
 		b.WriteString("\n")
-		b.WriteString(dim.Render("⏎ abrir · ⌃w f dividir · j/k rolar · Esc fechar"))
+		b.WriteString(dim.Render(i18n.T(i18n.CoreHoverNoteKeys)))
 	}
 	box := lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(t.Accent).
 		Background(surfaceBg).Padding(0, 1).Width(w).Render(b.String())

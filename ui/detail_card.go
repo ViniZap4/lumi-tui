@@ -13,6 +13,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/vinizap/lumi/tui-client/canvas"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"github.com/vinizap/lumi/tui-client/kanban"
 	"github.com/vinizap/lumi/tui-client/theme"
 )
@@ -43,7 +44,7 @@ func (m Model) detailCard(b *kanban.Board, c, i int) *inlineCard {
 		}
 	}
 	if cd.Done {
-		status = "concluído"
+		status = i18n.T(i18n.CoreDoneStatus)
 	}
 	ic := &inlineCard{kind: "card", title: title, sub: col.Title + " · " + status, col: c, card: i,
 		body: strings.Join(cd.View.Rest, "\n"), links: findLinks(cd.Text)}
@@ -76,7 +77,7 @@ func (m *Model) openNodeDetail(p *notePane, c *canvas.Canvas, i int) {
 		}
 		ic.body = b.String()
 		if ic.body == "" {
-			ic.body = "*grupo vazio*"
+			ic.body = i18n.T(i18n.CoreEmptyGroup)
 		}
 	default:
 		ic.body = n.Text
@@ -147,7 +148,7 @@ func (m Model) updateInlineCard(key string) (tea.Model, tea.Cmd) {
 	case "i", "e":
 		m.hover = nil
 		if ic.kind != "card" || p.view != viewBoard {
-			m.statusMsg = "editar o canvas: no app ou na web · zv / :source mostra o JSON"
+			m.statusMsg = i18n.T(i18n.CoreCanvasEditElsewhere)
 			return m, nil
 		}
 		b := p.board()
@@ -187,7 +188,7 @@ func (m Model) renderInlineCard(base string) string {
 	if strings.TrimSpace(ic.body) != "" {
 		lines = strings.Split(strings.TrimRight(m.prose.render(dedent(ic.body), iw), "\n"), "\n")
 	} else {
-		lines = []string{dim.Render("sem descrição")}
+		lines = []string{dim.Render(i18n.T(i18n.CoreNoDescription))}
 	}
 	rows := min(14, max(3, m.contentHeight()-12))
 	h.scroll = clamp(h.scroll, 0, max(0, len(lines)-rows))
@@ -196,15 +197,15 @@ func (m Model) renderInlineCard(base string) string {
 	b.WriteString("\n")
 	var keys []string
 	if ic.kind == "card" {
-		keys = append(keys, "x conclui", "i edita")
+		keys = append(keys, i18n.T(i18n.CoreCardKeyDone), i18n.T(i18n.CoreCardKeyEdit))
 	}
 	if len(ic.links) > 0 {
-		keys = append(keys, "⏎ segue o link", "o ao lado")
+		keys = append(keys, i18n.T(i18n.CoreCardKeyFollow), i18n.T(i18n.CoreCardKeyBeside))
 	}
 	if len(lines) > rows {
-		keys = append(keys, "j/k rolam")
+		keys = append(keys, i18n.T(i18n.CoreCardKeyScroll))
 	}
-	keys = append(keys, "Esc fecha")
+	keys = append(keys, i18n.T(i18n.CoreCardKeyClose))
 	b.WriteString(dim.Render(truncate(strings.Join(keys, " · "), iw)))
 	box := lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(t.Accent).
 		Background(surfaceBg).Padding(0, 1).Width(w).Render(b.String())

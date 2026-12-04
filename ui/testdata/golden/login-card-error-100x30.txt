@@ -27,4 +27,4 @@
 
 
  ⏎ entrar   Tab ⇧Tab campo   ⌃t mostrar/ocultar senha   Esc cancelar
- SIGN IN  ~ · 1/4                                                                             local
+ ENTRAR  ~ · 1/4                                                                              local

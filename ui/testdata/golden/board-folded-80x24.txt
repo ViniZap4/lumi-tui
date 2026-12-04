@@ -21,4 +21,4 @@
    ▾ 2 abaixo            │                        │   │
  leitura · ⏎ K detalhes · H L J move · x conclui · i edita            arquivo 2
  h l coluna   j k Tab cartão   ⏎ K detalhes / link   H L J mover cartão   …
- READ  ▥ ~/sprint.md · coluna dobrada · za abre                           local
+ LEITURA  ▥ ~/sprint.md · coluna dobrada · za abre                        local

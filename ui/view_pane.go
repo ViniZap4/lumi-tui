@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/charmbracelet/lipgloss"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"github.com/vinizap/lumi/tui-client/image"
 	"github.com/vinizap/lumi/tui-client/theme"
 	"github.com/vinizap/lumi/tui-client/vim"
@@ -171,13 +172,13 @@ func (m Model) renderPane(p *notePane, w, h int, origin bool) []string {
 	}
 	view := p.modeLabel()
 	if p.view == viewSplit && p.previewFocus {
-		view += " (prévia)"
+		view += i18n.T(i18n.CorePreviewSuffix)
 	}
 	switch {
 	case p.cal != nil:
-		view = map[string]string{calMonth: "calendário", calWeek: "calendário · semana", calDay: "calendário · dia", calAgenda: "agenda"}[p.cal.mode]
+		view = i18n.T(map[string]i18n.Key{calMonth: i18n.CorePaneCalMonth, calWeek: i18n.CorePaneCalWeek, calDay: i18n.CorePaneCalDay, calAgenda: i18n.CorePaneAgenda}[p.cal.mode])
 	case p.proj != nil:
-		view = "projeto"
+		view = i18n.T(i18n.CorePaneProject)
 		if p.proj.tab != tabHome {
 			view += " · " + strings.ToLower(projTabLabels[p.proj.tab])
 		}

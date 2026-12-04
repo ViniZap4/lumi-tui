@@ -37,4 +37,4 @@
 
 
  - explorador   q início (q de novo sai)   gb livros   / buscar   space comandos   ? teclas   , ajustes
- HOME  001                                                                                                        local
+ INÍCIO  001                                                                                                      local

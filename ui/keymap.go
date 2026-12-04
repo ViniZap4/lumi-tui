@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"fmt"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -13,6 +12,7 @@ import (
 	"github.com/vinizap/lumi/tui-client/domain"
 	"github.com/vinizap/lumi/tui-client/editor"
 	"github.com/vinizap/lumi/tui-client/filesystem"
+	"github.com/vinizap/lumi/tui-client/i18n"
 )
 
 // The explorer keymap (yazi grammar, the same map as the web and Apple
@@ -125,7 +125,7 @@ func (m Model) globalKey(key string) (Model, tea.Cmd, bool) {
 // stepBook opens the previous/next book in registry order.
 func (m Model) stepBook(delta int) (Model, tea.Cmd) {
 	if m.bookMgr == nil {
-		return m, m.showToast("no books registered (lumi books link <dir>)", ToastInfo, 3*time.Second)
+		return m, m.showToast(i18n.T(i18n.CoreNoBooksRegistered), ToastInfo, 3*time.Second)
 	}
 	list := m.bookMgr.Registry()
 	if len(list) < 2 {
@@ -478,11 +478,11 @@ func (m Model) updateListPane(key string) (tea.Model, tea.Cmd) {
 	case "y":
 		if it, ok := m.currentItem(); ok {
 			if it.IsFolder {
-				return m, m.showToast("y copies notes; folders move with r or m", ToastInfo, 3*time.Second)
+				return m, m.showToast(i18n.T(i18n.CoreYankFolder), ToastInfo, 3*time.Second)
 			}
 			cp := it
 			m.yanked = &cp
-			return m, m.showToast("yanked “"+it.Name+"” — p pastes a copy", ToastInfo, 2*time.Second)
+			return m, m.showToast(i18n.T(i18n.CoreYanked, it.Name), ToastInfo, 2*time.Second)
 		}
 	case "p", "D":
 		src := m.yanked
@@ -492,11 +492,11 @@ func (m Model) updateListPane(key string) (tea.Model, tea.Cmd) {
 			}
 		}
 		if src == nil || src.Note == nil {
-			return m, m.showToast("nothing yanked (y on a note)", ToastInfo, 2*time.Second)
+			return m, m.showToast(i18n.T(i18n.CoreNothingYanked), ToastInfo, 2*time.Second)
 		}
 		n, err := pasteNote(src.Note, m.currentDir)
 		if err != nil {
-			return m, m.showToast("paste: "+err.Error(), ToastError, 4*time.Second)
+			return m, m.showToast(i18n.T(i18n.CorePasteErr, err.Error()), ToastError, 4*time.Second)
 		}
 		m.pendingSelect = n.Path
 		return m, m.loadItems
@@ -521,7 +521,7 @@ func (m Model) updateListPane(key string) (tea.Model, tea.Cmd) {
 		if it, ok := m.currentItem(); ok {
 			m.pendingSelect = it.Path
 		}
-		return m, tea.Batch(m.loadItems, m.showToast("refreshed", ToastInfo, time.Second))
+		return m, tea.Batch(m.loadItems, m.showToast(i18n.T(i18n.CoreRefreshed), ToastInfo, time.Second))
 	case "e", "i", "E":
 		// i/e: the default editor (Settings → Editor padrão); E: the other
 		if it, ok := m.currentItem(); ok && it.Note != nil {
@@ -562,13 +562,13 @@ func (m *Model) askDelete() {
 	if it.IsFolder {
 		empty, _ := filesystem.IsFolderEmpty(it.Path)
 		m.pendingDeleteFolder = it.Path
-		m.confirmMsg = fmt.Sprintf("delete folder “%s”?", it.Name)
+		m.confirmMsg = i18n.T(i18n.CoreDeleteFolderQ, it.Name)
 		if !empty {
-			m.confirmMsg = fmt.Sprintf("delete folder “%s” and everything in it?", it.Name)
+			m.confirmMsg = i18n.T(i18n.CoreDeleteFolderAllQ, it.Name)
 		}
 	} else if it.Note != nil {
 		m.pendingDeleteNote = it.Note
-		m.confirmMsg = fmt.Sprintf("delete “%s”?", it.Name)
+		m.confirmMsg = i18n.T(i18n.CoreDeleteQ, it.Name)
 	} else {
 		return
 	}
@@ -676,7 +676,7 @@ func (m Model) runCommand(id string) (tea.Model, tea.Cmd) {
 		return m.openFloatExplorer()
 	case "layout":
 		if !m.restoreLayout("") {
-			return m, m.showToast("nenhum layout salvo para este livro", ToastInfo, 2*time.Second)
+			return m, m.showToast(i18n.T(i18n.CoreNoLayout), ToastInfo, 2*time.Second)
 		}
 		m.closeOverlay()
 	case "filter":

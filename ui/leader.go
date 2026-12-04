@@ -18,6 +18,7 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/vinizap/lumi/tui-client/i18n"
 )
 
 // projectLeaderViews maps `Space P x` to a project view.
@@ -122,7 +123,7 @@ func (m Model) runLeaderCommand(id string) (tea.Model, tea.Cmd, bool) {
 		kind := strings.TrimPrefix(id, "new:")
 		if kind == "project" {
 			if !m.hasBook() {
-				return m, m.showToast("abra um livro primeiro (gb)", ToastInfo, 3*time.Second), true
+				return m, m.showToast(i18n.T(i18n.CoreOpenBookFirst), ToastInfo, 3*time.Second), true
 			}
 			m.showInput, m.inputMode, m.inputValue = true, id, ""
 			return m, nil, true
@@ -156,11 +157,11 @@ func (m Model) newSubmit(kind, value string) (tea.Model, tea.Cmd) {
 		_, err := m.runProjectOp(".", "project.create", map[string]any{"path": dir, "key": key, "name": name})
 		m.opRec = nil
 		if err != nil {
-			return m, m.showToast("novo projeto: "+err.Error(), ToastError, 4*time.Second)
+			return m, m.showToast(i18n.T(i18n.CoreNewProjectErr, err.Error()), ToastError, 4*time.Second)
 		}
 		tm, cmd := m.openProject("home", false, false)
 		if mm, ok := tm.(Model); ok {
-			mm.statusMsg = "projeto " + key + " criado em " + dir
+			mm.statusMsg = i18n.T(i18n.CoreProjectCreated, key, dir)
 			return mm, cmd
 		}
 		return tm, cmd

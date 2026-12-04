@@ -12,6 +12,7 @@ import (
 
 	"golang.org/x/text/unicode/norm"
 
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"github.com/vinizap/lumi/tui-client/image"
 )
 
@@ -25,12 +26,12 @@ import (
 func mediaChip(e image.Embed, width int, loading bool) string {
 	p := palette()
 	icon := embedIcon(e.Kind, p.ascii)
-	meta := []string{mediaKindWords[e.Kind]}
+	meta := []string{mediaKindWord(e.Kind)}
 	if s := embedSizeText(e.Size); s != "" {
 		meta = append(meta, s)
 	}
 	if a := alignWords[e.Align]; a != "" {
-		meta = append(meta, a)
+		meta = append(meta, i18n.T(a))
 	}
 	m := strings.Join(nonEmpty(meta), " · ")
 	if loading {
@@ -57,12 +58,25 @@ func mediaChip(e image.Embed, width int, loading bool) string {
 	return out
 }
 
-var mediaKindWords = map[image.Kind]string{
-	image.KindImage: "imagem", image.KindVideo: "vídeo", image.KindAudio: "áudio", image.KindPDF: "PDF",
-	image.KindYouTube: "YouTube", image.KindVimeo: "Vimeo", image.KindNote: "nota", image.KindLink: "arquivo",
+var mediaKindWords = map[image.Kind]i18n.Key{
+	image.KindImage: i18n.CoreMediaImage, image.KindVideo: i18n.CoreMediaVideo, image.KindAudio: i18n.CoreMediaAudio,
+	image.KindNote: i18n.CoreMediaNote, image.KindLink: i18n.CoreMediaFile,
 }
 
-var alignWords = map[string]string{"left": "esquerda", "center": "centro", "right": "direita"}
+// mediaKindNames are never translated (formats and services).
+var mediaKindNames = map[image.Kind]string{image.KindPDF: "PDF", image.KindYouTube: "YouTube", image.KindVimeo: "Vimeo"}
+
+func mediaKindWord(k image.Kind) string {
+	if n, ok := mediaKindNames[k]; ok {
+		return n
+	}
+	if w, ok := mediaKindWords[k]; ok {
+		return i18n.T(w)
+	}
+	return ""
+}
+
+var alignWords = map[string]i18n.Key{"left": i18n.CoreAlignLeft, "center": i18n.CoreAlignCenter, "right": i18n.CoreAlignRight}
 
 // embedSizeText is `480px`, `640×360px` or `100%×800px`.
 func embedSizeText(s *image.Size) string {

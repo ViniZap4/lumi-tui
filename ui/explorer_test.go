@@ -177,7 +177,7 @@ func TestDeleteInlineConfirm(t *testing.T) {
 	if !m.showConfirm || m.legendContext() != CtxConfirm {
 		t.Fatal("d did not ask")
 	}
-	if row := stripAnsi(m.renderLegendRow()); !strings.Contains(row, "delete “Two”?") {
+	if row := stripAnsi(m.renderLegendRow()); !strings.Contains(row, "apagar “Two”?") {
 		t.Fatalf("legend row = %q", row)
 	}
 	m = keys(t, m, "n")
@@ -468,7 +468,7 @@ func TestBooksBracketsSwitch(t *testing.T) {
 func TestStatusLineShowsBookSegment(t *testing.T) {
 	m, _, _ := newBooksModel(t)
 	line := stripAnsi(m.renderStatusLine())
-	if !strings.Contains(line, "EXPLORE") || !strings.Contains(line, "Alpha") {
+	if !strings.Contains(line, "EXPLORAR") || !strings.Contains(line, "Alpha") {
 		t.Fatalf("status = %q", line)
 	}
 }

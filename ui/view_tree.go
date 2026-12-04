@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"github.com/vinizap/lumi/tui-client/theme"
 )
 
@@ -183,7 +184,7 @@ func (m Model) renderTreeHeader() string {
 	pathRel := strings.TrimPrefix(m.currentDir, m.rootDir)
 	pathRel = strings.TrimPrefix(pathRel, string(filepath.Separator))
 
-	itemCount := fmt.Sprintf("%d items", len(m.items))
+	itemCount := i18n.N(i18n.CoreNItems, len(m.items))
 	count := lipgloss.NewStyle().
 		Foreground(mutedColor).
 		Render(itemCount)
@@ -512,7 +513,7 @@ func (m Model) renderFolderPreview(item Item, width, height, innerWidth int) str
 		s.WriteString(lipgloss.NewStyle().
 			Foreground(mutedColor).
 			Italic(true).
-			Render(fmt.Sprintf("   … %d more", total-maxPreview)))
+			Render(i18n.T(i18n.CoreNMore, total-maxPreview)))
 		s.WriteByte('\n')
 	}
 	return lipgloss.NewStyle().Width(width).Height(height).Render(s.String())

@@ -12,6 +12,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/mattn/go-runewidth"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"github.com/vinizap/lumi/tui-client/mermaid"
 	"github.com/vinizap/lumi/tui-client/theme"
 )
@@ -240,7 +241,7 @@ type appOpenedMsg struct {
 // openNoteInApp opens p's note in the app / web (gx on a diagram).
 func (m *Model) openNoteInApp(p *notePane) tea.Cmd {
 	path := p.buf.path
-	m.statusMsg = "abrindo o diagrama no app…"
+	m.statusMsg = i18n.T(i18n.CoreOpeningDiagram)
 	return func() tea.Msg {
 		out, err := openInAppFn(path)
 		return appOpenedMsg{out: out, err: err}
@@ -259,7 +260,7 @@ func (m Model) onAppOpened(msg appOpenedMsg) (Model, tea.Cmd) {
 		m.statusMsg = "lumi open: " + truncate(strings.TrimPrefix(first, "Error: "), 70)
 		return m, nil
 	}
-	m.statusMsg = "aberto: " + truncate(strings.TrimPrefix(first, "Opened "), 60)
+	m.statusMsg = i18n.T(i18n.CoreOpenedX, truncate(strings.TrimPrefix(first, "Opened "), 60))
 	return m, nil
 }
 

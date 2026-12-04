@@ -155,7 +155,7 @@ func TestDetect(t *testing.T) {
 func TestPlurals(t *testing.T) {
 	defer Set(Current())
 	Set(PtBR)
-	if N(DurDays, 0) != "0 dia" || N(DurDays, 1) != "1 dia" || N(DurDays, 2) != "2 dias" {
+	if N(DurDays, 0) != "0 dias" || N(DurDays, 1) != "1 dia" || N(DurDays, 2) != "2 dias" {
 		t.Fatalf("pt: %q %q %q", N(DurDays, 0), N(DurDays, 1), N(DurDays, 2))
 	}
 	Set(En)

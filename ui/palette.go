@@ -10,6 +10,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/vinizap/lumi/tui-client/filesystem"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"github.com/vinizap/lumi/tui-client/theme"
 )
 
@@ -27,6 +28,8 @@ const (
 type paletteEntry struct {
 	kind   paletteKind
 	label  string
+	lk     i18n.Key // a command's label, translated by paletteResults
+	alt    string   // the label in the other language (search only)
 	detail string
 	keys   string // shortcut shown at the right (commands)
 	id     string // command id / book index / note path
@@ -35,57 +38,57 @@ type paletteEntry struct {
 
 // paletteCommands is the command list (ids run by runCommand).
 var paletteCommands = []paletteEntry{
-	{kind: palCommand, label: "Início", detail: "inicio home", keys: "␣gh :inicio", id: "inicio"},
-	{kind: palCommand, label: "Agenda", detail: "agenda", keys: "␣da :agenda", id: "agenda"},
-	{kind: palCommand, label: "Calendário", detail: "calendario calendar", keys: "␣dc :calendario", id: "calendar"},
-	{kind: palCommand, label: "Nota de hoje", detail: "hoje daily diária", keys: "␣dh :hoje", id: "daily"},
-	{kind: palCommand, label: "Projeto", detail: "projeto project", keys: "␣Pp :projeto", id: "proj:home"},
-	{kind: palCommand, label: "Backlog", detail: "backlog projeto", keys: "␣Pb :backlog", id: "proj:backlog"},
-	{kind: palCommand, label: "Planejar sprint", detail: "plan planejar sprint", keys: "␣Pl", id: "proj:plan"},
-	{kind: palCommand, label: "Sprint", detail: "sprint projeto", keys: "␣Ps :sprint", id: "proj:sprint"},
-	{kind: palCommand, label: "Roadmap", detail: "roadmap projeto", keys: "␣Pr :roadmap", id: "proj:roadmap"},
-	{kind: palCommand, label: "Issues", detail: "issues projeto", keys: "␣Pi :issues", id: "proj:issues"},
-	{kind: palCommand, label: "Relatórios", detail: "relatorios reports projeto", keys: "␣Pg :relatorios", id: "proj:reports"},
-	{kind: palCommand, label: "Novo projeto", detail: "project new", keys: "␣np", id: "new:project"},
-	{kind: palCommand, label: "Novo sprint", detail: "sprint new", keys: "␣ns", id: "new:sprint"},
-	{kind: palCommand, label: "Novo marco", detail: "milestone new", keys: "␣nm", id: "new:milestone"},
-	{kind: palCommand, label: "Novo épico", detail: "epic new", keys: "␣ne", id: "new:epic"},
-	{kind: palCommand, label: "Nova issue", detail: "issue new", keys: "␣ni", id: "new:issue"},
-	{kind: palCommand, label: "Nova nota a partir de modelo…", detail: "template modelo new", keys: "␣nt", id: "template:new"},
-	{kind: palCommand, label: "Inserir modelo…", detail: "template modelo insert", keys: "␣it", id: "template:insert"},
-	{kind: palCommand, label: "Transformar tarefa em nota", detail: "task promote tarefa nota", keys: "␣tn", id: "task:promote"},
-	{kind: palCommand, label: "Marcar tarefa", detail: "task toggle tarefa", keys: "␣tt gt", id: "task:toggle"},
-	{kind: palCommand, label: "Status da tarefa…", detail: "task status", keys: "gS", id: "task:status"},
-	{kind: palCommand, label: "New note or folder", keys: "a", id: "create"},
-	{kind: palCommand, label: "Rename / move", keys: "r", id: "rename"},
-	{kind: palCommand, label: "Delete", keys: "d", id: "delete"},
-	{kind: palCommand, label: "Edit (default editor)", keys: "e i", id: "edit"},
-	{kind: palCommand, label: "Edit with the other editor (built-in ↔ $EDITOR)", keys: "E", id: "edit-other"},
-	{kind: palCommand, label: "View: reader", keys: ":reader", id: "view-reader"},
-	{kind: palCommand, label: "View: source (built-in vim editor)", keys: ":source", id: "view-source"},
-	{kind: palCommand, label: "View: source + preview", keys: ":preview", id: "view-preview"},
-	{kind: palCommand, label: "View: kanban board", keys: ":board", id: "view-board"},
-	{kind: palCommand, label: "Split vertically", keys: "⌃w v", id: "vsplit"},
-	{kind: palCommand, label: "Split horizontally", keys: "⌃w s", id: "hsplit"},
-	{kind: palCommand, label: "Zoom pane (toggle)", keys: "⌃w z :zoom", id: "zoom"},
-	{kind: palCommand, label: "Explore notes (floating explorer)", keys: "- :explore", id: "float"},
-	{kind: palCommand, label: "Restore the last pane layout", keys: ":layout", id: "layout"},
-	{kind: palCommand, label: "Accounts and servers (sign in / out)", keys: "ga", id: "accounts"},
-	{kind: palCommand, label: "Filter this folder", keys: "/", id: "filter"},
-	{kind: palCommand, label: "Search note contents", keys: "", id: "search"},
-	{kind: palCommand, label: "Refresh", keys: "R", id: "refresh"},
-	{kind: palCommand, label: "Toggle preview column", keys: "zp", id: "preview"},
-	{kind: palCommand, label: "Toggle hidden files", keys: ".", id: "hidden"},
-	{kind: palCommand, label: "Toggle command legend", keys: "", id: "legend"},
-	{kind: palCommand, label: "Modo zen (no legend / status line)", keys: "<leader>z :zen", id: "zen"},
-	{kind: palCommand, label: "Go to book root", keys: "~", id: "root"},
-	{kind: palCommand, label: "Livros — trocar de livro", detail: "books livros trocar switch", keys: "gb", id: "books"},
-	{kind: palCommand, label: "Sync details", keys: "gs", id: "sync"},
-	{kind: palCommand, label: "Previous book", keys: "[", id: "prevbook"},
-	{kind: palCommand, label: "Next book", keys: "]", id: "nextbook"},
-	{kind: palCommand, label: "Settings", keys: ",", id: "settings"},
-	{kind: palCommand, label: "Keys (help)", keys: "?", id: "help"},
-	{kind: palCommand, label: "Quit", keys: "q", id: "quit"},
+	{kind: palCommand, lk: i18n.PalInicio, detail: "inicio home", keys: "␣gh :inicio", id: "inicio"},
+	{kind: palCommand, lk: i18n.PalAgenda, detail: "agenda", keys: "␣da :agenda", id: "agenda"},
+	{kind: palCommand, lk: i18n.PalCalendar, detail: "calendario calendar", keys: "␣dc :calendario", id: "calendar"},
+	{kind: palCommand, lk: i18n.PalDaily, detail: "hoje daily diária", keys: "␣dh :hoje", id: "daily"},
+	{kind: palCommand, lk: i18n.PalProjHome, detail: "projeto project", keys: "␣Pp :projeto", id: "proj:home"},
+	{kind: palCommand, lk: i18n.PalProjBacklog, detail: "backlog projeto", keys: "␣Pb :backlog", id: "proj:backlog"},
+	{kind: palCommand, lk: i18n.PalProjPlan, detail: "plan planejar sprint", keys: "␣Pl", id: "proj:plan"},
+	{kind: palCommand, lk: i18n.PalProjSprint, detail: "sprint projeto", keys: "␣Ps :sprint", id: "proj:sprint"},
+	{kind: palCommand, lk: i18n.PalProjRoadmap, detail: "roadmap projeto", keys: "␣Pr :roadmap", id: "proj:roadmap"},
+	{kind: palCommand, lk: i18n.PalProjIssues, detail: "issues projeto", keys: "␣Pi :issues", id: "proj:issues"},
+	{kind: palCommand, lk: i18n.PalProjReports, detail: "relatorios reports projeto", keys: "␣Pg :relatorios", id: "proj:reports"},
+	{kind: palCommand, lk: i18n.PalNewProject, detail: "project new", keys: "␣np", id: "new:project"},
+	{kind: palCommand, lk: i18n.PalNewSprint, detail: "sprint new", keys: "␣ns", id: "new:sprint"},
+	{kind: palCommand, lk: i18n.PalNewMilestone, detail: "milestone new", keys: "␣nm", id: "new:milestone"},
+	{kind: palCommand, lk: i18n.PalNewEpic, detail: "epic new", keys: "␣ne", id: "new:epic"},
+	{kind: palCommand, lk: i18n.PalNewIssue, detail: "issue new", keys: "␣ni", id: "new:issue"},
+	{kind: palCommand, lk: i18n.PalTemplateNew, detail: "template modelo new", keys: "␣nt", id: "template:new"},
+	{kind: palCommand, lk: i18n.PalTemplateInsert, detail: "template modelo insert", keys: "␣it", id: "template:insert"},
+	{kind: palCommand, lk: i18n.PalTaskPromote, detail: "task promote tarefa nota", keys: "␣tn", id: "task:promote"},
+	{kind: palCommand, lk: i18n.PalTaskToggle, detail: "task toggle tarefa", keys: "␣tt gt", id: "task:toggle"},
+	{kind: palCommand, lk: i18n.PalTaskStatus, detail: "task status", keys: "gS", id: "task:status"},
+	{kind: palCommand, lk: i18n.PalCreate, keys: "a", id: "create"},
+	{kind: palCommand, lk: i18n.PalRename, keys: "r", id: "rename"},
+	{kind: palCommand, lk: i18n.PalDelete, keys: "d", id: "delete"},
+	{kind: palCommand, lk: i18n.PalEdit, keys: "e i", id: "edit"},
+	{kind: palCommand, lk: i18n.PalEditOther, keys: "E", id: "edit-other"},
+	{kind: palCommand, lk: i18n.PalViewReader, keys: ":reader", id: "view-reader"},
+	{kind: palCommand, lk: i18n.PalViewSource, keys: ":source", id: "view-source"},
+	{kind: palCommand, lk: i18n.PalViewPreview, keys: ":preview", id: "view-preview"},
+	{kind: palCommand, lk: i18n.PalViewBoard, keys: ":board", id: "view-board"},
+	{kind: palCommand, lk: i18n.PalVsplit, keys: "⌃w v", id: "vsplit"},
+	{kind: palCommand, lk: i18n.PalHsplit, keys: "⌃w s", id: "hsplit"},
+	{kind: palCommand, lk: i18n.PalZoom, keys: "⌃w z :zoom", id: "zoom"},
+	{kind: palCommand, lk: i18n.PalFloat, keys: "- :explore", id: "float"},
+	{kind: palCommand, lk: i18n.PalLayout, keys: ":layout", id: "layout"},
+	{kind: palCommand, lk: i18n.PalAccounts, keys: "ga", id: "accounts"},
+	{kind: palCommand, lk: i18n.PalFilter, keys: "/", id: "filter"},
+	{kind: palCommand, lk: i18n.PalSearch, keys: "", id: "search"},
+	{kind: palCommand, lk: i18n.PalRefresh, keys: "R", id: "refresh"},
+	{kind: palCommand, lk: i18n.PalPreview, keys: "zp", id: "preview"},
+	{kind: palCommand, lk: i18n.PalHidden, keys: ".", id: "hidden"},
+	{kind: palCommand, lk: i18n.PalLegend, keys: "", id: "legend"},
+	{kind: palCommand, lk: i18n.PalZen, keys: "<leader>z :zen", id: "zen"},
+	{kind: palCommand, lk: i18n.PalRoot, keys: "~", id: "root"},
+	{kind: palCommand, lk: i18n.PalBooks, detail: "books livros trocar switch", keys: "gb", id: "books"},
+	{kind: palCommand, lk: i18n.PalSync, keys: "gs", id: "sync"},
+	{kind: palCommand, lk: i18n.PalPrevbook, keys: "[", id: "prevbook"},
+	{kind: palCommand, lk: i18n.PalNextbook, keys: "]", id: "nextbook"},
+	{kind: palCommand, lk: i18n.PalSettings, keys: ",", id: "settings"},
+	{kind: palCommand, lk: i18n.PalHelp, keys: "?", id: "help"},
+	{kind: palCommand, lk: i18n.PalQuit, keys: "q", id: "quit"},
 }
 
 // collectNotes walks the book for the palette (skipping dot dirs).
@@ -122,11 +125,19 @@ func (m Model) paletteResults() []paletteEntry {
 	cmdsOnly := strings.HasPrefix(q, ":")
 	q = strings.TrimSpace(strings.TrimPrefix(q, ":"))
 	var all []paletteEntry
-	all = append(all, paletteCommands...)
+	for _, c := range paletteCommands {
+		c.label = i18n.T(c.lk)
+		// the other language's label stays searchable
+		c.alt = i18n.TIn(i18n.PtBR, c.lk)
+		if i18n.IsPT() {
+			c.alt = i18n.TIn(i18n.En, c.lk)
+		}
+		all = append(all, c)
+	}
 	if !cmdsOnly {
 		if m.bookMgr != nil {
 			for i, b := range m.bookMgr.Registry() {
-				all = append(all, paletteEntry{kind: palBook, label: b.Name, detail: "book", id: strconv.Itoa(i)})
+				all = append(all, paletteEntry{kind: palBook, label: b.Name, detail: i18n.T(i18n.PalTagBook), id: strconv.Itoa(i)})
 			}
 		}
 		all = append(all, m.paletteNotes...)
@@ -136,6 +147,11 @@ func (m Model) paletteResults() []paletteEntry {
 		s := fuzzyScore(q, e.label)
 		if d := fuzzyScore(q, e.detail+"/"+e.label); d-5 > s {
 			s = d - 5
+		}
+		if e.alt != "" {
+			if a := fuzzyScore(q, e.alt); a-5 > s {
+				s = a - 5
+			}
 		}
 		if s < 0 {
 			continue
@@ -247,14 +263,18 @@ func (m Model) renderPalette() string {
 	if m.paletteCursor >= rows {
 		start = m.paletteCursor - rows + 1
 	}
+	tagW := 4
+	for _, k := range []i18n.Key{i18n.PalTagCmd, i18n.PalTagBook, i18n.PalTagNote} {
+		tagW = max(tagW, lipgloss.Width(i18n.T(k)))
+	}
 	if len(res) == 0 {
-		s.WriteString(lipgloss.NewStyle().Foreground(t.TextDim).Render("  nothing matches"))
+		s.WriteString(lipgloss.NewStyle().Foreground(t.TextDim).Render("  " + i18n.T(i18n.PalNothing)))
 	}
 	for i := start; i < len(res) && i < start+rows; i++ {
 		e := res[i]
-		tag := map[paletteKind]string{palCommand: "cmd ", palBook: "book", palNote: "note"}[e.kind]
+		tag := padRight(i18n.T(map[paletteKind]i18n.Key{palCommand: i18n.PalTagCmd, palBook: i18n.PalTagBook, palNote: i18n.PalTagNote}[e.kind]), tagW)
 		if e.kind == palNote {
-			tag = padRight(kindOf(e.id).glyph()+" ", 4)
+			tag = padRight(kindOf(e.id).glyph()+" ", tagW)
 		}
 		right := e.keys
 		if e.kind != palCommand {
@@ -264,7 +284,7 @@ func (m Model) renderPalette() string {
 			}
 		}
 		left := lipgloss.NewStyle().Foreground(t.TextDim).Render(tag) + "  " + e.label
-		lw := 6 + lipgloss.Width(e.label)
+		lw := tagW + 2 + lipgloss.Width(e.label)
 		rw := lipgloss.Width(right)
 		var line string
 		if lw+rw+2 <= inner {

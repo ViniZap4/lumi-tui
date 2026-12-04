@@ -6,6 +6,7 @@ import (
 
 	"github.com/charmbracelet/lipgloss"
 	"github.com/vinizap/lumi/tui-client/books"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"github.com/vinizap/lumi/tui-client/theme"
 )
 
@@ -14,10 +15,10 @@ import (
 // floating explorer opens over it on arrival.
 
 // notesButton is the top-line explorer button (mouse; also `-`).
-const notesButton = " ≡ notas "
+func notesButton() string { return i18n.T(i18n.CoreNotesButton) }
 
 // notesButtonWidth is its width in columns (the click target).
-var notesButtonWidth = lipgloss.Width(notesButton)
+var notesButtonWidth = lipgloss.Width(notesButton())
 
 // renderNotesButton paints the button; lit while the overlay is open.
 func (m Model) renderNotesButton() string {
@@ -26,7 +27,7 @@ func (m Model) renderNotesButton() string {
 	if m.floatExp {
 		st = st.Foreground(t.Background).Background(t.Accent).Reverse(mono)
 	}
-	return st.Render(notesButton)
+	return st.Render(notesButton())
 }
 
 // bookName is the active book's name (the folder name otherwise).
@@ -81,12 +82,13 @@ func (m Model) renderHome() string {
 	state := m.syncGlyph(st) + " " + lipgloss.NewStyle().Foreground(stateColor(st)).Render(st.Label())
 	n := bookNoteCount(m.rootDir)
 	if n >= 0 {
-		state += faint.Render(" · " + plural(n, "nota", "notas"))
+		state += faint.Render(" · " + i18n.N(i18n.CoreNNotes, n))
 	}
 	type way struct{ k, label string }
-	ways := []way{{"-", "explorador"}, {"Esc", "início"}, {"gb", "livros"}, {"Space", "comandos"}, {"?", "atalhos"}}
+	ways := []way{{"-", i18n.T(i18n.CoreWayExplorer)}, {"Esc", i18n.T(i18n.CoreWayHome)}, {"gb", i18n.T(i18n.CoreWayBooks)},
+		{"Space", i18n.T(i18n.CoreWayCommands)}, {"?", i18n.T(i18n.CoreWayKeys)}}
 	if n == 0 {
-		ways = append([]way{{"a", "cria uma nota"}}, ways...)
+		ways = append([]way{{"a", i18n.T(i18n.CoreWayCreate)}}, ways...)
 	}
 	// the ways out, wrapped on " · " to the width (80×24 and narrower)
 	var outs []string

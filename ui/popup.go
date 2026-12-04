@@ -13,6 +13,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"github.com/vinizap/lumi/tui-client/theme"
 )
 
@@ -124,11 +125,11 @@ func (m Model) renderPopup() string {
 		}
 		rows = append(rows, line)
 	}
-	foot := "j k mover · ⏎ escolher · Esc fechar"
+	foot := i18n.T(i18n.CorePopupFoot)
 	if p.status {
-		foot = "símbolo escolhe · ! ? * marca · 0 limpa · Esc"
+		foot = i18n.T(i18n.CorePopupStatusFoot)
 		if p.mod != "" {
-			foot = "marca " + p.mod + " · " + foot
+			foot = i18n.T(i18n.CorePopupMark, p.mod, foot)
 		}
 	}
 	if pv := p.items[p.cur].preview; pv != "" {

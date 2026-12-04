@@ -21,4 +21,4 @@ a◫ Diário  este aparelho ▫ ▴
 │                                                                              │
 │ ⏎ abrir aqui  ⌃v ⌃s abrir ao lado  j k mover  h l pasta  a novo  …   0 itens │
 ╰──────────────────────────────────────────────────────────────────────────────╯
- BOOKS  livros                                             ▫ não ligado  Diário
+ LIVROS  livros                                            ▫ não ligado  Diário

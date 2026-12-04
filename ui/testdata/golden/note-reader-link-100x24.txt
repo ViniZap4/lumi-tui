@@ -21,4 +21,4 @@
 
 
  h j k l cursor   v V ⌃v selecionar   y yy copiar   ⏎ gf seguir link   Tab próximo link   …
- READ  ▤ ~/one.md · Ln 4 Col 5 · 100% · link 1/2: two                                         local
+ LEITURA  ▤ ~/one.md · Ln 4 Col 5 · 100% · link 1/2: two                                      local

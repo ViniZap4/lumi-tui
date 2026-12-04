@@ -7,6 +7,7 @@ import (
 
 	"github.com/charmbracelet/lipgloss"
 	"github.com/vinizap/lumi/tui-client/filesystem"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"github.com/vinizap/lumi/tui-client/theme"
 )
 
@@ -209,7 +210,7 @@ func (m Model) navPreviewCol(width, height int) string {
 		if len(subFolders) > 0 || len(notes) > 0 {
 			s.WriteString(lipgloss.NewStyle().
 				Foreground(mutedColor).
-				Render(fmt.Sprintf(" %d items", len(subFolders)+len(notes))))
+				Render(" " + i18n.N(i18n.CoreNItems, len(subFolders)+len(notes))))
 			s.WriteString("\n\n")
 
 			count := 0
@@ -232,7 +233,7 @@ func (m Model) navPreviewCol(width, height int) string {
 				count++
 			}
 		} else {
-			s.WriteString(DimItemStyle.Render(" (empty folder)"))
+			s.WriteString(DimItemStyle.Render(i18n.T(i18n.CoreEmptyFolder)))
 		}
 	} else if item.Note != nil {
 		s.WriteString(lipgloss.NewStyle().

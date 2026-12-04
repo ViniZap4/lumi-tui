@@ -13,6 +13,7 @@ import (
 
 	"github.com/charmbracelet/lipgloss"
 	"github.com/vinizap/lumi/tui-client/filesystem"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"github.com/vinizap/lumi/tui-client/image"
 	"github.com/vinizap/lumi/tui-client/theme"
 	"github.com/vinizap/lumi/tui-client/transclude"
@@ -296,7 +297,7 @@ func (tr *transcluder) embed(c *proseCache, e image.Embed, line, from string, wi
 	}
 	if !ok {
 		trace("missing")
-		return chip("não encontrado: "+e.Src, t.TextDim)
+		return chip(i18n.T(i18n.CoreNotFoundX, e.Src), t.TextDim)
 	}
 	trace("ok")
 	box := width
@@ -392,7 +393,7 @@ func (m *Model) jumpToAnchor(p *notePane, sub string) bool {
 	}
 	line, ok := transclude.Locate(p.buf.eng.Text(), sub)
 	if !ok {
-		m.statusMsg = "não encontrado: #" + sub
+		m.statusMsg = i18n.T(i18n.CoreNotFoundX, "#"+sub)
 		return false
 	}
 	pos := vim.Pos{Line: line}

@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -16,6 +17,7 @@ import (
 	"github.com/vinizap/lumi/tui-client/config"
 	"github.com/vinizap/lumi/tui-client/domain"
 	"github.com/vinizap/lumi/tui-client/filesystem"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"github.com/vinizap/lumi/tui-client/kanban"
 	"github.com/vinizap/lumi/tui-client/vim"
 )
@@ -36,7 +38,7 @@ const (
 )
 
 func (v paneView) String() string {
-	return [...]string{"leitura", "fonte", "fonte+prévia", "quadro", "canvas"}[v]
+	return i18n.T([...]i18n.Key{i18n.CoreViewReading, i18n.CoreViewSource, i18n.CoreViewSplit, i18n.CoreViewBoard, i18n.CoreViewCanvas}[v])
 }
 
 // noteBuffer is one open note: the editor engine and save state.
@@ -262,7 +264,7 @@ func (m *Model) openNoteIn(note *domain.Note, how string) tea.Cmd {
 	}
 	b, err := m.bufferFor(note)
 	if err != nil {
-		return m.showToast("abrir: "+err.Error(), ToastError, 4*time.Second)
+		return m.showToast(i18n.T(i18n.CoreOpenErr, err.Error()), ToastError, 4*time.Second)
 	}
 	p := &notePane{buf: b, view: m.defaultView(b), link: -1}
 	var cmd tea.Cmd
@@ -487,7 +489,7 @@ func (m *Model) saveBuffer(b *noteBuffer) tea.Cmd {
 	_, disk, err := filesystem.ReadRaw(b.path)
 	if err != nil && !os.IsNotExist(err) {
 		b.saveErr = err.Error()
-		return m.showToast("salvar: "+err.Error(), ToastError, 4*time.Second)
+		return m.showToast(i18n.T(i18n.CoreSaveErr, err.Error()), ToastError, 4*time.Second)
 	}
 	var notice tea.Cmd
 	if err == nil && disk != b.savedBody && disk != body {
@@ -496,15 +498,15 @@ func (m *Model) saveBuffer(b *noteBuffer) tea.Cmd {
 			cur := b.eng.Cursor()
 			b.eng.SetText(merged)
 			b.eng.SetCursor(cur)
-			notice = m.showToast("nota mudou no servidor — edições combinadas", ToastInfo, 3*time.Second)
+			notice = m.showToast(i18n.T(i18n.CoreServerMerged), ToastInfo, 3*time.Second)
 		} else {
 			cp, cerr := writeConflictCopy(b.path, body)
 			if cerr != nil {
-				return m.showToast("conflito: "+cerr.Error(), ToastError, 5*time.Second)
+				return m.showToast(i18n.T(i18n.CoreConflictErr, cerr.Error()), ToastError, 5*time.Second)
 			}
 			b.eng.SetText(disk)
 			b.savedBody, b.savedGen = disk, b.eng.Gen()
-			return m.showToast("conflito: sua versão ficou em "+filepath.Base(cp), ToastError, 6*time.Second)
+			return m.showToast(i18n.T(i18n.CoreConflictCopy, filepath.Base(cp)), ToastError, 6*time.Second)
 		}
 	}
 	if body == b.savedBody && err == nil && disk == body {
@@ -513,7 +515,7 @@ func (m *Model) saveBuffer(b *noteBuffer) tea.Cmd {
 	}
 	if err := filesystem.WriteBody(b.path, body, true, saveNow()); err != nil {
 		b.saveErr = err.Error()
-		return m.showToast("salvar: "+err.Error(), ToastError, 4*time.Second)
+		return m.showToast(i18n.T(i18n.CoreSaveErr, err.Error()), ToastError, 4*time.Second)
 	}
 	b.saveErr = ""
 	b.savedBody, b.savedGen = body, b.eng.Gen()
@@ -532,10 +534,10 @@ func (m *Model) saveCanvas(b *noteBuffer, text string) tea.Cmd {
 	var warn tea.Cmd
 	if _, err := canvas.Parse([]byte(text)); err != nil {
 		// the server tolerates invalid JSON mid-edit; say so and save
-		warn = m.showToast("canvas com JSON inválido (salvo assim mesmo)", ToastInfo, 3*time.Second)
+		warn = m.showToast(i18n.T(i18n.CoreCanvasBadJSON), ToastInfo, 3*time.Second)
 	}
 	if err := atomicWrite(b.path, []byte(text)); err != nil {
-		return m.showToast("salvar: "+err.Error(), ToastError, 4*time.Second)
+		return m.showToast(i18n.T(i18n.CoreSaveErr, err.Error()), ToastError, 4*time.Second)
 	}
 	b.savedBody, b.savedGen = text, b.eng.Gen()
 	m.localEdit()
@@ -571,7 +573,7 @@ func writeConflictCopy(path, body string) (string, error) {
 			return p, atomicWrite(p, []byte(strings.TrimRight(body, "\n")+"\n"))
 		}
 	}
-	return "", fmt.Errorf("too many conflict copies")
+	return "", errors.New(i18n.T(i18n.CoreTooManyConflicts))
 }
 
 // merge3 merges ours and theirs (both edited from base) when their

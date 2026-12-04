@@ -21,4 +21,4 @@
                           │                         │
  leitura · ⏎ K detalhes · H L J move · x conclui · i edita
  x concluir   i editar   ⏎ o abrir o link   j k rolar   Esc q fechar
- CARD  ▥ ~/sprint.md                                                      local
+ CARTÃO  ▥ ~/sprint.md                                                    local
