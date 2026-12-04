@@ -18,7 +18,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/vinizap/lumi/tui-client/i18n"
 	"io"
 	"net/http"
 	"net/url"
@@ -35,6 +34,7 @@ import (
 
 	"github.com/vinizap/lumi/tui-client/account"
 	"github.com/vinizap/lumi/tui-client/books"
+	"github.com/vinizap/lumi/tui-client/i18n"
 )
 
 func aiUsage() string { return i18n.T(i18n.CliUsageAi) }
@@ -70,7 +70,7 @@ func openControllingTTY() (*ttyHandle, error) {
 		if !term.IsTerminal(int(in.Fd())) {
 			in.Close()
 			out.Close()
-			return nil, errors.New("CONIN$ não é um terminal")
+			return nil, errors.New(i18n.T(i18n.CliAINotTerminalConin))
 		}
 		return &ttyHandle{in: in, out: out, closer: func() { in.Close(); out.Close() }}, nil
 	}
@@ -80,7 +80,7 @@ func openControllingTTY() (*ttyHandle, error) {
 	}
 	if !term.IsTerminal(int(f.Fd())) {
 		f.Close()
-		return nil, errors.New("/dev/tty não é um terminal")
+		return nil, errors.New(i18n.T(i18n.CliAINotTerminalTTY))
 	}
 	return &ttyHandle{in: f, out: f, closer: func() { f.Close() }}, nil
 }
@@ -111,7 +111,7 @@ func parseAIFlags(args []string) (*aiOpts, *cliErr) {
 				return val, nil
 			}
 			if i+1 >= len(args) {
-				return "", usageErr("%s precisa de um valor", name)
+				return "", usageErrK(i18n.CliErrFlagNeedsValuePT, name)
 			}
 			i++
 			return args[i], nil
@@ -138,13 +138,13 @@ func parseAIFlags(args []string) (*aiOpts, *cliErr) {
 			o.yes = true
 			continue
 		case "--token":
-			return nil, usageErr("lumi ai usa a sua sessão; tokens nunca vêm da linha de comando")
+			return nil, usageErrK(i18n.CliAISessionOnly)
 		case "--server", "--account", "--name", "--runtime", "--provider", "--ttl", "--consent", "--out", "--book", "--scope":
 			if v, cerr = next(); cerr != nil {
 				return nil, cerr
 			}
 		default:
-			return nil, usageErr("opção desconhecida %q (lumi ai --help)", a)
+			return nil, usageErrK(i18n.CliAIUnknownOpt, a)
 		}
 		switch name {
 		case "--server":
@@ -174,10 +174,10 @@ func parseAIFlags(args []string) (*aiOpts, *cliErr) {
 		}
 	}
 	if o.save && o.noSave {
-		return nil, usageErr("--save e --no-save juntos")
+		return nil, usageErrK(i18n.CliAISaveBoth)
 	}
 	if o.allBooks && len(o.books) > 0 {
-		return nil, usageErr("--book e --all-books juntos")
+		return nil, usageErrK(i18n.CliAIBookBoth)
 	}
 	return o, nil
 }
@@ -227,7 +227,7 @@ func runAICmd(args []string, stdout, stderr io.Writer) int {
 	case "consent export":
 		return aiConsentExport(o, stdout, stderr)
 	}
-	return emit(stdout, stderr, o.jsonOut, nil, usageErr("verbo desconhecido %q (lumi ai --help)", verb), nil)
+	return emit(stdout, stderr, o.jsonOut, nil, usageErrK(i18n.CliAIUnknownVerb, verb), nil)
 }
 
 // ---- session ------------------------------------------------------------------
@@ -236,14 +236,14 @@ func runAICmd(args []string, stdout, stderr io.Writer) int {
 func aiBook(ref string) (*books.Book, *cliErr) {
 	st, err := books.Open()
 	if err != nil {
-		return nil, newCliErr("internal", "books.yaml: "+err.Error(), nil)
+		return nil, newCliErrK("internal", i18n.CliBooksYamlErr, nil, err.Error())
 	}
 	b := st.Registry.Find(ref)
 	if b == nil {
-		return nil, newCliErr("not_found", "nenhum livro chamado "+quote(ref)+" (lumi books list)", nil)
+		return nil, newCliErrK("not_found", i18n.CliAINoBookNamed, nil, quote(ref))
 	}
 	if !b.IsBound() || b.VaultID == "" {
-		return nil, usageErr("o livro %s é local: a IA de livros locais roda só neste aparelho, sem token", quote(b.Name))
+		return nil, usageErrK(i18n.CliAILocalBook, quote(b.Name))
 	}
 	cp := *b
 	return &cp, nil
@@ -260,13 +260,13 @@ func aiSessionFor(o *aiOpts, bs []*books.Book) (*opSession, *cliErr) {
 				user = b.Account
 			}
 		} else if serverKey(server) != serverKey(b.ServerURL) {
-			return nil, usageErr("os livros são de servidores diferentes (%s, %s): um token vale para um servidor", server, b.ServerURL)
+			return nil, usageErrK(i18n.CliAIDifferentServers, server, b.ServerURL)
 		}
 	}
 	if server == "" {
 		f, err := account.Load()
 		if err != nil {
-			return nil, newCliErr("internal", "accounts.yaml: "+err.Error(), nil)
+			return nil, newCliErrK("internal", i18n.CliAccountsYamlErr, nil, err.Error())
 		}
 		seen := map[string]bool{}
 		var servers []string
@@ -278,12 +278,12 @@ func aiSessionFor(o *aiOpts, bs []*books.Book) (*opSession, *cliErr) {
 		}
 		switch len(servers) {
 		case 0:
-			return nil, newCliErr("auth", "nenhuma sessão neste terminal: rode lumi login <servidor>", nil)
+			return nil, newCliErrK("auth", i18n.CliAINoSession, nil)
 		case 1:
 			server = servers[0]
 		default:
 			sort.Strings(servers)
-			return nil, usageErr("há sessões em vários servidores (%s): diga --server URL", strings.Join(servers, ", "))
+			return nil, usageErrK(i18n.CliAIManyServers, strings.Join(servers, ", "))
 		}
 	}
 	return sessionFor(server, user)
@@ -309,7 +309,7 @@ func aiCall(s *opSession, method, path string, body, out any) *cliErr {
 	}
 	if out != nil && len(data) > 0 {
 		if err := json.Unmarshal(data, out); err != nil {
-			return newCliErr("internal", "resposta ilegível: "+err.Error(), nil)
+			return newCliErrK("internal", i18n.CliBadResponse, nil, err.Error())
 		}
 	}
 	return nil
@@ -358,7 +358,7 @@ func (v agentTokenView) booksText(names map[string]string) string {
 	switch b := v.Books.(type) {
 	case string:
 		if b == "*" {
-			return "todos os livros"
+			return i18n.T(i18n.CliAIAllBooks)
 		}
 		return b
 	case []any:
@@ -378,7 +378,7 @@ func parseTTL(s string) (int, *cliErr) {
 	}
 	n, err := strconv.Atoi(strings.TrimSuffix(strings.ToLower(strings.TrimSpace(s)), "d"))
 	if err != nil || n < 1 || n > 365 {
-		return 0, usageErr("--ttl %q: use dias, de 1d a 365d (ex.: 90d)", s)
+		return 0, usageErrK(i18n.CliAIBadTTL, s)
 	}
 	return n, nil
 }
@@ -388,20 +388,20 @@ var validScopes = map[string]bool{"read": true, "write": true, "destructive": tr
 func aiTokenCreate(o *aiOpts, stdout, stderr io.Writer) int {
 	fail := func(c *cliErr) int { return emit(stdout, stderr, o.jsonOut, nil, c, nil) }
 	if strings.TrimSpace(o.name) == "" {
-		return fail(usageErr("diga --name (ex.: --name \"Claude Code no Mac\")"))
+		return fail(usageErrK(i18n.CliAINeedsName))
 	}
 	if o.runtime == "" {
 		o.runtime = "mcp"
 	}
 	if len(o.books) == 0 && !o.allBooks {
-		return fail(usageErr("diga quais livros o token alcança: --book B (repetível) ou --all-books"))
+		return fail(usageErrK(i18n.CliAINeedsBooks))
 	}
 	if len(o.scopes) == 0 {
 		o.scopes = []string{"write"}
 	}
 	for _, s := range o.scopes {
 		if !validScopes[s] {
-			return fail(usageErr("--scope %q: use read, write ou destructive", s))
+			return fail(usageErrK(i18n.CliAIBadScope, s))
 		}
 	}
 	days, cerr := parseTTL(o.ttl)
@@ -411,7 +411,7 @@ func aiTokenCreate(o *aiOpts, stdout, stderr io.Writer) int {
 	switch o.consent {
 	case "", "always", "once", "never", "skip":
 	default:
-		return fail(usageErr("--consent: always, once, never ou skip"))
+		return fail(usageErrK(i18n.CliAIBadConsentFlag))
 	}
 	var bs []*books.Book
 	var ids []string
@@ -447,7 +447,7 @@ func aiTokenCreate(o *aiOpts, stdout, stderr io.Writer) int {
 		return fail(cerr)
 	}
 	if !strings.HasPrefix(res.Token, "lpk_") {
-		return fail(newCliErr("internal", "o servidor não devolveu um token lpk_", nil))
+		return fail(newCliErrK("internal", i18n.CliAINoTokenReturned, nil))
 	}
 	// the secret: once, on stdout (JSON mode: inside the envelope)
 	info := stderr
@@ -456,24 +456,24 @@ func aiTokenCreate(o *aiOpts, stdout, stderr io.Writer) int {
 	}
 	names := bookNames()
 	v := res.AgentToken
-	fmt.Fprintf(info, "token %q criado (%s…, %s, escopo %s, %s, vence em %s). Ele aparece só agora.\n",
+	fmt.Fprintf(info, i18n.T(i18n.CliAITokenCreated),
 		v.Name, v.Prefix, v.Origin, strings.Join(v.Scope, ","), v.booksText(names), v.ExpiresAt.Local().Format("2006-01-02"))
 
 	saved := ""
 	if o.runtime == "mcp" {
 		save := o.save
 		if !save && !o.noSave && aiInteractiveIn() {
-			save = askYesNo(info, "Gravar em ~/.config/lumi/agent-tokens.yaml para o lumi mcp usar? [S/n] ", true)
+			save = askYesNo(info, i18n.T(i18n.CliAISavePrompt), true)
 		}
 		if save {
 			p, err := saveAgentToken(s.server, res.Token)
 			if err != nil {
-				return fail(newCliErr("internal", "não consegui gravar o token: "+err.Error(), nil))
+				return fail(newCliErrK("internal", i18n.CliAISaveFailed, nil, err.Error()))
 			}
 			saved = p
-			fmt.Fprintf(info, "gravado em %s (0600). Agora: claude mcp add lumi -- lumi mcp\n", p)
+			fmt.Fprintf(info, i18n.T(i18n.CliAISavedAt), p)
 		} else if !o.jsonOut {
-			fmt.Fprintln(info, "não gravado: guarde o token acima (ou rode de novo com --save).")
+			fmt.Fprintln(info, i18n.T(i18n.CliAINotSaved))
 		}
 	}
 
@@ -500,7 +500,7 @@ func aiTokenCreate(o *aiOpts, stdout, stderr io.Writer) int {
 			}
 			consents = append(consents, row)
 		}
-		fmt.Fprintf(info, "consentimento para %s: %s\n", v.Provider, consentPT(consent))
+		fmt.Fprintf(info, i18n.T(i18n.CliAIConsentFor), v.Provider, consentPT(consent))
 	}
 	if o.jsonOut {
 		data := map[string]any{"token": res.Token, "agent_token": v}
@@ -518,13 +518,29 @@ func aiTokenCreate(o *aiOpts, stdout, stderr io.Writer) int {
 func consentPT(s string) string {
 	switch s {
 	case "always":
-		return "sempre"
+		return i18n.T(i18n.CliAIConsentAlways)
 	case "once":
-		return "só desta vez (1 hora)"
+		return i18n.T(i18n.CliAIConsentOnce)
 	case "never":
-		return "não"
+		return i18n.T(i18n.CliAIConsentNever)
 	}
 	return s
+}
+
+// reasonsText renders the confirmation reasons in the interface language.
+func reasonsText(rs []string) string {
+	out := make([]string, 0, len(rs))
+	for _, r := range rs {
+		switch r {
+		case "destructive":
+			out = append(out, i18n.T(i18n.CliAIReasonDestructive))
+		case "tainted":
+			out = append(out, i18n.T(i18n.CliAIReasonTainted))
+		default:
+			out = append(out, r)
+		}
+	}
+	return strings.Join(out, "; ")
 }
 
 // askYesNo asks on out and reads one line from aiStdin.
@@ -542,15 +558,15 @@ func askYesNo(out io.Writer, prompt string, def bool) bool {
 
 // askConsent is the §5 prompt.
 func askConsent(out io.Writer, provider string) string {
-	fmt.Fprintf(out, "Usar IA neste livro?\nO conteúdo das notas que a IA ler vai para %s. Você pode mudar isso a qualquer momento (lumi ai consent).\n", provider)
-	fmt.Fprint(out, "[s] Sempre neste livro  [u] Só desta vez  [n] Não  [Enter] decidir depois: ")
+	fmt.Fprintln(out, i18n.T(i18n.CliAIConsentAsk, provider))
+	fmt.Fprint(out, i18n.T(i18n.CliAIConsentChoices))
 	line, _ := bufio.NewReader(aiStdin).ReadString('\n')
-	switch strings.ToLower(strings.TrimSpace(line)) {
-	case "s", "sempre":
+	switch a := strings.ToLower(strings.TrimSpace(line)); {
+	case a == "sempre", a == "always", a == "s" && i18n.IsPT(), a == "a" && !i18n.IsPT():
 		return "always"
-	case "u", "uma", "once":
+	case a == "u", a == "uma", a == "once", a == "o" && !i18n.IsPT():
 		return "once"
-	case "n", "não", "nao":
+	case a == "n", a == "não", a == "nao", a == "no", a == "never":
 		return "never"
 	}
 	return "skip"
@@ -669,21 +685,21 @@ func aiTokenList(o *aiOpts, stdout, stderr io.Writer) int {
 	names := bookNames()
 	return emit(stdout, stderr, o.jsonOut, map[string]any{"agent_tokens": ts}, cerr, func(w io.Writer) {
 		if len(ts) == 0 {
-			fmt.Fprintln(w, "nenhum token de IA (lumi ai token create)")
+			fmt.Fprintln(w, i18n.T(i18n.CliAINoTokens))
 			return
 		}
 		for _, t := range ts {
-			state := "ativo"
+			state := i18n.T(i18n.CliCalActive)
 			if t.RevokedAt != nil {
-				state = "revogado"
+				state = i18n.T(i18n.CliCalRevoked)
 			} else if !t.Active {
-				state = "vencido"
+				state = i18n.T(i18n.CliAIExpired)
 			}
-			used := "nunca usado"
+			used := i18n.T(i18n.CliAINeverUsed)
 			if t.LastUsedAt != nil {
-				used = "usado " + t.LastUsedAt.Local().Format("2006-01-02 15:04")
+				used = i18n.T(i18n.CliAIUsedAt, t.LastUsedAt.Local().Format("2006-01-02 15:04"))
 			}
-			fmt.Fprintf(w, "%s  %s…  %-20s %s  %s  %s  vence %s  %s  %s\n", t.ID, t.Prefix, t.Name, t.Origin,
+			fmt.Fprintf(w, i18n.T(i18n.CliAITokenRow), t.ID, t.Prefix, t.Name, t.Origin,
 				strings.Join(t.Scope, ","), t.booksText(names), t.ExpiresAt.Local().Format("2006-01-02"), used, state)
 		}
 	})
@@ -692,7 +708,7 @@ func aiTokenList(o *aiOpts, stdout, stderr io.Writer) int {
 func aiTokenRevoke(o *aiOpts, stdout, stderr io.Writer) int {
 	fail := func(c *cliErr) int { return emit(stdout, stderr, o.jsonOut, nil, c, nil) }
 	if len(o.rest) != 1 {
-		return fail(usageErr("uso: lumi ai token revoke <id | prefixo>"))
+		return fail(usageErrK(i18n.CliAIRevokeUsage))
 	}
 	ref := o.rest[0]
 	s, cerr := aiSessionFor(o, nil)
@@ -711,10 +727,10 @@ func aiTokenRevoke(o *aiOpts, stdout, stderr io.Writer) int {
 	}
 	switch len(hit) {
 	case 0:
-		return fail(newCliErr("not_found", "nenhum token "+quote(ref)+" (lumi ai token list)", nil))
+		return fail(newCliErrK("not_found", i18n.CliAINoToken, nil, quote(ref)))
 	case 1:
 	default:
-		return fail(newCliErr("ambiguous", quote(ref)+" corresponde a mais de um token: use o id completo", nil))
+		return fail(newCliErrK("ambiguous", i18n.CliAIAmbiguousToken, nil, quote(ref)))
 	}
 	t := hit[0]
 	if cerr := aiCall(s, http.MethodDelete, "/api/agent-tokens/"+url.PathEscape(t.ID), nil, nil); cerr != nil {
@@ -722,11 +738,11 @@ func aiTokenRevoke(o *aiOpts, stdout, stderr io.Writer) int {
 	}
 	removed, _ := forgetAgentToken(s.server, t.Prefix)
 	return emit(stdout, stderr, o.jsonOut, map[string]any{"revoked": t.ID, "removed_from_file": removed}, nil, func(w io.Writer) {
-		fmt.Fprintf(w, "token %q (%s…) revogado", t.Name, t.Prefix)
 		if removed {
-			fmt.Fprint(w, " e tirado de agent-tokens.yaml")
+			fmt.Fprintln(w, i18n.T(i18n.CliAITokenRevokedRemoved, t.Name, t.Prefix))
+		} else {
+			fmt.Fprintln(w, i18n.T(i18n.CliAITokenRevoked, t.Name, t.Prefix))
 		}
-		fmt.Fprintln(w)
 	})
 }
 
@@ -747,15 +763,15 @@ func aiPending(o *aiOpts, stdout, stderr io.Writer) int {
 	names := bookNames()
 	return emit(stdout, stderr, o.jsonOut, map[string]any{"confirmations": res.Confirmations}, cerr, func(w io.Writer) {
 		if len(res.Confirmations) == 0 {
-			fmt.Fprintln(w, "nada esperando aprovação")
+			fmt.Fprintln(w, i18n.T(i18n.CliAINothingPending))
 			return
 		}
 		for _, c := range res.Confirmations {
-			fmt.Fprintf(w, "%s  %s  %s  notas: %s  (%s; vence em %ds)\n", c.ID, nameOrID(names, c.VaultID),
-				strings.Join(c.Summary.Ops, ", "), strings.Join(c.Summary.Notes, ", "), reasonsPT(c.Reasons),
+			fmt.Fprintf(w, i18n.T(i18n.CliAIPendingRow), c.ID, nameOrID(names, c.VaultID),
+				strings.Join(c.Summary.Ops, ", "), strings.Join(c.Summary.Notes, ", "), reasonsText(c.Reasons),
 				max(0, int(time.Until(c.ExpiresAt).Seconds())))
 		}
-		fmt.Fprintln(w, "decida com: lumi ai approve <id> | lumi ai deny <id> (ou no app lumi)")
+		fmt.Fprintln(w, i18n.T(i18n.CliAIDecideWith))
 	})
 }
 
@@ -767,7 +783,7 @@ func aiDecide(o *aiOpts, approve bool, stdout, stderr io.Writer) int {
 		verb = "deny"
 	}
 	if len(o.rest) != 1 {
-		return fail(usageErr("uso: lumi ai %s <id>", verb))
+		return fail(usageErrK(i18n.CliAIIDUsage, verb))
 	}
 	id := o.rest[0]
 	// SPEC-AI §6.4: the decision comes from /dev/tty, and only when stdin
@@ -793,7 +809,7 @@ func aiDecide(o *aiOpts, approve bool, stdout, stderr io.Writer) int {
 		if c.Status == "expired" {
 			code = "confirmation_expired"
 		}
-		return fail(newCliErr(code, "a confirmação "+id+" não está mais pendente ("+c.Status+")", map[string]any{"status": c.Status}))
+		return fail(newCliErrK(code, i18n.CliAINotPending, map[string]any{"status": c.Status}, id, c.Status))
 	}
 	names := bookNames()
 	tokenName := c.TokenID
@@ -805,25 +821,25 @@ func aiDecide(o *aiOpts, approve bool, stdout, stderr io.Writer) int {
 		}
 	}
 	w := tty.out
-	fmt.Fprintf(w, "\nA IA quer aplicar uma alteração que precisa da sua decisão.\n")
-	fmt.Fprintf(w, "  token:    %s\n", tokenName)
-	fmt.Fprintf(w, "  livro:    %s\n", nameOrID(names, c.VaultID))
-	fmt.Fprintf(w, "  operações: %s\n", strings.Join(c.Summary.Ops, ", "))
-	fmt.Fprintf(w, "  notas:    %s\n", strings.Join(c.Summary.Notes, ", "))
-	fmt.Fprintf(w, "  motivos:  %s\n", reasonsPT(c.Reasons))
+	fmt.Fprint(w, i18n.T(i18n.CliAIWantsChange))
+	fmt.Fprintf(w, i18n.T(i18n.CliAIRowToken), tokenName)
+	fmt.Fprintf(w, i18n.T(i18n.CliAIRowBook), nameOrID(names, c.VaultID))
+	fmt.Fprintf(w, i18n.T(i18n.CliAIRowOps), strings.Join(c.Summary.Ops, ", "))
+	fmt.Fprintf(w, i18n.T(i18n.CliAIRowNotes), strings.Join(c.Summary.Notes, ", "))
+	fmt.Fprintf(w, i18n.T(i18n.CliAIReasonsLine), reasonsText(c.Reasons))
 	if c.Summary.AddsRemoteURLs {
-		fmt.Fprintf(w, "  ATENÇÃO:  a alteração adiciona um link externo (possível vazamento de conteúdo)\n")
+		fmt.Fprint(w, i18n.T(i18n.CliAIExternalLink))
 	}
-	fmt.Fprintf(w, "  vence em: %ds\n", max(0, int(time.Until(c.ExpiresAt).Seconds())))
-	action := "aprovar"
+	fmt.Fprintf(w, i18n.T(i18n.CliAIExpiresIn), max(0, int(time.Until(c.ExpiresAt).Seconds())))
+	action := i18n.T(i18n.CliAIApprove)
 	if !approve {
-		action = "recusar"
+		action = i18n.T(i18n.CliAIDeny)
 	}
-	fmt.Fprintf(w, "Digite sim para %s: ", action)
+	fmt.Fprint(w, i18n.T(i18n.CliAITypeYes, action))
 	line, _ := bufio.NewReader(tty.in).ReadString('\n')
-	if strings.ToLower(strings.TrimSpace(line)) != "sim" {
-		fmt.Fprintln(w, "nada decidido.")
-		return fail(newCliErr("usage", "nada decidido (era preciso digitar sim)", nil))
+	if a := strings.ToLower(strings.TrimSpace(line)); a != "sim" && a != i18n.T(i18n.CliAIYesWord) {
+		fmt.Fprintln(w, i18n.T(i18n.CliAINothingDecided))
+		return fail(newCliErrK("usage", i18n.CliAINothingDecidedErr, nil))
 	}
 	var v confirmStatus
 	if cerr := aiCall(s, http.MethodPost, "/api/ai/confirmations/"+url.PathEscape(id)+"/"+verb, map[string]any{}, &v); cerr != nil {
@@ -831,9 +847,9 @@ func aiDecide(o *aiOpts, approve bool, stdout, stderr io.Writer) int {
 	}
 	return emit(stdout, stderr, o.jsonOut, v, nil, func(w io.Writer) {
 		if approve {
-			fmt.Fprintf(w, "aprovado: %s (a IA reenvia o pedido agora)\n", id)
+			fmt.Fprintf(w, i18n.T(i18n.CliAIApproved), id)
 		} else {
-			fmt.Fprintf(w, "recusado: %s\n", id)
+			fmt.Fprintf(w, i18n.T(i18n.CliAIDeclined), id)
 		}
 	})
 }
@@ -843,7 +859,7 @@ func aiDecide(o *aiOpts, approve bool, stdout, stderr io.Writer) int {
 func aiPolicy(o *aiOpts, stdout, stderr io.Writer) int {
 	fail := func(c *cliErr) int { return emit(stdout, stderr, o.jsonOut, nil, c, nil) }
 	if len(o.rest) < 1 || len(o.rest) > 2 {
-		return fail(usageErr("uso: lumi ai policy <livro> [off|read|on|default]"))
+		return fail(usageErrK(i18n.CliAIPolicyUsage))
 	}
 	b, cerr := aiBook(o.rest[0])
 	if cerr != nil {
@@ -873,7 +889,7 @@ func aiPolicy(o *aiOpts, stdout, stderr io.Writer) int {
 		case "default", "padrão", "padrao", "null":
 			p = nil
 		default:
-			return fail(usageErr("política %q: use off, read, on ou default", o.rest[1]))
+			return fail(usageErrK(i18n.CliAIBadPolicy, o.rest[1]))
 		}
 		cerr = aiCall(s, http.MethodPut, path, map[string]any{"policy": p}, &v)
 	} else {
@@ -884,17 +900,17 @@ func aiPolicy(o *aiOpts, stdout, stderr io.Writer) int {
 		if v.Policy != nil {
 			stored = *v.Policy
 		}
-		kind := "pessoal"
+		kind := i18n.T(i18n.CliAIPersonal)
 		if v.Shared {
-			kind = "compartilhado"
+			kind = i18n.T(i18n.CliAIShared)
 		}
-		fmt.Fprintf(w, "IA em %s (%s): %s (gravada: %s", b.Name, kind, policyPT(v.Effective), stored)
+		fmt.Fprintf(w, i18n.T(i18n.CliAIPolicyLine), b.Name, kind, policyPT(v.Effective), stored)
 		if v.SetByUsername != "" {
-			fmt.Fprintf(w, ", por %s", v.SetByUsername)
+			fmt.Fprintf(w, i18n.T(i18n.CliAIPolicyBy), v.SetByUsername)
 		}
 		fmt.Fprintln(w, ")")
 		if v.Shared && v.Effective != "off" {
-			fmt.Fprintf(w, "Os membros veem: \"A IA está ativada neste livro por %s (%s).\"\n", v.SetByUsername, policyPT(v.Effective))
+			fmt.Fprintf(w, i18n.T(i18n.CliAIMembersSee), v.SetByUsername, policyPT(v.Effective))
 		}
 	})
 }
@@ -902,11 +918,11 @@ func aiPolicy(o *aiOpts, stdout, stderr io.Writer) int {
 func policyPT(p string) string {
 	switch p {
 	case "off":
-		return "desligada"
+		return i18n.T(i18n.CliAIPolicyOff)
 	case "read":
-		return "leitura"
+		return i18n.T(i18n.CliAIPolicyRead)
 	case "allowed":
-		return "leitura e escrita"
+		return i18n.T(i18n.CliAIPolicyAllowed)
 	}
 	return p
 }
@@ -937,17 +953,17 @@ func aiConsentList(o *aiOpts, stdout, stderr io.Writer) int {
 	names := bookNames()
 	return emit(stdout, stderr, o.jsonOut, map[string]any{"ai_consents": res.Rows}, cerr, func(w io.Writer) {
 		if len(res.Rows) == 0 {
-			fmt.Fprintln(w, "nenhum consentimento (a IA pede antes do primeiro uso)")
+			fmt.Fprintln(w, i18n.T(i18n.CliAINoConsents))
 			return
 		}
 		for _, r := range res.Rows {
-			where := "todos os meus livros"
+			where := i18n.T(i18n.CliAIAllMyBooks)
 			if r.VaultID != nil {
 				where = nameOrID(names, *r.VaultID)
 			}
 			exp := ""
 			if r.ExpiresAt != nil {
-				exp = " até " + r.ExpiresAt.Local().Format("15:04")
+				exp = i18n.T(i18n.CliAIUntil, r.ExpiresAt.Local().Format("15:04"))
 			}
 			fmt.Fprintf(w, "%s  %-10s %-24s %s%s\n", r.ID, r.Provider, where, consentPT(r.Scope), exp)
 		}
@@ -957,14 +973,14 @@ func aiConsentList(o *aiOpts, stdout, stderr io.Writer) int {
 func aiConsentSet(o *aiOpts, stdout, stderr io.Writer) int {
 	fail := func(c *cliErr) int { return emit(stdout, stderr, o.jsonOut, nil, c, nil) }
 	if len(o.rest) != 1 {
-		return fail(usageErr("uso: lumi ai consent set [--book B | --all-books] [--provider P] always|once|never"))
+		return fail(usageErrK(i18n.CliAIConsentSetUsage))
 	}
 	scope := o.rest[0]
 	if scope != "always" && scope != "once" && scope != "never" {
-		return fail(usageErr("consentimento %q: always, once ou never", scope))
+		return fail(usageErrK(i18n.CliAIBadConsent, scope))
 	}
 	if len(o.books) == 0 && !o.allBooks {
-		return fail(usageErr("diga --book B (repetível) ou --all-books"))
+		return fail(usageErrK(i18n.CliAINeedsBookOrAll))
 	}
 	provider := o.provider
 	if provider == "" {
@@ -999,7 +1015,7 @@ func aiConsentSet(o *aiOpts, stdout, stderr io.Writer) int {
 		rows = append(rows, row)
 	}
 	return emit(stdout, stderr, o.jsonOut, map[string]any{"ai_consents": rows}, nil, func(w io.Writer) {
-		fmt.Fprintf(w, "consentimento para %s: %s (%d linha(s))\n", provider, consentPT(scope), len(rows))
+		fmt.Fprintf(w, i18n.T(i18n.CliAIConsentForRows), provider, consentPT(scope), len(rows))
 	})
 }
 
@@ -1009,7 +1025,7 @@ func aiConsentErase(o *aiOpts, stdout, stderr io.Writer) int {
 	case o.all && len(o.rest) == 0:
 	case !o.all && len(o.rest) == 1:
 	default:
-		return fail(usageErr("uso: lumi ai consent erase <id> | --all [--yes]"))
+		return fail(usageErrK(i18n.CliAIEraseUsage))
 	}
 	s, cerr := aiSessionFor(o, nil)
 	if cerr != nil {
@@ -1019,14 +1035,14 @@ func aiConsentErase(o *aiOpts, stdout, stderr io.Writer) int {
 		if cerr := aiCall(s, http.MethodDelete, "/api/ai/consents/"+url.PathEscape(o.rest[0]), nil, nil); cerr != nil {
 			return fail(cerr)
 		}
-		return emit(stdout, stderr, o.jsonOut, map[string]any{"erased": 1}, nil, func(w io.Writer) { fmt.Fprintln(w, "consentimento apagado") })
+		return emit(stdout, stderr, o.jsonOut, map[string]any{"erased": 1}, nil, func(w io.Writer) { fmt.Fprintln(w, i18n.T(i18n.CliAIConsentErased)) })
 	}
 	if !o.yes {
 		if !aiInteractiveIn() {
-			return fail(usageErr("apagar todos os consentimentos: confirme com --yes"))
+			return fail(usageErrK(i18n.CliAIEraseAllNeedsYes))
 		}
-		if !askYesNo(stderr, "Apagar todos os seus consentimentos de IA neste servidor? [s/N] ", false) {
-			return fail(newCliErr("usage", "nada apagado", nil))
+		if !askYesNo(stderr, i18n.T(i18n.CliAIEraseAllPrompt), false) {
+			return fail(newCliErrK("usage", i18n.CliAINothingErased, nil))
 		}
 	}
 	var res struct {
@@ -1035,7 +1051,7 @@ func aiConsentErase(o *aiOpts, stdout, stderr io.Writer) int {
 	if cerr := aiCall(s, http.MethodDelete, "/api/ai/consents", nil, &res); cerr != nil {
 		return fail(cerr)
 	}
-	return emit(stdout, stderr, o.jsonOut, res, nil, func(w io.Writer) { fmt.Fprintf(w, "%d consentimento(s) apagado(s)\n", res.Erased) })
+	return emit(stdout, stderr, o.jsonOut, res, nil, func(w io.Writer) { fmt.Fprintln(w, i18n.N(i18n.CliAIConsentsErased, res.Erased)) })
 }
 
 func aiConsentExport(o *aiOpts, stdout, stderr io.Writer) int {
@@ -1059,5 +1075,5 @@ func aiConsentExport(o *aiOpts, stdout, stderr io.Writer) int {
 	if err := os.WriteFile(o.out, append(raw, '\n'), 0o600); err != nil {
 		return fail(newCliErr("internal", err.Error(), nil))
 	}
-	return emit(stdout, stderr, o.jsonOut, map[string]any{"written": o.out}, nil, func(w io.Writer) { fmt.Fprintf(w, "exportado para %s\n", o.out) })
+	return emit(stdout, stderr, o.jsonOut, map[string]any{"written": o.out}, nil, func(w io.Writer) { fmt.Fprintf(w, i18n.T(i18n.CliAIExportedTo), o.out) })
 }
