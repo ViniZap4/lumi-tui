@@ -51,6 +51,7 @@ func (m Model) buildConfigItems(cfg *config.Config) []ConfigItem {
 		{Label: "Mode", Kind: ConfigCycle, Key: "theme_mode", Value: cfg.ThemeMode, Options: []string{"dark", "light", "auto"}},
 		{Label: "Dark theme", Kind: ConfigCycle, Key: "dark_theme", Value: cfg.DarkTheme, Options: darkNames},
 		{Label: "Light theme", Kind: ConfigCycle, Key: "light_theme", Value: cfg.LightTheme, Options: lightNames},
+		{Label: "Background", Kind: ConfigCycle, Key: "background", Value: orStr(cfg.Background, config.BackgroundAuto), Options: []string{config.BackgroundAuto, config.BackgroundTerminal, config.BackgroundTheme}},
 
 		{Label: "Editor", Kind: ConfigHeader},
 		{Label: "Editor padrão (i e)", Kind: ConfigCycle, Key: "default_editor", Value: cfg.DefaultEditor, Options: []string{"internal", "external"}},
@@ -218,6 +219,9 @@ func (m *Model) applyConfigChange(key, value string) tea.Cmd {
 	case "dark_theme":
 		cfg.DarkTheme = value
 		themeChanged = true
+	case "background":
+		cfg.Background = value
+		themeChanged = true
 	case "light_theme":
 		cfg.LightTheme = value
 		themeChanged = true
@@ -297,11 +301,13 @@ func (m *Model) applyConfigChange(key, value string) tea.Cmd {
 
 	if themeChanged {
 		theme.Resolve(cfg.ThemeMode, cfg.DarkTheme, cfg.LightTheme)
+		SetBackgroundMode(cfg.Background)
 		ApplyTheme()
 		// Rebuild the glamour renderer with the new theme style
 		renderer, err := glamour.NewTermRenderer(
 			glamour.WithStylePath(glamourStyle()),
 			glamour.WithWordWrap(100),
+			glamour.WithColorProfile(colorProfile()),
 		)
 		if err == nil {
 			m.renderer = renderer

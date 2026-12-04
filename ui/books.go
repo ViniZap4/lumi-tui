@@ -148,13 +148,13 @@ func (m Model) modalBox(title, body string, width int) string {
 		Width(width).
 		Border(lipgloss.RoundedBorder()).
 		BorderForeground(theme.Current.Border).
-		Background(theme.Current.Background).
+		Background(surfaceBg).
 		Padding(1, 2).
 		Render(s.String())
 	return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, modal,
 		lipgloss.WithWhitespaceChars(" "),
 		lipgloss.WithWhitespaceForeground(theme.Current.OverlayBg),
-		lipgloss.WithWhitespaceBackground(theme.Current.OverlayBg))
+		lipgloss.WithWhitespaceBackground(overlaySurface))
 }
 
 func (m Model) renderBookDetails() string {

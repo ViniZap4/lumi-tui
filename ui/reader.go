@@ -625,11 +625,11 @@ func (m Model) renderProse(d *readerDoc, h, indent int, focused bool) []string {
 	if focused {
 		link = d.linkAtCursor()
 	}
-	selSt := lipgloss.NewStyle().Background(visualSelBg).Foreground(t.Text)
-	flashSt := lipgloss.NewStyle().Background(yankFlashBg).Foreground(t.Text)
-	matchSt := lipgloss.NewStyle().Background(t.Warning).Foreground(t.Background)
+	selSt := lipgloss.NewStyle().Background(visualSelBg).Reverse(mono).Foreground(t.Text)
+	flashSt := lipgloss.NewStyle().Background(yankFlashBg).Reverse(mono).Foreground(t.Text)
+	matchSt := lipgloss.NewStyle().Background(t.Warning).Reverse(mono).Foreground(t.Background)
 	linkSt := lipgloss.NewStyle().Foreground(t.Accent).Underline(true).Bold(true)
-	curSt := lipgloss.NewStyle().Background(primaryColor).Foreground(t.Background)
+	curSt := lipgloss.NewStyle().Background(primaryColor).Reverse(mono).Foreground(t.Background)
 	pad := strings.Repeat(" ", indent)
 	out := make([]string, 0, h)
 	for i := top; i < n && len(out) < h; i++ {

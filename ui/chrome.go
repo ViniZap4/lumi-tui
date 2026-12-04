@@ -394,7 +394,7 @@ func (m Model) renderStatusLine() string {
 func (m Model) renderModePill() string {
 	t := theme.Current
 	label := " " + m.modeName() + " "
-	return lipgloss.NewStyle().Foreground(t.Background).Background(m.modeTint()).Bold(true).Render(label)
+	return lipgloss.NewStyle().Foreground(t.Background).Background(m.modeTint()).Reverse(mono).Bold(true).Render(label)
 }
 
 // modeColor is a vim mode's colour (DESIGN-LANGUAGE §6.7): normal =

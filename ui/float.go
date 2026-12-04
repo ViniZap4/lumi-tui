@@ -200,7 +200,7 @@ func (m Model) renderFloatExplorer(base string) string {
 	}
 	border := theme.Current.Accent
 	box := lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(border).
-		Background(theme.Current.Background).Render(strings.Join(lines, "\n"))
+		Background(surfaceBg).Render(strings.Join(lines, "\n"))
 	out := overlayBox(base, box, r.x, r.y, m.width)
 	if m.ctxMenu != nil {
 		mb, mr := m.ctxMenuBox()

@@ -2,11 +2,15 @@ package ui
 
 import (
 	"fmt"
+	"os"
 	"strconv"
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
+	"github.com/muesli/termenv"
+	"github.com/vinizap/lumi/tui-client/config"
 	"github.com/vinizap/lumi/tui-client/theme"
+	"golang.org/x/term"
 )
 
 var (
@@ -65,8 +69,90 @@ var (
 	ToastInfoStyle    lipgloss.Style
 )
 
+// Terminal-native drawing (owner 2026-12-04). By default lumi draws on
+// the terminal's own background with the terminal's own foreground for
+// body text, like less, git or lazygit: no full-screen fill, floating
+// boxes drawn by their borders. A theme may ask to fill the screen
+// (FillBackground) and the `background` setting can force either way.
+// Colours go through lipgloss/termenv, so a 256- or 16-colour terminal
+// gets the nearest colours and NO_COLOR gets none: highlighted rows
+// then use reverse video, which needs no colour.
+var (
+	backgroundMode = config.BackgroundAuto
+	// paintBg: the theme's Background fills the screen and surfaces.
+	paintBg bool
+	// mono: NO_COLOR — no colours, attributes only (a pipe or a dumb
+	// terminal gets neither: lipgloss's Ascii profile).
+	mono bool
+	// surfaceBg / overlaySurface are the floating boxes' backgrounds
+	// (NoColor on the terminal's background).
+	surfaceBg      lipgloss.TerminalColor = lipgloss.NoColor{}
+	overlaySurface lipgloss.TerminalColor = lipgloss.NoColor{}
+)
+
+// SetBackgroundMode applies the `background` setting (auto, terminal,
+// theme); ApplyTheme reads it.
+func SetBackgroundMode(mode string) {
+	switch mode {
+	case config.BackgroundTerminal, config.BackgroundTheme:
+		backgroundMode = mode
+	default:
+		backgroundMode = config.BackgroundAuto
+	}
+}
+
+// colorProfile is the output's colour profile (TERM, COLORTERM;
+// lipgloss detects it once).
+func colorProfile() termenv.Profile { return lipgloss.ColorProfile() }
+
+// noColorEnv: NO_COLOR is set (https://no-color.org): no colours, but
+// bold, underline and reverse video stay.
+func noColorEnv() bool { return os.Getenv("NO_COLOR") != "" }
+
+// keepAttributesWithoutColour: termenv drops every attribute under
+// NO_COLOR (its Ascii profile), which would leave the cursor row
+// invisible. On a terminal, lumi keeps the 16-colour profile for the
+// attributes and blanks every theme colour instead (monochrome).
+func keepAttributesWithoutColour() {
+	if noColorEnv() && term.IsTerminal(int(os.Stdout.Fd())) {
+		lipgloss.SetColorProfile(termenv.ANSI)
+	}
+}
+
+// monochrome is t with every colour unset (the terminal's own).
+func monochrome(t theme.Theme) theme.Theme {
+	for _, c := range []*lipgloss.Color{&t.Primary, &t.Secondary, &t.Accent, &t.Muted, &t.Background, &t.SelectedBg,
+		&t.OverlayBg, &t.Text, &t.TextDim, &t.Border, &t.Separator, &t.Error, &t.Warning, &t.Info} {
+		*c = ""
+	}
+	t.LogoColors = [6]lipgloss.Color{}
+	t.FillBackground = false
+	return t
+}
+
 // ApplyTheme rebuilds all package-level style vars from theme.Current.
 func ApplyTheme() {
+	switch backgroundMode {
+	case config.BackgroundTheme:
+		paintBg = true
+	case config.BackgroundTerminal:
+		paintBg = false
+	default:
+		paintBg = theme.Current.FillBackground
+	}
+	mono = noColorEnv()
+	if mono {
+		theme.Current = monochrome(theme.Current)
+		paintBg = false
+	}
+	surfaceBg, overlaySurface = lipgloss.NoColor{}, lipgloss.NoColor{}
+	if paintBg {
+		surfaceBg, overlaySurface = theme.Current.Background, theme.Current.OverlayBg
+	} else {
+		// body text in the terminal's own foreground: readable on any
+		// terminal background, whatever the theme
+		theme.Current.Text = ""
+	}
 	t := theme.Current
 
 	primaryColor = t.Primary
@@ -110,6 +196,7 @@ func ApplyTheme() {
 	SelectedItemStyle = lipgloss.NewStyle().
 		Foreground(t.Background).
 		Background(accentColor).
+		Reverse(mono).
 		Bold(true).
 		Padding(0, 1)
 
@@ -199,6 +286,7 @@ func parseHex(s string) (uint8, uint8, uint8, bool) {
 }
 
 func init() {
+	keepAttributesWithoutColour()
 	// Set defaults before theme is resolved, so styles are never nil
 	theme.Current = theme.Theme{
 		Primary:    lipgloss.Color("99"),

@@ -635,7 +635,7 @@ func (m Model) shelfLine(r shelfRow, groups []shelfGroup, reg []books.Book, stat
 	case 'h':
 		g := groups[r.group]
 		name, host := groupTitle(g)
-		avatar := lipgloss.NewStyle().Foreground(t.Background).Background(avatarColor(g.key)).Bold(true).
+		avatar := lipgloss.NewStyle().Foreground(t.Background).Background(avatarColor(g.key)).Reverse(mono).Bold(true).
 			Render(" " + strings.ToUpper(firstRune(name)) + " ")
 		line := " " + avatar + " " + lipgloss.NewStyle().Foreground(t.Text).Bold(true).Render(name) +
 			"  " + dim.Render("⌂ "+host)
@@ -715,7 +715,7 @@ func (m Model) syncGlyphPlain(st books.State) string { return stripAnsi(m.syncGl
 // selectRow paints the cursor row (accent slab).
 func selectRow(s string, w int) string {
 	t := theme.Current
-	return lipgloss.NewStyle().Width(w).Foreground(t.Background).Background(accentColor).Bold(true).Render(cutVisual(s, 0, w))
+	return lipgloss.NewStyle().Width(w).Foreground(t.Background).Background(accentColor).Reverse(mono).Bold(true).Render(cutVisual(s, 0, w))
 }
 
 func firstRune(s string) string {

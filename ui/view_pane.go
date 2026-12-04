@@ -435,14 +435,14 @@ func (m Model) renderEditor(p *notePane, w, h int, focused bool) []string {
 			}
 			for _, mt := range matches {
 				if c >= mt[0] && c < mt[1] {
-					st = st.Background(t.Warning).Foreground(t.Background)
+					st = st.Background(t.Warning).Reverse(mono).Foreground(t.Background)
 				}
 			}
 			if flOK && !atEnd && inSel(c, flS, flE, flMode, false) {
-				st = st.Background(yankFlashBg)
+				st = st.Background(yankFlashBg).Reverse(mono)
 			}
 			if selOK && (!atEnd || (len(line) == 0 && selMode != vim.ModeVisualBlock)) && inSel(c, selS, selE, selMode, toEOL) {
-				st = st.Background(selBg)
+				st = st.Background(selBg).Reverse(mono)
 				if atEnd {
 					ch = " "
 				}
@@ -469,7 +469,7 @@ func (m Model) renderEditor(p *notePane, w, h int, focused bool) []string {
 					if atEnd || ch == "" {
 						ch = " "
 					}
-					st = lipgloss.NewStyle().Background(primaryColor).Foreground(t.Background)
+					st = lipgloss.NewStyle().Background(primaryColor).Reverse(mono).Foreground(t.Background)
 				}
 			}
 			if atEnd && ch == "" {
@@ -611,7 +611,7 @@ func (m Model) renderBoard(p *notePane, w, h int) []string {
 					row = lipgloss.NewStyle().Foreground(mcol).Render(pre) + ts.Render(wl)
 				}
 				if sel {
-					row = lipgloss.NewStyle().Background(t.SelectedBg).Foreground(t.Text).Bold(true).Render(padRight(pre+wl, colW-1))
+					row = lipgloss.NewStyle().Background(t.SelectedBg).Reverse(mono).Foreground(t.Text).Bold(true).Render(padRight(pre+wl, colW-1))
 				}
 				lines = append(lines, row)
 			}
@@ -688,7 +688,7 @@ func (m Model) renderCanvas(p *notePane, w, h int) []string {
 		text := strings.Repeat("  ", r.Depth) + glyph[r.Kind] + r.Label
 		line := " " + st.Render(truncate(text, lw-3))
 		if i == p.crow {
-			line = " " + lipgloss.NewStyle().Background(t.SelectedBg).Foreground(t.Text).Bold(true).Render(padRight(truncate(text, lw-3), lw-3))
+			line = " " + lipgloss.NewStyle().Background(t.SelectedBg).Reverse(mono).Foreground(t.Text).Bold(true).Render(padRight(truncate(text, lw-3), lw-3))
 		}
 		list = append(list, line)
 	}

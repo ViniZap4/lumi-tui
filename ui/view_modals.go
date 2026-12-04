@@ -77,7 +77,7 @@ func (m Model) renderWithNavModal(base string) string {
 	modalBox := lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).
 		BorderForeground(theme.Current.Border).
-		Background(theme.Current.Background).
+		Background(surfaceBg).
 		Padding(1, 2).
 		Width(modalWidth).
 		Render(modal.String())
@@ -90,7 +90,7 @@ func (m Model) renderWithNavModal(base string) string {
 		modalBox,
 		lipgloss.WithWhitespaceChars(" "),
 		lipgloss.WithWhitespaceForeground(theme.Current.OverlayBg),
-		lipgloss.WithWhitespaceBackground(theme.Current.OverlayBg),
+		lipgloss.WithWhitespaceBackground(overlaySurface),
 	)
 }
 
@@ -163,7 +163,7 @@ func (m Model) navCenterCol(width, height int) string {
 		if i == m.navCursor {
 			line := lipgloss.NewStyle().
 				Foreground(theme.Current.Background).
-				Background(accentColor).
+				Background(accentColor).Reverse(mono).
 				Bold(true).
 				Width(width - 1).
 				Render(" > " + name)

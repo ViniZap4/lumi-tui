@@ -18,6 +18,10 @@ type Config struct {
 	ThemeMode  string // "dark", "light", "auto"
 	DarkTheme  string
 	LightTheme string
+	// Background is who paints the screen: "auto" (default: the
+	// terminal's own background unless the theme asks to fill it),
+	// "terminal" (never fill) or "theme" (always fill with the theme's).
+	Background string
 
 	// TUI settings
 	ShowLineNumbers bool
@@ -64,6 +68,13 @@ type Config struct {
 	OnBookOpen string
 }
 
+// Who paints the screen background (config `background`).
+const (
+	BackgroundAuto     = "auto"
+	BackgroundTerminal = "terminal"
+	BackgroundTheme    = "theme"
+)
+
 // What `lumi` opens with no arguments (config `on_launch`).
 const (
 	OnLaunchHome = "home"
@@ -99,6 +110,7 @@ func Load() *Config {
 		ThemeMode:       "dark",
 		DarkTheme:       "tokyo-night",
 		LightTheme:      "catppuccin-latte",
+		Background:      BackgroundAuto,
 		ShowLineNumbers: false,
 		CursorStyle:     "block",
 		PreviewLines:    10,
@@ -230,6 +242,10 @@ func Load() *Config {
 			cfg.ClipboardSync = value != "false"
 		case "reduce_motion":
 			cfg.ReduceMotion = value == "true"
+		case "background":
+			if value == BackgroundAuto || value == BackgroundTerminal || value == BackgroundTheme {
+				cfg.Background = value
+			}
 		case "books_dir":
 			if value != "" {
 				cfg.BooksDir = value
@@ -292,6 +308,9 @@ editor: %s
 theme_mode: %s
 dark_theme: %s
 light_theme: %s
+# Screen background: auto (the terminal's own, unless the theme fills
+# it), terminal or theme
+background: %s
 
 # TUI Settings
 show_line_numbers: %s
@@ -331,7 +350,7 @@ on_launch: %s
 # Opening a book: root (explorer at the book root), last_folder (explorer
 # in the last note's folder) or last_note (the last note and its layout)
 on_book_open: %s
-`, editorCmd, c.ThemeMode, c.DarkTheme, c.LightTheme, showLn, c.CursorStyle, c.PreviewLines, c.SearchType,
+`, editorCmd, c.ThemeMode, c.DarkTheme, c.LightTheme, orDefault(c.Background, BackgroundAuto), showLn, c.CursorStyle, c.PreviewLines, c.SearchType,
 		b(c.ShowPreview), b(c.ShowLegend), b(c.PaneNav), b(c.Mouse), b(c.ShowHidden), b(c.Zen),
 		orDefault(c.DefaultEditor, "internal"), orDefault(c.OpenIn, "reader"), strings.Join(c.EscapeSequences, ","),
 		c.EscapeTimeoutMs, b(c.Vimrc), b(c.Autosave), c.AutosaveMs, b(c.ClipboardSync), b(c.ReduceMotion), c.webOrigins(),

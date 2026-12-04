@@ -83,6 +83,8 @@ func parseThemeYAML(data []byte) (Theme, bool) {
 			t.Name = value
 		case "is_dark":
 			t.IsDark = value == "true"
+		case "fill_background":
+			t.FillBackground = value == "true"
 		case "primary":
 			t.Primary = lipgloss.Color(value)
 		case "secondary":

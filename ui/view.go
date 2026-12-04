@@ -1,8 +1,6 @@
 package ui
 
 import (
-	"fmt"
-	"strconv"
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
@@ -79,7 +77,9 @@ func (m Model) View() string {
 	return compactSGR(m.fillBg(content))
 }
 
-// fillBg paints the entire terminal viewport with the theme background color.
+// fillBg paints the entire terminal viewport with the theme background
+// color, only when the theme or the `background` setting asks for it
+// (paintBg); by default the terminal's own background shows.
 //
 // Strategy:
 //  1. After every SGR full-reset in the content, re-emit the background colour
@@ -89,6 +89,9 @@ func (m Model) View() string {
 //     rendering, which would truncate lines that are slightly wider than m.width.
 //  3. Fill remaining rows to m.height so the bottom of the screen is covered.
 func (m Model) fillBg(content string) string {
+	if !paintBg {
+		return content
+	}
 	bg := theme.Current.Background
 	bgANSI := colorToAnsiBg(bg)
 	if bgANSI == "" {
@@ -124,21 +127,27 @@ func (m Model) fillBg(content string) string {
 	return strings.Join(lines[:m.height], "\n")
 }
 
-// colorToAnsiBg converts a lipgloss.Color to an ANSI SGR background escape.
-// Supports hex (#rrggbb) and 256-colour palette (numeric string).
+// colorToAnsiBg converts a lipgloss.Color to an ANSI SGR background
+// escape in the output's colour profile ("" with no colours).
 func colorToAnsiBg(c lipgloss.Color) string {
-	s := string(c)
-	if strings.HasPrefix(s, "#") && len(s) == 7 {
-		r, _ := strconv.ParseInt(s[1:3], 16, 64)
-		g, _ := strconv.ParseInt(s[3:5], 16, 64)
-		b, _ := strconv.ParseInt(s[5:7], 16, 64)
-		return fmt.Sprintf("\x1b[48;2;%d;%d;%dm", r, g, b)
+	return sgrFor(c, true)
+}
+
+// sgrFor is the SGR escape for c as foreground or background, degraded
+// to the output's profile (truecolor, 256, 16; "" under NO_COLOR).
+func sgrFor(c lipgloss.Color, bg bool) string {
+	if c == "" {
+		return ""
 	}
-	n, err := strconv.Atoi(s)
-	if err == nil {
-		return fmt.Sprintf("\x1b[48;5;%dm", n)
+	tc := colorProfile().Color(string(c))
+	if tc == nil {
+		return ""
 	}
-	return ""
+	seq := tc.Sequence(bg)
+	if seq == "" {
+		return ""
+	}
+	return "\x1b[" + seq + "m"
 }
 
 // overlayToast renders a toast notification at the top-right corner of the terminal.

@@ -43,7 +43,7 @@ func (m Model) renderStart() string {
 	lines = append(lines, "")
 
 	// rowW paints one item row w columns wide; active marks the cursor.
-	hintSt := lipgloss.NewStyle().Foreground(t.Background).Background(t.Warning).Bold(true)
+	hintSt := lipgloss.NewStyle().Foreground(t.Background).Background(t.Warning).Reverse(mono).Bold(true)
 	rowW := func(sec, i int, left, right string, w int) (string, bool) {
 		active := s.sec == sec && s.cur[sec] == i
 		if lab := m.startHintLabel(sec, i); lab != "" {
@@ -56,7 +56,7 @@ func (m Model) renderStart() string {
 		left = truncate(left, max(4, w-rw-3))
 		pad := max(1, w-lipgloss.Width(left)-rw-2)
 		if active {
-			return lipgloss.NewStyle().Foreground(t.Background).Background(accentColor).Bold(true).
+			return lipgloss.NewStyle().Foreground(t.Background).Background(accentColor).Reverse(mono).Bold(true).
 				Render(padRight(" "+left+strings.Repeat(" ", pad)+right+" ", w)), true
 		}
 		return " " + text.Render(left) + strings.Repeat(" ", pad) + dim.Render(right), false
@@ -223,7 +223,7 @@ func (m Model) renderStart() string {
 			}
 			if s.sec == secActions && s.cur[secActions] == i {
 				cursorLine = len(lines) + 1
-				acts = append(acts, lipgloss.NewStyle().Foreground(t.Background).Background(accentColor).Bold(true).Render(" "+label+" "))
+				acts = append(acts, lipgloss.NewStyle().Foreground(t.Background).Background(accentColor).Reverse(mono).Bold(true).Render(" "+label+" "))
 			} else {
 				acts = append(acts, text.Render(" "+a.label)+dim.Render(" "+a.keys+" "))
 			}

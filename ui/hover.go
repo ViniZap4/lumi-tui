@@ -131,7 +131,7 @@ func (m Model) renderHover(base string) string {
 		b.WriteString(dim.Render("⏎ abrir · ⌃w f dividir · j/k rolar · Esc fechar"))
 	}
 	box := lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(t.Accent).
-		Background(t.Background).Padding(0, 1).Width(w).Render(b.String())
+		Background(surfaceBg).Padding(0, 1).Width(w).Render(b.String())
 	return m.overlayCenter(base, box, false)
 }
 

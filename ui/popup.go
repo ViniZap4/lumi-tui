@@ -119,7 +119,7 @@ func (m Model) renderPopup() string {
 		}
 		line := dim.Render(k) + " " + g + truncate(it.label, w-6)
 		if i == p.cur {
-			line = lipgloss.NewStyle().Background(t.SelectedBg).Foreground(t.Text).Bold(true).
+			line = lipgloss.NewStyle().Background(t.SelectedBg).Reverse(mono).Foreground(t.Text).Bold(true).
 				Render(padRight(stripAnsi(line), w))
 		}
 		rows = append(rows, line)

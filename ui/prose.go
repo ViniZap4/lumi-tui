@@ -13,6 +13,7 @@ import (
 	"github.com/charmbracelet/glamour/ansi"
 	glamourstyles "github.com/charmbracelet/glamour/styles"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/muesli/termenv"
 	"github.com/vinizap/lumi/tui-client/theme"
 )
 
@@ -51,9 +52,15 @@ func newProseCache() *proseCache {
 	return &proseCache{pools: map[string][]*glamour.TermRenderer{}, out: map[uint64]string{}, segs: map[uint64]string{}}
 }
 
+// proseLook names what changes a render besides the text and width:
+// the theme, who paints the background and the colour profile.
+func proseLook() string {
+	return fmt.Sprintf("%s/%v/%v/%d", theme.Current.Name, paintBg, mono, colorProfile())
+}
+
 func proseKey(tag string, width int, md string) uint64 {
 	h := fnv.New64a()
-	h.Write([]byte(theme.Current.Name))
+	h.Write([]byte(proseLook()))
 	h.Write([]byte{0})
 	h.Write([]byte(tag))
 	h.Write([]byte{0, byte(width), byte(width >> 8), 0})
@@ -126,7 +133,7 @@ func (c *proseCache) segment(md string, width int) string {
 
 // take borrows a renderer for width (a new one when the pool is empty).
 func (c *proseCache) take(width int) *glamour.TermRenderer {
-	key := fmt.Sprintf("%s/%d", theme.Current.Name, width)
+	key := fmt.Sprintf("%s/%d", proseLook(), width)
 	if c != nil {
 		c.mu.Lock()
 		if p := c.pools[key]; len(p) > 0 {
@@ -137,7 +144,7 @@ func (c *proseCache) take(width int) *glamour.TermRenderer {
 		}
 		c.mu.Unlock()
 	}
-	r, err := glamour.NewTermRenderer(glamour.WithStyles(proseStyle()), glamour.WithWordWrap(width))
+	r, err := glamour.NewTermRenderer(proseOptions(width)...)
 	if err != nil {
 		return nil
 	}
@@ -149,7 +156,7 @@ func (c *proseCache) give(width int, r *glamour.TermRenderer) {
 	if c == nil || r == nil {
 		return
 	}
-	key := fmt.Sprintf("%s/%d", theme.Current.Name, width)
+	key := fmt.Sprintf("%s/%d", proseLook(), width)
 	c.mu.Lock()
 	if len(c.pools[key]) < runtime.GOMAXPROCS(0) {
 		c.pools[key] = append(c.pools[key], r)
@@ -181,6 +188,24 @@ func chromaStyleFor(t theme.Theme) string {
 	return "github"
 }
 
+// proseOptions are the glamour options for a column: the lumi style,
+// the output's colour profile and the matching chroma formatter (none
+// without colours, so a NO_COLOR code block is plain text).
+func proseOptions(width int) []glamour.TermRendererOption {
+	p := colorProfile()
+	if mono {
+		p = termenv.Ascii
+	}
+	opts := []glamour.TermRendererOption{glamour.WithStyles(proseStyle()), glamour.WithWordWrap(width), glamour.WithColorProfile(p)}
+	switch p {
+	case termenv.TrueColor:
+		opts = append(opts, glamour.WithChromaFormatter("terminal16m"))
+	case termenv.ANSI:
+		opts = append(opts, glamour.WithChromaFormatter("terminal16"))
+	}
+	return opts
+}
+
 // proseStyle derives a glamour style from the active lumi theme.
 func proseStyle() ansi.StyleConfig {
 	t := theme.Current
@@ -188,9 +213,19 @@ func proseStyle() ansi.StyleConfig {
 	if !t.IsDark {
 		cfg = glamourstyles.LightStyleConfig
 	}
-	col := func(c lipgloss.Color) *string { return sp(string(c)) }
+	col := func(c lipgloss.Color) *string {
+		if c == "" {
+			return nil
+		}
+		return sp(string(c))
+	}
 
+	// body text takes the terminal's foreground unless lumi paints the
+	// screen (then the theme's ink, on the theme's paper)
 	cfg.Document = ansi.StyleBlock{Margin: up(0)}
+	if paintBg {
+		cfg.Document.Color = col(t.Text)
+	}
 	cfg.Paragraph = ansi.StyleBlock{}
 	cfg.Heading = ansi.StyleBlock{StylePrimitive: ansi.StylePrimitive{BlockSuffix: "\n", Color: col(t.Primary), Bold: bp(true)}}
 	cfg.H1 = ansi.StyleBlock{StylePrimitive: ansi.StylePrimitive{Color: col(t.Primary), Bold: bp(true)}}
@@ -208,6 +243,9 @@ func proseStyle() ansi.StyleConfig {
 	cfg.CodeBlock = ansi.StyleCodeBlock{
 		StyleBlock: ansi.StyleBlock{Margin: up(1)},
 		Theme:      chromaStyleFor(t),
+	}
+	if mono || colorProfile() == termenv.Ascii {
+		cfg.CodeBlock.Theme = "" // no highlighting without colours
 	}
 	cfg.BlockQuote = ansi.StyleBlock{
 		StylePrimitive: ansi.StylePrimitive{Color: col(t.TextDim), Italic: bp(true)},

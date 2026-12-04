@@ -1753,7 +1753,7 @@ func (m Model) renderProj(pv *projView, w, h int) []string {
 	for i, l := range projTabLabels {
 		lab := " " + itoa(i+1) + " " + l + " "
 		if i == pv.tab {
-			lab = lipgloss.NewStyle().Foreground(t.Background).Background(accentColor).Bold(true).Render(lab)
+			lab = lipgloss.NewStyle().Foreground(t.Background).Background(accentColor).Reverse(mono).Bold(true).Render(lab)
 		} else {
 			lab = dim.Render(lab)
 		}
@@ -1801,11 +1801,11 @@ func (pv *projView) rowStyle(i int) (lipgloss.Style, bool) {
 	if pv.visual {
 		a, b := min(pv.vAnchor, c), max(pv.vAnchor, c)
 		if i >= a && i <= b {
-			return lipgloss.NewStyle().Background(t.SelectedBg).Foreground(t.Text).Bold(on), true
+			return lipgloss.NewStyle().Background(t.SelectedBg).Reverse(mono).Foreground(t.Text).Bold(on), true
 		}
 	}
 	if on {
-		return lipgloss.NewStyle().Foreground(t.Background).Background(accentColor).Bold(true), true
+		return lipgloss.NewStyle().Foreground(t.Background).Background(accentColor).Reverse(mono).Bold(true), true
 	}
 	return lipgloss.NewStyle(), false
 }

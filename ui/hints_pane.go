@@ -70,7 +70,7 @@ func (h *paneHints) tag(i, n int) string {
 		return strings.Repeat(" ", len(lab)+1)
 	}
 	t := theme.Current
-	return lipgloss.NewStyle().Foreground(t.Background).Background(t.Warning).Bold(true).Render(lab) + " "
+	return lipgloss.NewStyle().Foreground(t.Background).Background(t.Warning).Reverse(mono).Bold(true).Render(lab) + " "
 }
 
 // --- the calendar ------------------------------------------------------------------

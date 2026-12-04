@@ -67,7 +67,7 @@ func (m Model) renderWithSearchModal(base string) string {
 			if i == m.searchCursor {
 				line := lipgloss.NewStyle().
 					Foreground(theme.Current.Background).
-					Background(accentColor).
+					Background(accentColor).Reverse(mono).
 					Bold(true).
 					Width(leftWidth).
 					Render(fmt.Sprintf(" > %s", name))
@@ -137,7 +137,7 @@ func (m Model) renderWithSearchModal(base string) string {
 	modalBox := lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).
 		BorderForeground(accentColor).
-		Background(theme.Current.Background).
+		Background(surfaceBg).
 		Padding(1, 2).
 		Width(modalWidth).
 		Render(modal.String())
@@ -148,6 +148,6 @@ func (m Model) renderWithSearchModal(base string) string {
 		lipgloss.Center,
 		lipgloss.Center,
 		modalBox,
-		lipgloss.WithWhitespaceBackground(theme.Current.OverlayBg),
+		lipgloss.WithWhitespaceBackground(overlaySurface),
 	)
 }

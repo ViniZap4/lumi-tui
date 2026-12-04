@@ -290,11 +290,13 @@ func newBaseModel(rootDir string) Model {
 
 	// Resolve the theme based on config
 	theme.Resolve(cfg.ThemeMode, cfg.DarkTheme, cfg.LightTheme)
+	SetBackgroundMode(cfg.Background)
 	ApplyTheme()
 
 	renderer, _ := glamour.NewTermRenderer(
 		glamour.WithStylePath(glamourStyle()),
 		glamour.WithWordWrap(100),
+		glamour.WithColorProfile(colorProfile()),
 	)
 
 	m := Model{

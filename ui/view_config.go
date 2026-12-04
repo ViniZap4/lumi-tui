@@ -73,11 +73,11 @@ func (m Model) renderConfigLeft(width, height int) string {
 			if i == m.configCursor {
 				line = lipgloss.NewStyle().
 					Foreground(t.Accent).
-					Background(t.SelectedBg).
+					Background(t.SelectedBg).Reverse(mono).
 					Render(label) +
 					lipgloss.NewStyle().
 						Foreground(t.Secondary).
-						Background(t.SelectedBg).
+						Background(t.SelectedBg).Reverse(mono).
 						Bold(true).
 						Render(value)
 			} else {
@@ -96,11 +96,11 @@ func (m Model) renderConfigLeft(width, height int) string {
 			if i == m.configCursor {
 				line = lipgloss.NewStyle().
 					Foreground(t.Accent).
-					Background(t.SelectedBg).
+					Background(t.SelectedBg).Reverse(mono).
 					Render(label) +
 					lipgloss.NewStyle().
 						Foreground(t.Secondary).
-						Background(t.SelectedBg).
+						Background(t.SelectedBg).Reverse(mono).
 						Bold(true).
 						Render(arrow)
 			} else {
@@ -119,11 +119,11 @@ func (m Model) renderConfigLeft(width, height int) string {
 			if i == m.configCursor {
 				line = lipgloss.NewStyle().
 					Foreground(t.Accent).
-					Background(t.SelectedBg).
+					Background(t.SelectedBg).Reverse(mono).
 					Render(label) +
 					lipgloss.NewStyle().
 						Foreground(t.Secondary).
-						Background(t.SelectedBg).
+						Background(t.SelectedBg).Reverse(mono).
 						Render(value)
 			} else {
 				line = lipgloss.NewStyle().
@@ -260,7 +260,7 @@ func (m Model) renderConfigPreview(width, height int) string {
 			visWidth := lipgloss.Width(rendered)
 			pad := width - 4 - visWidth
 			if pad > 0 {
-				rendered += lipgloss.NewStyle().Background(t.SelectedBg).Render(strings.Repeat(" ", pad))
+				rendered += lipgloss.NewStyle().Background(t.SelectedBg).Reverse(mono).Render(strings.Repeat(" ", pad))
 			}
 		}
 		s.WriteString("  ")

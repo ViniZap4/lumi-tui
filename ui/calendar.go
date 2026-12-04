@@ -891,7 +891,7 @@ func (m Model) calItemLine(cv *calView, it StartItem, on bool, w int, withTime b
 	left = truncate(left, max(4, w-lipgloss.Width(right)-2-tagW))
 	pad := max(1, w-lipgloss.Width(left)-tagW-lipgloss.Width(right)-1)
 	if on {
-		return lipgloss.NewStyle().Foreground(t.Background).Background(accentColor).Bold(true).
+		return lipgloss.NewStyle().Foreground(t.Background).Background(accentColor).Reverse(mono).Bold(true).
 			Render(padRight(left+strings.Repeat(" ", pad)+right, w))
 	}
 	if tag != "" {
@@ -933,7 +933,7 @@ func (m Model) renderCalMonth(cv *calView, w, h int) []string {
 			ns := lipgloss.NewStyle().Foreground(t.Text)
 			switch {
 			case ds == dayStr(a):
-				ns = lipgloss.NewStyle().Foreground(t.Background).Background(accentColor).Bold(true)
+				ns = lipgloss.NewStyle().Foreground(t.Background).Background(accentColor).Reverse(mono).Bold(true)
 			case ds == today:
 				ns = lipgloss.NewStyle().Foreground(primaryColor).Bold(true)
 			case day.Month() != a.Month():
@@ -949,7 +949,7 @@ func (m Model) renderCalMonth(cv *calView, w, h int) []string {
 					txt := truncate(itemGlyph(it)+" "+it.Title, cellW-1)
 					st := itemStyle(it)
 					if ds == dayStr(a) && k == cv.sel {
-						st = lipgloss.NewStyle().Foreground(t.Background).Background(accentColor)
+						st = lipgloss.NewStyle().Foreground(t.Background).Background(accentColor).Reverse(mono)
 					}
 					if tag := cv.hintTag(ds, k); tag != "" {
 						txt = truncate(itemGlyph(it)+" "+it.Title, max(1, cellW-1-lipgloss.Width(tag)))
@@ -996,7 +996,7 @@ func (m Model) renderCalWeek(cv *calView, w, h int) []string {
 		lab := padRight(fmt.Sprintf(" %s %d", weekdaysShort[i], day.Day()), colW)
 		switch {
 		case d == cur:
-			lab = lipgloss.NewStyle().Foreground(t.Background).Background(accentColor).Bold(true).Render(lab)
+			lab = lipgloss.NewStyle().Foreground(t.Background).Background(accentColor).Reverse(mono).Bold(true).Render(lab)
 		case d == today:
 			lab = lipgloss.NewStyle().Foreground(primaryColor).Bold(true).Render(lab)
 		default:
@@ -1038,7 +1038,7 @@ func (m Model) renderCalWeek(cv *calView, w, h int) []string {
 				continue
 			}
 			if d == cur && hour == cv.hour {
-				cell = lipgloss.NewStyle().Background(t.SelectedBg).Foreground(t.Text).Render(cell)
+				cell = lipgloss.NewStyle().Background(t.SelectedBg).Reverse(mono).Foreground(t.Text).Render(cell)
 			} else {
 				cell = st.Render(cell)
 			}
@@ -1109,7 +1109,7 @@ func (m Model) renderCalDay(cv *calView, w, h int) []string {
 		if !any {
 			line := ls.Render(label) + dim.Render("·")
 			if hr == cv.hour {
-				line = ls.Render(label) + lipgloss.NewStyle().Background(t.SelectedBg).Render(padRight(" ", w-7))
+				line = ls.Render(label) + lipgloss.NewStyle().Background(t.SelectedBg).Reverse(mono).Render(padRight(" ", w-7))
 			}
 			out = append(out, line)
 		}

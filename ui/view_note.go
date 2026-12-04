@@ -93,7 +93,7 @@ func (m Model) renderContentLine(line string, baseStyle lipgloss.Style, inlineCl
 	if len(runes) == 0 {
 		if isCursorLine {
 			return lipgloss.NewStyle().
-				Background(primaryColor).
+				Background(primaryColor).Reverse(mono).
 				Foreground(theme.Current.Background).
 				Render(" ")
 		}
@@ -118,7 +118,7 @@ func (m Model) renderContentLine(line string, baseStyle lipgloss.Style, inlineCl
 
 	// Fast path: full-line visual, no cursor, no inline → style with selection bg.
 	if vr.active && vr.full && !isCursorLine && !hasInline {
-		return baseStyle.Background(selBg).Render(line)
+		return baseStyle.Background(selBg).Reverse(mono).Render(line)
 	}
 
 	// --- Segment-based rendering ---
@@ -143,7 +143,7 @@ func (m Model) renderContentLine(line string, baseStyle lipgloss.Style, inlineCl
 	}
 
 	cursorStyle := lipgloss.NewStyle().
-		Background(primaryColor).
+		Background(primaryColor).Reverse(mono).
 		Foreground(theme.Current.Background)
 
 	// zone: 0=normal  1=selected  2=cursor
@@ -195,10 +195,10 @@ func (m Model) renderContentLine(line string, baseStyle lipgloss.Style, inlineCl
 		case 2:
 			result.WriteString(cursorStyle.Render(sg.text))
 		case 1:
-			result.WriteString(st.Background(selBg).Render(sg.text))
+			result.WriteString(st.Background(selBg).Reverse(mono).Render(sg.text))
 		default:
 			if focusCheckbox && isCheckboxCls {
-				st = st.Background(theme.Current.SelectedBg)
+				st = st.Background(theme.Current.SelectedBg).Reverse(mono)
 			}
 			result.WriteString(st.Render(sg.text))
 		}

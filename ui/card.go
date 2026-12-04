@@ -92,7 +92,7 @@ func (m Model) buildCard(c *cardBuilder, width int) card {
 	box := lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).
 		BorderForeground(theme.Current.Accent).
-		Background(theme.Current.Background).
+		Background(surfaceBg).
 		Padding(cardPadY, cardPadX).
 		Render(strings.Join(lines, "\n"))
 	bw, bh := lipgloss.Width(box), lipgloss.Height(box)
@@ -113,7 +113,7 @@ func (cd card) over(m Model, base string) string {
 
 // alone draws the card on the dimmed body background.
 func (cd card) alone(m Model) string {
-	bg := lipgloss.NewStyle().Background(theme.Current.OverlayBg)
+	bg := lipgloss.NewStyle().Background(overlaySurface)
 	blank := make([]string, m.contentHeight())
 	for i := range blank {
 		blank[i] = bg.Render(strings.Repeat(" ", max(0, m.width)))

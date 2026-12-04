@@ -21,6 +21,10 @@ type Theme struct {
 	Warning    lipgloss.Color
 	Info       lipgloss.Color
 	LogoColors [6]lipgloss.Color
+	// FillBackground: the theme asks to paint its Background over the
+	// whole screen (custom themes, `fill_background: true`). Without
+	// it lumi draws on the terminal's own background.
+	FillBackground bool
 }
 
 // Current is the active theme, set by Resolve().

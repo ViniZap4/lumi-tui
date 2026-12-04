@@ -10,7 +10,6 @@ package ui
 import (
 	"encoding/json"
 	"regexp"
-	"strconv"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -100,20 +99,9 @@ func statusGlyph(sym, mod string) (string, lipgloss.Color) {
 	return g, theme.Tone(st.Tone)
 }
 
-// fgSGR is a foreground SGR for a theme colour ("" when it is not #rrggbb).
-func fgSGR(c lipgloss.Color) string {
-	s := string(c)
-	if len(s) != 7 || s[0] != '#' {
-		return ""
-	}
-	r, e1 := strconv.ParseUint(s[1:3], 16, 8)
-	g, e2 := strconv.ParseUint(s[3:5], 16, 8)
-	b, e3 := strconv.ParseUint(s[5:7], 16, 8)
-	if e1 != nil || e2 != nil || e3 != nil {
-		return ""
-	}
-	return "\x1b[38;2;" + strconv.Itoa(int(r)) + ";" + strconv.Itoa(int(g)) + ";" + strconv.Itoa(int(b)) + "m"
-}
+// fgSGR is a foreground SGR for a theme colour in the output's colour
+// profile ("" with no colours).
+func fgSGR(c lipgloss.Color) string { return sgrFor(c, false) }
 
 // decorateTaskStatuses swaps the k-th rendered task box for its status
 // glyph when the k-th source task is not plain GFM.

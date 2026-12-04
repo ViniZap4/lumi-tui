@@ -273,7 +273,7 @@ func (m Model) renderPalette() string {
 			line = truncate(stripAnsi(left), inner)
 		}
 		if i == m.paletteCursor {
-			line = lipgloss.NewStyle().Background(t.SelectedBg).Foreground(t.Text).Bold(true).Render(padRight(stripAnsi(line), inner))
+			line = lipgloss.NewStyle().Background(t.SelectedBg).Reverse(mono).Foreground(t.Text).Bold(true).Render(padRight(stripAnsi(line), inner))
 		}
 		s.WriteString(line + "\n")
 	}
