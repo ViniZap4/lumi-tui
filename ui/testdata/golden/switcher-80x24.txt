@@ -1,0 +1,24 @@
+ ◫ Diário  este aparelho ▫ ▴
+╭───────────────────────────────────────────────────╮──────────────────────────╮
+│ ⌕ ▏filtrar livros ou contas              5 livros │                          │
+│───────────────────────────────────────────────────│──────────────────────────│
+│ Este aparelho                                     │                          │
+│ › ▫ Diário               aberto                g1 │                          │
+│ ana@lumi.a.dev ◌ precisa entrar                   │                          │
+│   ● Trabalho             sem pasta             g2 │                          │
+│   ● Projetos             sem pasta             g4 │                          │
+│ bia@notes.b.org ◌ precisa entrar                  │                          │
+│   ● Família              sem pasta             g3 │                          │
+│ ana@notes.b.org ◌ precisa entrar                  │                          │
+│   ● Receitas             sem pasta             g5 │                          │
+│───────────────────────────────────────────────────│                          │
+│   + Novo livro                                    │                          │
+│   ⇄ Ligar livro de um servidor                    │                          │
+│   ⌂ Contas e servidores                           │                          │
+╰───────────────────────────────────────────────────╯                          │
+│                                       │                                      │
+│                                       │                                      │
+│                                                                              │
+│ ⏎ open here  ⌃v ⌃s open in split  j k move  h l folder  / filter  …  0 itens │
+╰──────────────────────────────────────────────────────────────────────────────╯
+ BOOKS  livros                                             ▫ não ligado  Diário

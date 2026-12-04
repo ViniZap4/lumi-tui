@@ -203,12 +203,6 @@ func (m Model) explorerFooter(width int) (string, []footSpan) {
 	items := legendFor(ctx, m.pendingInput())
 	stat := ""
 	switch {
-	case m.bk != nil:
-		n := 0
-		if m.bookMgr != nil {
-			n = len(m.bookMgr.Registry())
-		}
-		stat = fmt.Sprintf("%d livros", n)
 	case m.filter != "":
 		stat = fmt.Sprintf("%d/%d", len(m.items), len(m.allItems))
 	default:

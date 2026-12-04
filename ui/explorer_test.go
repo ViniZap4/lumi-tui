@@ -484,7 +484,7 @@ func TestMouseClickDoubleClickWheel(t *testing.T) {
 	x := off.x + left + sep + 3
 	top := off.y + treeTop
 	click := func(m Model, x, y int) Model {
-		next, cmd := m.Update(tea.MouseMsg{X: x, Y: y, Button: tea.MouseButtonLeft, Action: tea.MouseActionPress})
+		next, cmd := m.Update(tea.MouseMsg{X: x, Y: y + m.topRows(), Button: tea.MouseButtonLeft, Action: tea.MouseActionPress})
 		return settle(next.(Model), cmd)
 	}
 	m = click(m, x, top+1) // beta/
@@ -497,7 +497,7 @@ func TestMouseClickDoubleClickWheel(t *testing.T) {
 		t.Fatalf("double-click did not open: %s", m.currentDir)
 	}
 	m = keys(t, m, "h")
-	next, _ := m.Update(tea.MouseMsg{X: x, Y: top, Button: tea.MouseButtonWheelDown, Action: tea.MouseActionPress})
+	next, _ := m.Update(tea.MouseMsg{X: x, Y: top + m.topRows(), Button: tea.MouseButtonWheelDown, Action: tea.MouseActionPress})
 	m = next.(Model)
 	if m.cursor != 2 {
 		t.Fatalf("wheel → cursor %d", m.cursor)
@@ -521,7 +521,7 @@ func TestMouseClickDoubleClickWheel(t *testing.T) {
 	m = click(m, 1, 0)
 	m.mouseOn = false
 	c := m.cursor
-	next, _ = m.Update(tea.MouseMsg{X: x, Y: top, Button: tea.MouseButtonWheelDown, Action: tea.MouseActionPress})
+	next, _ = m.Update(tea.MouseMsg{X: x, Y: top + m.topRows(), Button: tea.MouseButtonWheelDown, Action: tea.MouseActionPress})
 	if next.(Model).cursor != c {
 		t.Fatal("mouse off but wheel moved")
 	}

@@ -401,7 +401,7 @@ func TestCanvasEditHint(t *testing.T) {
 func TestCanvasOutlineOpensFileNode(t *testing.T) {
 	dir := notesVault(t)
 	m := newTreeModel(t, dir)
-	m.width, m.height = 120, 30
+	m.width, m.height = 120, 31 // 30 rows of body and chrome under the chip
 	m = openNamed(t, m, "map")
 	if m.ws.focus.view != viewCanvas {
 		t.Fatalf("canvas view: %v", m.ws.focus.view)

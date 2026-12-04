@@ -1,3 +1,4 @@
+ ◫ 001  este aparelho ▫ ▾
  ≡ notas  ▥ Sprint                                             quadro · leitura
   Backlog              5 │ Fazendo          3/2 ! │ ▸ │ ✓ Feito              2
  ────────────────────────│────────────────────────│━━━│────────────────────────
@@ -17,8 +18,7 @@
      ◷ amanhã            │                        │   │
      ☑ 1/3               │                        │   │
                          │                        │   │
-   • Ideia solta         │                        │   │
-   ▾ 1 abaixo            │                        │   │
+   ▾ 2 abaixo            │                        │   │
  leitura · ⏎ K detalhes · H L J move · x conclui · i edita            arquivo 2
  h l column   j k Tab card   ⏎ K details / link   H L J move card   x done   …
  READ  ▥ ~/sprint.md · coluna dobrada · za abre                           local

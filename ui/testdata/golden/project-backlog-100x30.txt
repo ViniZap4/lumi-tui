@@ -1,9 +1,9 @@
+ ◫ 001  este aparelho ▫ ▾
  ≡ notas  ▤ App                                                                   projeto · backlog
  1 Projeto  2 Backlog  3 Sprint  4 Roadmap  5 Issues  6 Relatórios
  backlog
  Ideias 1                                        │ Pronto 0
  ☐ APP-1 Login                                   │
-
 
 
 

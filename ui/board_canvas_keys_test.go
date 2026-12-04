@@ -12,7 +12,7 @@ import (
 
 func mouse(t *testing.T, m Model, x, y int, a tea.MouseAction, b tea.MouseButton) Model {
 	t.Helper()
-	next, cmd := m.Update(tea.MouseMsg{X: x, Y: y, Action: a, Button: b})
+	next, cmd := m.Update(tea.MouseMsg{X: x, Y: y + m.topRows(), Action: a, Button: b}) // body coordinates
 	return settle(next.(Model), cmd)
 }
 

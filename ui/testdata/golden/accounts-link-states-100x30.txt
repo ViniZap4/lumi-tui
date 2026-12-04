@@ -1,3 +1,4 @@
+ ◫ Notas  este aparelho ▫ ▾
 
 
 
@@ -20,7 +21,6 @@
  │  Lumi.app aberto: v pede a sessão ao app, sem digitar a senha                                  │
  │                                                                                                │
  ╰────────────────────────────────────────────────────────────────────────────────────────────────╯
-
 
 
 

@@ -1,3 +1,4 @@
+ ◫ 004  este aparelho ▫ ▾
  Ajustes                                                                                                                                              / filtrar
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
  1 Geral                │ Teclado e Vim
@@ -14,7 +15,6 @@
                         │ Duas a quatro letras digitadas rápido no modo inserção valem Esc. Separe com vírgula: jj,jk.
                         │ padrão: nenhuma
                         │ ✗ “x”: use de 2 a 4 letras, como jk
-                        │
                         │
                         │
                         │

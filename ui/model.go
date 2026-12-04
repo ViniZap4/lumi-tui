@@ -169,8 +169,12 @@ type Model struct {
 	activeBookID    string
 	showBookDetails bool
 	lastMirrorGen   uint64
-	// books level of the floating explorer (the Livros shelf).
+	// bk is the book switcher dropped under the chip (switcher.go); nil
+	// when closed.
 	bk *booksLevel
+	// noChip: the chip row is not counted (mouse handling works in body
+	// coordinates; switcher.go topRows).
+	noChip bool
 	// clone is the clone-in-place / link-folder card (nil when closed).
 	clone *cloneFlow
 	// switchTo is set when the user picked another book: the program

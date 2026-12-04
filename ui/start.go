@@ -636,8 +636,7 @@ func (m Model) updateStartKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				s.sec, s.cur[secBooks] = secBooks, 0
 				return m, nil
 			}
-			m.openBooksLevel()
-			return m, nil
+			return m, m.openBooksLevel()
 		case "ga":
 			m.openAccounts()
 			return m, nil

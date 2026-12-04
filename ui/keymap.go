@@ -172,13 +172,7 @@ func (m Model) chord(seq string) (Model, tea.Cmd, bool) {
 		}
 		return m, nil, true
 	case "gb":
-		if m.bookMgr != nil {
-			m.openBooksLevel()
-		}
-		if m.bookMgr == nil {
-			return m, m.showToast("no books registered (lumi books link <dir>)", ToastInfo, 3*time.Second), true
-		}
-		return m, nil, true
+		return m, m.openBooksLevel(), true
 	case "gs":
 		if m.bookMgr != nil {
 			m.showBookDetails = true
@@ -204,8 +198,8 @@ func (m *Model) goRoot() tea.Cmd {
 // pendingInput is the chord/count shown by the legend.
 func (m Model) pendingInput() string {
 	switch {
-	case m.floatExp && m.bk != nil:
-		return m.bk.prefix
+	case m.bk != nil:
+		return m.bk.count + m.bk.prefix
 	case m.floatExp:
 		return m.count + m.treePrefix
 	}
@@ -624,13 +618,9 @@ var explorerCommands = map[string]bool{
 // runCommand runs a palette command id.
 func (m Model) runCommand(id string) (tea.Model, tea.Cmd) {
 	var open tea.Cmd
-	if explorerCommands[id] && (!m.floatExp || m.bk != nil) {
-		if !m.floatExp {
-			m, open = m.openFloatExplorer()
-		} else {
-			m.bk = nil
-			open = m.loadItems
-		}
+	m.closeSwitcher()
+	if explorerCommands[id] && !m.floatExp {
+		m, open = m.openFloatExplorer()
 	}
 	if mm, cmd, ok := m.runLeaderCommand(id); ok {
 		return mm, cmd

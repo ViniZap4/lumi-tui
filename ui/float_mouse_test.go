@@ -25,7 +25,7 @@ func explorerOverNote(t *testing.T, name string) Model {
 }
 
 func mpress(m Model, x, y int, b tea.MouseButton, ctrl bool) Model {
-	next, cmd := m.Update(tea.MouseMsg{X: x, Y: y, Button: b, Action: tea.MouseActionPress, Ctrl: ctrl})
+	next, cmd := m.Update(tea.MouseMsg{X: x, Y: y + m.topRows(), Button: b, Action: tea.MouseActionPress, Ctrl: ctrl}) // body coordinates
 	return settle(next.(Model), cmd)
 }
 

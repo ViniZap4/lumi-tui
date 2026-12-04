@@ -1,0 +1,45 @@
+a◫ Diário  este aparelho ▫ ▴
+╭──────────────────────────────────────────────────────────╮                                                                                               lumi
+│ ⌕ / filtrar                                     5 livros │
+│──────────────────────────────────────────────────────────│
+│ Este aparelho                                            │
+│ s ▫ Diário           aberto       0 notas             g1 │───────────────────────────────────────────────────────────────────────────────────╮
+│ ana@lumi.a.dev ◌ precisa entrar                          │                                                                                   │
+│ d ● Trabalho                    sem pasta             g2 │───────────────────────────────────────────────────────────────────────────────────│
+│ f ● Projetos                    sem pasta             g4 │                             │                                                     │
+│ bia@notes.b.org ◌ precisa entrar                         │                             │                                                     │
+│ g ● Família                     sem pasta             g3 │                             │                                                     │
+│ ana@notes.b.org ◌ precisa entrar                         │                             │                                                     │
+│ h ● Receitas                    sem pasta             g5 │                             │                                                     │
+│──────────────────────────────────────────────────────────│                             │                                                     │
+│ j + Novo livro                                           │                             │                                                     │
+│ k ⇄ Ligar livro de um servidor                           │                             │                                                     │
+│ l ⌂ Contas e servidores                                  │                             │                                                     │
+╰──────────────────────────────────────────────────────────╯                             │                                                     │
+                │                       │                                                │                                                     │
+                │                       │                                                │                                                     │
+                │                       │                                                │                                                     │
+                │                       │                                                │                                                     │
+                │                       │                                                │                                                     │
+                │                       │                                                │                                                     │
+                │                       │                                                │                                                     │
+                │                       │                                                │                                                     │
+                │                       │                                                │                                                     │
+                │                       │                                                │                                                     │
+                │                       │                                                │                                                     │
+                │                       │                                                │                                                     │
+                │                       │                                                │                                                     │
+                │                       │                                                │                                                     │
+                │                       │                                                │                                                     │
+                │                       │                                                │                                                     │
+                │                       │                                                │                                                     │
+                │                                                                                                                              │
+                │ ⏎ open here  ⌃v ⌃s open in split  j k move  h l folder  Esc q close  / filter  a new  r rename  d delete  m move  …  0 itens │
+                ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+
+
+
+
+
+ BOOKS  livros                                                                                                                             ▫ não ligado  Diário

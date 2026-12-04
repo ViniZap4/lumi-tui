@@ -1,3 +1,4 @@
+ ◫ 002  este aparelho ▫ ▾
  Ajustes                                                              / filtrar
 ────────────────────────────────────────────────────────────────────────────────
 ▌1 Geral            │ Geral
@@ -9,7 +10,6 @@
  7 Sincronização    │ O que lumi sem argumentos abre. Início mostra hoje, as
  8 IA               │ notas recentes e os livros. Um link sempre abre a nota.
  9 Sobre            │ padrão: Início
-                    │
                     │
                     │
                     │

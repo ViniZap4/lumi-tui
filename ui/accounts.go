@@ -631,7 +631,7 @@ func (m Model) updateAccounts(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 	case "gb", "b":
 		m.acct = nil
-		m.openBooksLevel()
+		return m, m.openBooksLevel()
 	}
 	return m, nil
 }

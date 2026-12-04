@@ -192,13 +192,13 @@ func TestReaderMouseClickOnLink(t *testing.T) {
 	r, _, _ := m.paneRect(p)
 	lp := d.pos[0]
 	click := func(m Model, ctrl bool, lp linkPos) Model {
-		msg := tea.MouseMsg{X: r.x + readerMargin(r.w) + lp.col + 1, Y: r.y + 1 + lp.line - d.eng.Top,
+		msg := tea.MouseMsg{X: r.x + readerMargin(r.w) + lp.col + 1, Y: r.y + 1 + lp.line - d.eng.Top + m.topRows(),
 			Button: tea.MouseButtonLeft, Action: tea.MouseActionPress, Ctrl: ctrl}
 		next, cmd := m.Update(msg)
 		return settle(next.(Model), cmd)
 	}
 	// a click on plain text places the cursor
-	msg := tea.MouseMsg{X: r.x + readerMargin(r.w) + 1, Y: r.y + 1, Button: tea.MouseButtonLeft, Action: tea.MouseActionPress}
+	msg := tea.MouseMsg{X: r.x + readerMargin(r.w) + 1, Y: r.y + 1 + m.topRows(), Button: tea.MouseButtonLeft, Action: tea.MouseActionPress}
 	next, _ := m.Update(msg)
 	m = next.(Model)
 	if c := d.eng.Cursor(); c.Line != d.eng.Top || c.Col != 1 {
@@ -306,12 +306,12 @@ func TestPaneZoom(t *testing.T) {
 	// mouse: the ⤢ button in the header
 	p := m.ws.focus
 	r := m.layoutRects()[p]
-	next, _ := m.Update(tea.MouseMsg{X: r.x + r.w - 2, Y: r.y, Button: tea.MouseButtonLeft, Action: tea.MouseActionPress})
+	next, _ := m.Update(tea.MouseMsg{X: r.x + r.w - 2, Y: r.y + m.topRows(), Button: tea.MouseButtonLeft, Action: tea.MouseActionPress})
 	m = next.(Model)
 	if m.zoomed() != p {
 		t.Fatal("clicking ⤢ zooms")
 	}
-	next, _ = m.Update(tea.MouseMsg{X: m.width - 2, Y: 0, Button: tea.MouseButtonLeft, Action: tea.MouseActionPress})
+	next, _ = m.Update(tea.MouseMsg{X: m.width - 2, Y: m.topRows(), Button: tea.MouseButtonLeft, Action: tea.MouseActionPress})
 	m = next.(Model)
 	if m.zoomed() != nil {
 		t.Fatal("clicking ⤡ unzooms")
@@ -335,7 +335,7 @@ func TestClickFocusesAndActsInOnePress(t *testing.T) {
 	m = keys(t, m, "ctrl+w", "v", "i") // right pane: editor
 	left := m.ws.leaves()[0]
 	r := m.layoutRects()[left]
-	next, _ := m.Update(tea.MouseMsg{X: r.x + readerMargin(r.w) + 2, Y: r.y + 1, Button: tea.MouseButtonLeft, Action: tea.MouseActionPress})
+	next, _ := m.Update(tea.MouseMsg{X: r.x + readerMargin(r.w) + 2, Y: r.y + 1 + m.topRows(), Button: tea.MouseButtonLeft, Action: tea.MouseActionPress})
 	m = next.(Model)
 	if m.ws.focus != left {
 		t.Fatal("click focuses the pane")

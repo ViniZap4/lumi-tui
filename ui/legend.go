@@ -200,13 +200,11 @@ func legendFor(ctx LegendContext, pending string) []LegendItem {
 	case CtxPalette:
 		return []LegendItem{{"↑ ↓ ⌃n ⌃p", "select"}, {"⏎", "run"}, {"Esc", "close"}, {":", "commands only"}, {"Tab", "next"}}
 	case CtxBooks:
-		// the Livros shelf, pt-BR like the web's BOOKS_ITEMS; h reaches
-		// "Contas e servidores" only with 3+ accounts
+		// the book switcher (switcher.go), pt-BR like the web's
 		return []LegendItem{
-			{"j k", "mover"}, {"⏎ l", "abrir livro"}, {"/", "filtrar"}, {"Tab", "conta"}, {"h", "contas"},
-			{"Esc", "fechar"}, {"gg G", "início/fim"}, {"⌃d ⌃u", "meia página"}, {"n N", "próximo/anterior"},
-			{"g1–9", "livro n"}, {"gh", "este livro"}, {"c", "clonar aqui"}, {"L", "ligar pasta"}, {"J K", "ordem"},
-			{"s", "detalhes"}, {"a", "contas"},
+			{"j k", "mover"}, {"⏎", "abrir"}, {"Tab", "lista"}, {"/", "filtrar"}, {"Esc", "fechar"},
+			{"g1–9", "livro n"}, {"[ ]", "anterior/próximo"}, {"a", "novo livro"}, {"f F", "dicas"},
+			{"c L", "clonar · ligar pasta"}, {"J K", "ordem"}, {"gg G", "início/fim"}, {"q", "fechar (lista)"},
 		}
 	case CtxSettings:
 		return []LegendItem{

@@ -72,6 +72,40 @@ func (m Model) updateMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	if !m.mouseOn {
 		return m, nil
 	}
+	top := m.topRows()
+	if top == 0 {
+		return m.updateMouseBody(msg)
+	}
+	press := msg.Action == tea.MouseActionPress && msg.Button == tea.MouseButtonLeft
+	if msg.Y < top {
+		// the chip row: a click on the chip opens / closes the switcher
+		if press && !m.showPalette && !m.showHelp && m.acct == nil && m.clone == nil && m.popup == nil {
+			if _, _, w := m.chipLayout(); msg.X < w {
+				if m.bk != nil {
+					m.closeSwitcher()
+					return m, nil
+				}
+				return m, m.openBooksLevel()
+			}
+		}
+		return m, nil
+	}
+	// below it, every handler works in body coordinates
+	msg.Y -= top
+	m.height -= top
+	m.noChip = true
+	tm, cmd := m.updateMouseBody(msg)
+	if nm, ok := tm.(Model); ok {
+		nm.height += top
+		nm.noChip = false
+		return nm, cmd
+	}
+	return tm, cmd
+}
+
+// updateMouseBody handles a mouse event in body coordinates (the chip
+// row taken off).
+func (m Model) updateMouseBody(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	wheel := 0
 	switch msg.Button {
 	case tea.MouseButtonWheelDown:
@@ -100,6 +134,14 @@ func (m Model) updateMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		return m.cloneMouse(msg)
 	case m.showConfirm, m.showInput, m.showNav, m.showSearch:
 		return m, nil
+	case m.bk != nil:
+		if msg.Y >= m.contentHeight() {
+			if press {
+				m.closeSwitcher()
+			}
+			return m, nil
+		}
+		return m.switcherMouse(msg.X, msg.Y, wheel, press)
 	case m.hover != nil:
 		if press {
 			m.hover = nil
@@ -128,15 +170,6 @@ func (m Model) updateMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		if press && (msg.X < r.x || msg.X >= r.x+r.w || msg.Y < r.y || msg.Y >= r.y+r.h) {
 			m.closeOverlay()
 			return m, m.shapeCmd()
-		}
-		if m.bk != nil {
-			if wheel != 0 {
-				return m.updateBooksLevel(keyRunes(map[int]string{1: "j", -1: "k"}[wheel]))
-			}
-			if press {
-				return m.booksLevelMouse(msg.X-r.x-1, msg.Y-r.y-1, r.w-2)
-			}
-			return m, nil
 		}
 		inner, off := m.explorerFrame()
 		if msg.Button == tea.MouseButtonRight && msg.Action == tea.MouseActionPress {

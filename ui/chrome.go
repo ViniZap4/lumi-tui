@@ -58,7 +58,7 @@ func (m Model) bottomRows() int {
 }
 
 // contentHeight is the body height.
-func (m Model) contentHeight() int { return max(1, m.height-m.bottomRows()) }
+func (m Model) contentHeight() int { return max(1, m.height-m.bottomRows()-m.topRows()) }
 
 // legendContext resolves where the user is for the legend.
 func (m Model) legendContext() LegendContext {
@@ -79,7 +79,9 @@ func (m Model) legendContext() LegendContext {
 		return CtxAccounts
 	case m.clone != nil:
 		return CtxClone
-	case m.filterTyping, m.floatExp && m.bk != nil && m.bk.typing,
+	case m.bk != nil:
+		return CtxBooks
+	case m.filterTyping,
 		!m.floatExp && m.viewMode == ViewStart && m.start != nil && m.start.typing:
 		return CtxFilter
 	case m.viewMode == ViewConfig && m.set.editing:
@@ -88,7 +90,7 @@ func (m Model) legendContext() LegendContext {
 		return CtxSettingsFind
 	case m.viewMode == ViewConfig:
 		return CtxSettings
-	case m.floatExp && m.bk != nil:
+	case m.bk != nil:
 		return CtxBooks
 	case m.floatExp:
 		switch m.pane {
@@ -174,6 +176,8 @@ func promptLabel(mode string) string {
 		return "novo projeto (CHAVE nome)"
 	case "tplnew":
 		return "nova nota (pasta/nome)"
+	case "newbook":
+		return "novo livro (nome)"
 	}
 	if strings.HasPrefix(mode, "projedit:") {
 		_, f, _ := strings.Cut(mode, "\x00")
@@ -303,7 +307,7 @@ func (m Model) renderStatusLine() string {
 	dim := lipgloss.NewStyle().Foreground(t.TextDim)
 	var left []string
 	switch {
-	case m.floatExp && m.bk != nil:
+	case m.bk != nil:
 		left = append(left, dim.Render("livros"))
 	case m.floatExp:
 		left = append(left, dim.Render(m.displayPath()))

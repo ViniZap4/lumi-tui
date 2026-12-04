@@ -17,14 +17,19 @@ Built with [Go](https://golang.org) and [Bubbletea](https://github.com/charmbrac
   `~` root, `/` filter + `n/N`, `a` new (`a/b/name`, `dir/`), `r`
   rename/move, `d` delete, `y/p` copy, `m` move, `.` hidden, `zp` preview,
   `R` refresh, `e/i` edit, `E` the other editor, `⌃h/⌃l` column focus
-- Books in the same overlay: `gb` (or `h` at the book root) shows the
-  Livros shelf, every book grouped under its account with its sync state;
-  `j/k` cross groups, and with 3+ accounts `h` climbs to "Contas e
-  servidores". `[ ]` and `g1–9` switch, `gh` goes back to this book. A server book with
-  no folder on this device is cloned in place: `c` / `⏎` (or the preview's
-  clickable action) proposes `<books_dir>/<slug>` (Settings, default
-  `~/lumi`), shows live progress (`Esc` cancels and cleans up), registers it
-  exactly like `lumi vault clone` and opens it; `L` binds it to a folder you
+- The book chip is the first row: the open book's name, its account
+  (`user@server`, "este aparelho") and the sync dot. `gb`, a click on it,
+  the palette "Livros" or `h` at the explorer's book root drop the book
+  switcher under it: a filter (focused; book or account, accents folded),
+  the books grouped under their accounts, and the rows "Novo livro",
+  "Ligar livro de um servidor", "Contas e servidores". `⏎` opens, `j/k`
+  move while the filter is empty, `Tab` goes to the list (`q` closes, `a`
+  Novo livro, `f/F` hints, `J/K` order), `Esc` clears then closes; `[ ]`
+  and `g1–9` switch. A server book with no folder on this device is
+  cloned in place: `⏎` (or `c` in the list) proposes `<books_dir>/<slug>`
+  (Settings, default `~/lumi`), shows live progress (`Esc` cancels and
+  cleans up), registers it exactly like `lumi vault clone` and opens it;
+  `L` binds it to a folder you
   already have. A signed-out account gets the sign-in card first
 - Opening a book shows its last opened note (per book, kept in
   `~/.config/lumi/state/last-notes.json`, never in the book folder);

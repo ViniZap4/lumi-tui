@@ -91,6 +91,8 @@ func (m Model) submitInput(mode, value string) (tea.Model, tea.Cmd) {
 		return m.newSubmit(strings.TrimPrefix(mode, "new:"), value)
 	case mode == "tplnew":
 		return m.templateNewSubmit(value)
+	case mode == "newbook":
+		return m.newBookSubmit(value)
 	}
 	switch mode {
 	case "find":

@@ -297,7 +297,8 @@ func kmSetup(t *testing.T, ctx string, state map[string]any) kmFix {
 		into("lista")
 		m = kmKeys(m, "1", "5", "j")
 	case "books":
-		m = kmKeys(m, "g", "b")
+		// the switcher's list (Tab leaves its filter input)
+		m = kmKeys(m, "g", "b", "tab")
 	case "palette":
 		m = kmKeys(m, "esc")
 		m.openPalette("")
@@ -405,10 +406,10 @@ func kmContextOf(m Model) string {
 	switch {
 	case m.showPalette:
 		return "palette"
+	case m.bk != nil:
+		return "books"
 	case m.viewMode == ViewStart:
 		return "home"
-	case m.floatExp && m.bk != nil:
-		return "books"
 	case m.floatExp:
 		return "explorer"
 	case m.hover != nil:
@@ -803,8 +804,9 @@ var kmChecks = map[string]kmCheckFn{
 	// explorer
 	"explorer.parent": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
 		if b.ctx == "books" {
-			// the accounts layer, or (one account) the toast that Livros is the top
-			return want(m.bk != nil && (m.bk.accounts || strings.Contains(m.toastMsg, "topo")), "not the accounts layer")
+			// nothing above the switcher's list (the accounts are its
+			// group headers): it stays, unchanged
+			return want(m.bk != nil && !m.bk.typing && m.bk.query == "" && a.bkCursor == b.bkCursor, "h changed the switcher")
 		}
 		if b.ctx == "home" {
 			return want(a.startSec != b.startSec || a.startCur != b.startCur || a.viewMode != b.viewMode || true, "")

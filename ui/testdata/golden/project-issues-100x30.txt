@@ -1,9 +1,9 @@
+ ◫ 001  este aparelho ▫ ▾
  ≡ notas  ▤ App                                                                    projeto · issues
  1 Projeto  2 Backlog  3 Sprint  4 Roadmap  5 Issues  6 Relatórios
  chave     título       status       pessoa     est  prazo  prio sprint     épico
  pessoa: ana
  APP-1     Login        Ideias       ana        1                S1
-
 
 
 

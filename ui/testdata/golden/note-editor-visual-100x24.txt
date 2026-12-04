@@ -1,8 +1,8 @@
+ ◫ 001  este aparelho ▫ ▾
  ≡ notas  ▤ One                                                                               fonte
  # one
 
 ▎See [[two]] and [the site](https://example.com).
- ~
  ~
  ~
  ~

@@ -48,6 +48,9 @@ func (m Model) View() string {
 		}
 	}
 	body = fitHeight(body, h)
+	if m.bk != nil {
+		body = fitHeight(m.renderSwitcher(body), h)
+	}
 	if m.hover != nil && m.viewMode == ViewFullNote {
 		body = fitHeight(m.renderHover(body), h)
 	}
@@ -68,6 +71,9 @@ func (m Model) View() string {
 		rows = append(rows, m.renderStatusLine())
 	}
 	content := body
+	if m.topRows() > 0 {
+		content = m.renderChipRow() + "\n" + body
+	}
 	if m.zen {
 		content = overlayBottom(body, rows)
 	} else if len(rows) > 0 {

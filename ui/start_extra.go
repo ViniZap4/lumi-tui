@@ -12,6 +12,8 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+	"github.com/vinizap/lumi/tui-client/theme"
 )
 
 // hintAlphabet labels hint targets (home row first).
@@ -44,7 +46,27 @@ func (m Model) startHintTargets() [][2]int {
 			out = append(out, [2]int{sec, i})
 		}
 	}
+	if m.topRows() > 0 && m.bookMgr != nil {
+		// the book chip, last (it opens the switcher)
+		out = append(out, [2]int{-1, 0})
+	}
 	return out
+}
+
+// startChipHintLabel is the chip's label in Início's hint mode ("" off).
+func (m Model) startChipHintLabel() string {
+	if m.viewMode != ViewStart || m.start == nil || !m.start.hints {
+		return ""
+	}
+	lab := m.startHintLabel(-1, 0)
+	if lab == "" {
+		return ""
+	}
+	if !strings.HasPrefix(lab, m.start.hintKeys) {
+		return strings.Repeat(" ", len(lab))
+	}
+	t := theme.Current
+	return lipgloss.NewStyle().Foreground(t.Background).Background(t.Warning).Reverse(mono).Bold(true).Render(lab)
 }
 
 // startHintLabel is row (sec, i)'s label while hint mode is on ("" off).
@@ -85,6 +107,9 @@ func (m Model) updateStartHints(key string) (tea.Model, tea.Cmd) {
 	for k, l := range labels {
 		if l == typed {
 			s.hints, s.hintKeys = false, ""
+			if ts[k][0] < 0 {
+				return m, m.openBooksLevel()
+			}
 			s.sec, s.cur[ts[k][0]] = ts[k][0], ts[k][1]
 			if s.hintSplit {
 				return m.startOpenSplit()

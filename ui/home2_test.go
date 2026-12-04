@@ -134,67 +134,6 @@ func TestStartRecentsBookFilter(t *testing.T) {
 	}
 }
 
-func TestShelfFilterTabAndCounts(t *testing.T) {
-	m := newShelfModel(t)
-	m = keys(t, m, "g", "b")
-	m = settle(m, nil)
-	reg := m.bookMgr.Registry()
-	name := func(m Model) string {
-		if ix := m.shelfBook(); ix >= 0 {
-			return reg[ix].Name
-		}
-		return ""
-	}
-	// 2j: Diário → Projetos; Tab: next account's first book
-	m = keys(t, m, "2", "j")
-	if name(m) != "Projetos" {
-		t.Fatalf("2j → %s", name(m))
-	}
-	m = keys(t, m, "tab")
-	if name(m) != "Família" {
-		t.Fatalf("tab → %s", name(m))
-	}
-	m = keys(t, m, "shift+tab", "shift+tab")
-	if name(m) != "Diário" {
-		t.Fatalf("shift+tab ×2 → %s", name(m))
-	}
-	m = keys(t, m, "G")
-	if name(m) != "Receitas" {
-		t.Fatalf("G → %s", name(m))
-	}
-	m = keys(t, m, "ctrl+u")
-	if name(m) != "Diário" {
-		t.Fatalf("⌃u → %s", name(m))
-	}
-	// / filters by name (accents folded); n wraps; Esc clears, then closes
-	m = keys(t, m, "/", "r", "e")
-	if !m.bk.typing || strings.Join(shelfNames(m), ",") != "Receitas" {
-		t.Fatalf("filter re → %v", shelfNames(m))
-	}
-	m = keys(t, m, "backspace", "backspace", "a", "enter")
-	if m.bk.typing || strings.Join(shelfNames(m), ",") != "Diário,Trabalho,Família,Receitas" {
-		// "Diário" folds to "diario"; Projetos has no a
-		t.Fatalf("filter a → %v", shelfNames(m))
-	}
-	m = keys(t, m, "n", "n", "n", "n")
-	if ix := m.shelfBook(); reg[ix].Name != "Diário" {
-		t.Fatalf("n wraps → %s", reg[ix].Name)
-	}
-	m = keys(t, m, "/", "backspace", "i", "l", "enter")
-	if strings.Join(shelfNames(m), ",") != "Família" {
-		t.Fatalf("filter il → %v", shelfNames(m))
-	}
-	golden(t, "books-filter-100x30", stripAnsi(m.View()))
-	m = keys(t, m, "esc")
-	if m.bk == nil || m.bk.query != "" || !m.floatExp {
-		t.Fatal("Esc clears the filter first")
-	}
-	m = keys(t, m, "esc")
-	if m.floatExp {
-		t.Fatal("Esc again closes the books level")
-	}
-}
-
 func shelfNames(m Model) []string {
 	reg := m.shelfRegistry()
 	var out []string

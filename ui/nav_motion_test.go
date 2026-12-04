@@ -98,25 +98,27 @@ func TestSmallTerminalUsesFullSheet(t *testing.T) {
 	}
 }
 
-func TestBooksLevelInOverlay(t *testing.T) {
+func TestSwitcherFromExplorerRoot(t *testing.T) {
 	m, a, _ := newBooksModel(t)
 	m = settle(m, m.loadItems)
 	if !m.floatExp || m.currentDir != a {
 		t.Fatal("fresh book: explorer open at the root")
 	}
-	// h at the book root climbs to the books level
+	// h at the book root drops the switcher from the chip, over the
+	// explorer
 	m = keys(t, m, "h")
-	if m.bk == nil || m.modeName() != "BOOKS" {
-		t.Fatal("h at the root opens the books level")
+	if m.bk == nil || m.modeName() != "BOOKS" || !m.floatExp {
+		t.Fatal("h at the root opens the book switcher")
 	}
-	// ⏎ on the active book goes back to its files
+	// ⏎ on the open book closes it: back to its files
 	m = keys(t, m, "enter")
 	if m.bk != nil || !m.floatExp {
-		t.Fatal("⏎ on the active book returns to the files")
+		t.Fatal("⏎ on the open book returns to the files")
 	}
-	m = keys(t, m, "g", "b", "esc")
-	if m.floatExp {
-		t.Fatal("Esc closes the overlay from the books level")
+	// Esc closes the switcher only; the explorer stays under it
+	m = keys(t, m, "h", "esc")
+	if m.bk != nil || !m.floatExp {
+		t.Fatal("Esc closes the switcher, back to the explorer")
 	}
 }
 

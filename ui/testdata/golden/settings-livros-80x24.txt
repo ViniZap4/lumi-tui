@@ -1,3 +1,4 @@
+ ◫ 002  este aparelho ▫ ▾
  Ajustes                                                              / filtrar
 ────────────────────────────────────────────────────────────────────────────────
  1 Geral            │ Livros e contas
@@ -13,7 +14,6 @@
                     │ ──────────────────────────────────────────────────────────
                     │ Entrar, sair e ver o estado de cada servidor. O mesmo de
                     │ ga.
-                    │
                     │
                     │
                     │

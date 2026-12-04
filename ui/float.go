@@ -13,9 +13,9 @@ import (
 // A centred bordered overlay (~80% × 80%) with yazi Miller columns and
 // a preview, or a full-height sheet on small terminals. It opens over
 // the notes or over the empty home with `-`, `<leader>e`, `:explore`,
-// the palette and the "≡ notas" button in the top line. The same
-// overlay has a books level, the Livros shelf (shelf.go), reached with
-// `gb` or `h` at the book root.
+// the palette and the "≡ notas" button in the top line. It navigates
+// notes inside the book only: `gb` or `h` at the book root drop the book
+// switcher from the chip (switcher.go).
 //
 // Inside it the whole explorer keymap works (j/k/h/l, /, a r d y p m .
 // R H L ~ …); ⏎ opens the note in the current pane, ⌃v / ⌃s in a
@@ -106,9 +106,6 @@ func (m Model) updateFloatExplorer(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if m.ctxMenu != nil {
 		return m.updateCtxMenuKey(msg.String())
 	}
-	if m.bk != nil {
-		return m.updateBooksLevel(msg)
-	}
 	key := msg.String()
 	busy := m.filterTyping || m.showInput || m.showConfirm || m.showNav || m.treePrefix != "" || m.count != ""
 	if !busy {
@@ -143,8 +140,9 @@ func (m Model) updateFloatExplorer(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			}
 		case "h", "left", "backspace":
 			if m.pane == PaneList && m.currentDir == m.rootDir && m.bookMgr != nil {
-				m.openBooksLevel()
-				return m, nil
+				// the book root: the switcher drops from the chip (the
+				// explorer stays under it; Esc comes back here)
+				return m, m.openBooksLevel()
 			}
 		case "e", "i", "E":
 			it, ok := m.currentItem()
@@ -186,16 +184,15 @@ func (m Model) renderFloatExplorer(base string) string {
 	r := m.overlayRect()
 	iw, ih := max(1, r.w-2), max(1, r.h-2)
 	var content string
-	if m.bk != nil {
-		content = m.renderBooksLevel(iw, max(1, ih-1))
-	} else {
-		inner, _ := m.explorerFrame()
-		inner.floatExp = false
-		content = inner.renderTree()
-	}
+	inner, _ := m.explorerFrame()
+	inner.floatExp = false
+	inner.bk = nil
+	content = inner.renderTree()
 	content = fitHeight(content, max(1, ih-1))
 	if ih > 1 {
-		foot, _ := m.explorerFooter(iw)
+		fm := m
+		fm.bk = nil // the switcher over it has its own legend
+		foot, _ := fm.explorerFooter(iw)
 		content += "\n" + foot
 	}
 	lines := strings.Split(fitHeight(content, ih), "\n")

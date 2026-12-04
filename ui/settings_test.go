@@ -290,7 +290,7 @@ func TestSettingsMonoKeepsTheCursor(t *testing.T) {
 
 func TestSettingsMouseAndNarrow(t *testing.T) {
 	m := settingsAt(t, 80, 24)
-	nx, _ := m.Update(tea.MouseMsg{X: 3, Y: 2 + 4, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft})
+	nx, _ := m.Update(tea.MouseMsg{X: 3, Y: 2 + 4 + m.topRows(), Action: tea.MouseActionPress, Button: tea.MouseButtonLeft})
 	m = nx.(Model)
 	if m.settingsSection() != "teclado" {
 		t.Fatalf("click on section 5 → %s", m.settingsSection())

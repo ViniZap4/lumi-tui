@@ -1,3 +1,4 @@
+ ◫ 002  este aparelho ▫ ▾
  Ajustes                                                                 / vim▏
 ────────────────────────────────────────────────────────────────────────────────
  1 Geral            │ 10 resultado(s) para “vim”
@@ -12,7 +13,6 @@
                     │   Usar o vimrc                ● ligado
                     │   Editar o vimrc              abrir ›
                     │   Ctrl-h/j/k/l entre painéis  ● ligado
-                    │   Mouse                       ● ligado
                     │
                     │ ──────────────────────────────────────────────────────────
                     │ O que i e e usam para editar. E sempre abre o editor

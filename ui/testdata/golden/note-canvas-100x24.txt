@@ -1,3 +1,4 @@
+ ◫ 001  este aparelho ▫ ▾
  ≡ notas  ◈ map                                                                    canvas · leitura
                      ╭┄ Plano ┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄╮
                      ┆╭─────╮                           ┆
@@ -18,7 +19,6 @@
                      ┆                                  ┆
                      ┆                                  ┆
                      ╰┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄╯
-
  ¶ ideia · texto · 1 ligação · K lê                                                  zoom 72% · 2/3
  Tab hjkl node   ←↓↑→ pan   + _ zoom   0 fit   ⏎ gf open   K card   Esc deselect   gO outline   …
  CANVAS  ◈ ~/map.canvas · nenhum nó abaixo                                                    local

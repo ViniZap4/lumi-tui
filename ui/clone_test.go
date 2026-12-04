@@ -116,11 +116,11 @@ func toServerBook(t *testing.T, m Model) Model {
 	t.Helper()
 	m = keys(t, m, "g", "b")
 	if m.bk == nil {
-		t.Fatal("books level")
+		t.Fatal("book switcher")
 	}
-	m = keys(t, m, "j")
+	m = keys(t, m, "tab", "j")
 	v := stripAnsi(m.View())
-	if !strings.Contains(v, "c clonar aqui") || !strings.Contains(v, "sem pasta") {
+	if !strings.Contains(v, "sem pasta · c clonar · L ligar") {
 		t.Fatalf("preview should offer clone in place:\n%s", v)
 	}
 	return m
@@ -196,12 +196,12 @@ func TestEnterOnPathlessBookClonesAndMouseActions(t *testing.T) {
 	cs := newCloneServer(t)
 	m, _ := cloneEnv(t, cs.URL, "tok")
 	m = toServerBook(t, m)
-	// click "c clonar aqui" in the preview
-	x, y := findText(t, m.View(), "c clonar aqui")
+	// a click on the book without a folder opens the clone card
+	x, y := findText(t, m.View(), "sem pasta")
 	tm, _ := m.Update(tea.MouseMsg{X: x + 1, Y: y, Button: tea.MouseButtonLeft, Action: tea.MouseActionPress})
 	m = tm.(Model)
 	if m.clone == nil || m.clone.kind != cloneKindClone {
-		t.Fatal("click on the preview action opens the clone card")
+		t.Fatal("click on the book opens the clone card")
 	}
 	// the card's Esc button
 	x, y = findText(t, m.View(), "Esc cancelar")
@@ -211,11 +211,14 @@ func TestEnterOnPathlessBookClonesAndMouseActions(t *testing.T) {
 		t.Fatal("Esc button cancels")
 	}
 	// ⏎ on the pathless book also clones; L links instead
+	m = toServerBook(t, m)
 	m = keys(t, m, "enter")
 	if m.clone == nil || m.clone.kind != cloneKindClone {
 		t.Fatal("⏎ on a book without a folder opens the clone card")
 	}
-	m = keys(t, m, "esc", "L")
+	m = keys(t, m, "esc")
+	m = toServerBook(t, m)
+	m = keys(t, m, "L")
 	if m.clone == nil || m.clone.kind != cloneKindLink || m.clone.input != "~/" {
 		t.Fatalf("L opens link card: %+v", m.clone)
 	}
@@ -262,14 +265,15 @@ func TestCloneValidationErrorsAndCancel(t *testing.T) {
 		t.Fatalf("inline error on the card:\n%s", v)
 	}
 	m = keys(t, m, "esc")
-	if m.clone != nil || m.bk == nil {
-		t.Fatal("Esc closes the card back to the books level")
+	if m.clone != nil || m.bk != nil {
+		t.Fatal("Esc closes the card (the switcher closed when it opened)")
 	}
 
 	// cancel while running: nothing registered, nothing left behind
 	cs.mu.Lock()
 	cs.block = make(chan struct{})
 	cs.mu.Unlock()
+	m = toServerBook(t, m)
 	m = keys(t, m, "c")
 	// press directly: the test reads the clone channel itself
 	press := func(k string) {

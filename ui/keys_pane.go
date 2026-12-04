@@ -532,7 +532,7 @@ func (m Model) exCommand(p *notePane, ef vim.Effect) (Model, tea.Cmd) {
 	case "settings", "set":
 		m.enterConfigAt(ef.Args)
 	case "books", "livros":
-		m.openBooksLevel()
+		return m, m.openBooksLevel()
 	case "accounts", "contas":
 		m.openAccounts()
 	case "help", "h":
