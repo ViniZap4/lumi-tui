@@ -2,6 +2,7 @@ package vim
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -675,7 +676,7 @@ func sameLines(a, b [][]rune) bool {
 		return false
 	}
 	for i := range a {
-		if string(a[i]) != string(b[i]) {
+		if !slices.Equal(a[i], b[i]) {
 			return false
 		}
 	}

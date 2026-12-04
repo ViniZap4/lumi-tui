@@ -174,10 +174,20 @@ func leadingWS(l []rune) []rune {
 
 func isBlankLine(l []rune) bool { return strings.TrimSpace(string(l)) == "" }
 
+// cloneLines deep-copies ls into one backing array (each line capped,
+// so an append to one line never writes over the next).
 func cloneLines(ls [][]rune) [][]rune {
+	n := 0
+	for _, l := range ls {
+		n += len(l)
+	}
+	buf := make([]rune, n)
 	out := make([][]rune, len(ls))
+	off := 0
 	for i, l := range ls {
-		out[i] = append([]rune(nil), l...)
+		copy(buf[off:], l)
+		out[i] = buf[off : off+len(l) : off+len(l)]
+		off += len(l)
 	}
 	return out
 }
