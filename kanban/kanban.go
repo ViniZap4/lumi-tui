@@ -33,6 +33,9 @@ type Card struct {
 	// Text is the card content (first line plus de-indented continuation
 	// lines, "\n"-joined), what card.edit replaces.
 	Text string
+	// View is what the card shows: the title without its metadata
+	// tokens and the tokens as chips (cardview.go).
+	View CardView
 	addr ops.CardAddr
 }
 
@@ -41,6 +44,9 @@ type Column struct {
 	Title    string
 	Complete bool
 	Cards    []Card
+	// WIP is the lane's work-in-progress limit (frontmatter `lumi-wip`,
+	// SPEC-OPS §7.4); 0 when none.
+	WIP int
 }
 
 // Board is a parsed board.
@@ -55,6 +61,9 @@ type Board struct {
 	// setting (Obsidian Kanban settings block). Off by default: done is
 	// the `**Complete**` lane, so the views hide the `[ ]` marker.
 	ShowCheckboxes bool
+	// Archived counts the cards under `## Archive` after the `***`
+	// divider (card.archive moves them there; they are not lanes).
+	Archived int
 }
 
 // Edit is a planned change in the UTF-16 wire form of lumi-ops/1.
@@ -80,11 +89,19 @@ func Parse(text string, meta ...map[string]any) *Board {
 		return b
 	}
 	b.ShowCheckboxes = ops.ShowCheckboxes(pb)
+	fm := b.Meta
+	if fm == nil {
+		fm = ops.ReadFrontmatter(text)
+	}
+	wip := wipLimits(fm)
+	b.Archived = countArchived(text, pb.FooterStart)
+	today := Today()
 	for _, l := range pb.Lanes {
-		col := Column{Title: l.Title, Complete: l.Complete}
+		col := Column{Title: l.Title, Complete: l.Complete, WIP: wip[l.Title]}
 		for _, c := range l.Cards {
 			lines := strings.Split(c.Text, "\n")
 			cd := Card{Done: c.Checked, Status: c.Status, Modifier: c.Modifier, Title: lines[0], Text: c.Text,
+				View: View(c.Text, c.Checked, today),
 				addr: ops.CardAddr{Lane: l.Title, H: ops.CardHash(pb, c), I: c.Index}}
 			raw := strings.Split(strings.TrimRight(c.Raw, "\r\n"), "\n")
 			for _, r := range raw[1:] {
@@ -225,4 +242,61 @@ func (b *Board) AddColumn(title string) []Edit {
 		return nil
 	}
 	return b.Plan("lane.add", map[string]any{"title": title})
+}
+
+// wipLimits reads `lumi-wip: {lane: n}` from the frontmatter.
+func wipLimits(meta map[string]any) map[string]int {
+	out := map[string]int{}
+	m, _ := meta["lumi-wip"].(map[string]any)
+	for k, v := range m {
+		switch n := v.(type) {
+		case int:
+			out[k] = n
+		case int64:
+			out[k] = int(n)
+		case uint64:
+			out[k] = int(n)
+		case float64:
+			out[k] = int(n)
+		}
+	}
+	return out
+}
+
+// countArchived counts the list items under `## Archive` in the footer
+// (text from footer on: the `***` divider and the settings block).
+func countArchived(text string, footer int) int {
+	if footer <= 0 || footer >= len(text) {
+		return 0
+	}
+	n, in := 0, false
+	for _, l := range strings.Split(text[footer:], "\n") {
+		t := strings.TrimSpace(l)
+		switch {
+		case strings.HasPrefix(t, "%%"):
+			return n
+		case strings.HasPrefix(t, "## "):
+			in = strings.TrimSpace(t[3:]) == "Archive"
+		case in && (strings.HasPrefix(t, "- ") || strings.HasPrefix(t, "* ") || strings.HasPrefix(t, "+ ")) && l == strings.TrimLeft(l, " \t"):
+			n++
+		}
+	}
+	return n
+}
+
+// RenameColumn renames lane c (lane.rename; WIP limits follow).
+func (b *Board) RenameColumn(c int, title string) []Edit {
+	title = strings.TrimSpace(strings.ReplaceAll(title, "\n", " "))
+	if c < 0 || c >= len(b.Columns) || title == "" || title == b.Columns[c].Title {
+		return nil
+	}
+	return b.Plan("lane.rename", map[string]any{"lane": laneRef(b, c), "title": title})
+}
+
+// MoveColumn moves lane c to index to (lane.move).
+func (b *Board) MoveColumn(c, to int) []Edit {
+	if c < 0 || c >= len(b.Columns) || to < 0 || to >= len(b.Columns) || to == c {
+		return nil
+	}
+	return b.Plan("lane.move", map[string]any{"lane": laneRef(b, c), "to_index": to})
 }

@@ -1,0 +1,24 @@
+ ≡ notas  ▥ Sprint                                             quadro · leitura
+‹ Fazendo           3/2 ! │ Revisão               0 │ ✓ Feito               2
+ ─────────────────────────│─────────────────────────│━━━━━━━━━━━━━━━━━━━━━━━━━
+   ◐ Canvas no terminal   │ ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ │▌ • Tema escuro
+     P2 @VI               │  vazio                  │
+                          │                         │  ☒ Cancelado por escopo
+   • Quadro legível em 80 │                         │
+   ╭────────────────────────────────────────────────────────────────────────╮
+   │ Tema escuro                                                            │
+   │ Feito · concluído                                                      │
+   │ ────────────────────────────────────────────────────────────────────── │
+   │ sem descrição                                                          │
+   │ x conclui · i edita · Esc fecha                                        │
+   ╰────────────────────────────────────────────────────────────────────────╯
+                          │                         │
+                          │                         │
+                          │                         │
+                          │                         │
+                          │                         │
+                          │                         │
+                          │                         │
+ leitura · ⏎ K detalhes · H L J move · x conclui · i edita
+ ⏎ open   ⌃w f open in split   j k scroll   Esc close
+ LINK  ▥ ~/sprint.md                                                      local

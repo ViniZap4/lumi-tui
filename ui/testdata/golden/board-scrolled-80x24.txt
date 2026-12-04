@@ -1,0 +1,24 @@
+ ≡ notas  ▥ Sprint                                             quadro · leitura
+‹ Fazendo           3/2 ! │ Revisão               0 │ ✓ Feito               2
+ ─────────────────────────│─────────────────────────│━━━━━━━━━━━━━━━━━━━━━━━━━
+   ◐ Canvas no terminal   │ ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ │▌ • Tema escuro
+     P2 @VI               │  vazio                  │
+                          │                         │  ☒ Cancelado por escopo
+   • Quadro legível em 80 │                         │
+     colunas              │                         │
+                          │                         │
+   ! Bug urgente do       │                         │
+     servidor             │                         │
+     P1                   │                         │
+                          │                         │
+                          │                         │
+                          │                         │
+                          │                         │
+                          │                         │
+                          │                         │
+                          │                         │
+                          │                         │
+                          │                         │
+ leitura · ⏎ K detalhes · H L J move · x conclui · i edita
+ h l column   j k Tab card   ⏎ K details / link   H L J move card   x done   …
+ READ  ▥ ~/sprint.md                                                      local

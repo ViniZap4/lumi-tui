@@ -1,0 +1,24 @@
+ ≡ notas  ▥ Sprint                                             quadro · leitura
+  Backlog              5 │ Fazendo          3/2 ! │ ▸ │ ✓ Feito              2
+ ────────────────────────│────────────────────────│━━━│────────────────────────
+                         │  ◐ Canvas no terminal  │ R │  • Tema escuro
+   • Revisar o fluxo de  │    P2 @VI              │ e │
+     login com contas em │                        │ v │  ☒ Cancelado por escopo
+     vários servidores   │  • Quadro legível em 80│ i │
+     ◷ ontem P1 #auth @AS│    colunas             │ s │
+                         │                        │ ã │
+   • Escrever a          │  ! Bug urgente do      │ o │
+     documentação do     │    servidor            │   │
+     protocolo de sincro…│    P1                  │ 0 │
+     #docs 3 pts         │                        │   │
+                         │                        │   │
+   • Corrigir o atalho   │                        │   │
+     two no explorador   │                        │   │
+     ◷ amanhã            │                        │   │
+     ☑ 1/3               │                        │   │
+                         │                        │   │
+   • Ideia solta         │                        │   │
+   ▾ 1 abaixo            │                        │   │
+ leitura · ⏎ K detalhes · H L J move · x conclui · i edita            arquivo 2
+ h l column   j k Tab card   ⏎ K details / link   H L J move card   x done   …
+ READ  ▥ ~/sprint.md · coluna dobrada · za abre                           local

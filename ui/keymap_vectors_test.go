@@ -888,6 +888,15 @@ var kmChecks = map[string]kmCheckFn{
 	"board.filter": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
 		return want(m.ws.focus.binput == "filter", "no board filter")
 	},
+	"board.lane.rename": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		return want(m.ws.focus.binput == "rename", "no lane rename")
+	},
+	"board.lane.move": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		return want(a.text != b.text && a.bcol != b.bcol, "lane did not move")
+	},
+	"history.redo": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		return want(m.statusMsg != b.status, "redo said nothing")
+	},
 	"history.undo": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
 		return want(m.statusMsg != b.status || m.toastMsg != "", "undo said nothing")
 	},
@@ -1225,7 +1234,15 @@ func kmPrep(t *testing.T, c kmCase, m Model) Model {
 			m = kmKeys(m, "j")
 		}
 	case "canvas.file.open":
-		m = kmKeys(m, "j")
+		// select a file node (Tab walks the reading order)
+		for i := 0; i < 8; i++ {
+			if c, _, _ := m.ws.focus.canvasDoc(); c != nil {
+				if f := m.ws.focus.canvasFocus(); f >= 0 && c.Nodes[f].Type == "file" {
+					break
+				}
+			}
+			m = kmKeys(m, "tab")
+		}
 	case "pane.focus", "pane.next", "pane.prev", "pane.close", "pane.only", "pane.zoom", "pane.equalize":
 		if m.ws != nil && m.ws.focus != nil {
 			dir := argS(args, "dir")
@@ -1239,7 +1256,7 @@ func kmPrep(t *testing.T, c kmCase, m Model) Model {
 				m.moveFocusDir(back)
 			}
 		}
-	case "board.card.move", "cursor.left":
+	case "board.card.move", "cursor.left", "board.lane.move":
 		if ctx == "board.edit" || ctx == "board.read" {
 			if argS(args, "dir") == "left" || cmd == "cursor.left" {
 				m = kmKeys(m, "l")

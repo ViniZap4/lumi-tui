@@ -53,6 +53,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 // tells the motion whether a card waits on work (the spinner).
 func (m *Model) afterUpdate() {
 	m.noteRemembered()
+	m.warmCanvasFiles()
 	if m.mo == nil {
 		return
 	}

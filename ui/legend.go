@@ -120,19 +120,21 @@ func legendFor(ctx LegendContext, pending string) []LegendItem {
 		return []LegendItem{{"⏎", "run"}, {"Esc", "cancel"}, {"↑ ↓", "history"}, {"⌃r x", "register"}}
 	case CtxBoard:
 		return []LegendItem{
-			{"h l", "column"}, {"j k", "card"}, {"H L", "move ←→"}, {"J K", "move ↑↓"}, {"a o", "new card"},
-			{"⏎ i", "edit card"}, {"x", "done"}, {"dd", "delete"}, {"A", "new column"}, {"/", "filter"},
+			{"h l", "column"}, {"j k", "card"}, {"H L", "move ←→"}, {"J K", "move ↑↓"}, {"a o O", "new card"},
+			{"⏎ i", "edit card"}, {"x", "done"}, {"dd", "delete"}, {"A", "new column"}, {"r", "rename column"},
+			{"< >", "move column"}, {"gh", "details"}, {"za", "fold column"}, {"/", "filter"}, {"u ⌃r", "undo/redo"},
 			{"Esc q", "reading"}, {"zv", "source"}, {"-", "explorer"}, {"⌃w", "panes"},
 		}
 	case CtxBoardRead:
 		return []LegendItem{
-			{"h l", "column"}, {"j k Tab", "card"}, {"i e", "edit board"}, {"⏎ gf", "follow link"},
-			{"K", "link card"}, {"/", "filter"}, {"zv", "edit → source"}, {"-", "explorer"}, {"⌃w", "panes"},
-			{"q", "close"},
+			{"h l", "column"}, {"j k Tab", "card"}, {"⏎ K", "details / link"}, {"H L J", "move card"},
+			{"x", "done"}, {"i e", "edit board"}, {"za", "fold column"}, {"/", "filter"}, {"zv", "edit → source"},
+			{"-", "explorer"}, {"⌃w", "panes"}, {"q", "close"},
 		}
 	case CtxCanvas:
 		return []LegendItem{
-			{"j k Tab", "node"}, {"⏎ gf", "open file"}, {"⌃w f", "in split"}, {"gx", "open link"},
+			{"Tab hjkl", "node"}, {"←↓↑→", "pan"}, {"+ _", "zoom"}, {"0", "fit"}, {"⏎ gf", "open"},
+			{"K", "card"}, {"Esc", "deselect"}, {"gO", "outline"}, {"⌃w f", "in split"}, {"gx", "open link"},
 			{"zv", "JSON source"}, {"i", "edit (app/web)"}, {"-", "explorer"}, {"⌃w", "panes"}, {"q", "close"},
 		}
 	case CtxFloat:

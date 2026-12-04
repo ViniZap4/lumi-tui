@@ -322,13 +322,16 @@ func (m Model) updateNoteMouse(msg tea.MouseMsg, wheel int, press bool) (tea.Mod
 				}
 			}
 		case viewCanvas:
-			p.crow = max(0, p.crow+wheel)
+			m.canvasWheel(p, msg, wheel)
 		case viewBoard:
 			p.bcard = max(0, p.bcard+wheel)
 		}
 		return m, nil
 	}
 	if !press {
+		if msg.Button == tea.MouseButtonLeft || msg.Action == tea.MouseActionRelease {
+			return m.structuredDrag(p, r, msg)
+		}
 		return m, nil
 	}
 	row := msg.Y - r.y - 1
@@ -379,10 +382,9 @@ func (m Model) updateNoteMouse(msg tea.MouseMsg, wheel int, press bool) (tea.Mod
 		d, _ := m.readerDoc(p)
 		return m.clickProse(p, d, row, msg.X-r.x-readerIndent, how)
 	case viewCanvas:
-		p.crow = row
-		if dbl || how != "replace" {
-			return m.openCanvasRow(p, how)
-		}
+		return m.canvasClick(p, r, msg, row, dbl, how)
+	case viewBoard:
+		return m.boardClick(p, r, msg, row, dbl)
 	}
 	return m, nil
 }

@@ -83,8 +83,10 @@ type notePane struct {
 	bfilter     string
 	bconfirm    bool
 	bpending    string
-	// canvas
+	bv          boardState // board_view.go
+	// canvas: crow is the selection's place in reading order
 	crow int
+	cv   canvasState // canvas_view.go
 	// anchor is a heading/block link's source line + 1 the reader moves
 	// to on its next render (0: none)
 	anchor int

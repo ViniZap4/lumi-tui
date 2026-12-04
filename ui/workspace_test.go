@@ -308,6 +308,8 @@ func TestKanbanBoardKeys(t *testing.T) {
 	}
 }
 
+// Reading changes a board only through the explicit gestures (owner
+// 2026-12-02): moves and done; text, adds, deletes and lanes stay in Edit.
 func TestKanbanReadingNeverWrites(t *testing.T) {
 	dir := notesVault(t)
 	path := filepath.Join(dir, "board.md")
@@ -317,12 +319,27 @@ func TestKanbanReadingNeverWrites(t *testing.T) {
 	m.width, m.height = 120, 30
 	m = openNamed(t, m, "Board")
 	// (Space is the leader in Reading: it opens the palette, km vectors)
-	for _, k := range []string{"x", "H", "L", "J", "a", "A", "d", "d", "y", "u", "D", "j", "l", "h", "k", "tab", "shift+tab"} {
+	for _, k := range []string{"a", "A", "d", "d", "y", "u", "D", "O", "r", "<", ">", "j", "l", "h", "k", "tab", "shift+tab"} {
 		m = keys(t, m, k)
 	}
 	if after, _ := os.ReadFile(path); string(after) != string(before) || m.ws.focus.buf.dirty() {
 		t.Fatalf("Reading changed the board:\n%s", after)
 	}
+	// the explicit gestures: x toggles, L / H move (one op each)
+	m.ws.focus.bcol, m.ws.focus.bcard = 0, 1
+	m = keys(t, m, "x")
+	if after, _ := os.ReadFile(path); !strings.Contains(string(after), "- [x] beta") {
+		t.Fatalf("x in Reading toggles:\n%s", after)
+	}
+	m = keys(t, m, "L")
+	if after, _ := os.ReadFile(path); !strings.Contains(string(after), "## Done\n\n- [x] gamma\n- [x] beta") || m.ws.focus.bcol != 1 {
+		t.Fatalf("L in Reading moves:\n%s", after)
+	}
+	m = keys(t, m, "H", "x")
+	mustWrite(t, path, string(before))
+	m = newTreeModel(t, dir)
+	m.width, m.height = 120, 30
+	m = openNamed(t, m, "Board")
 	if m.ws.focus.bedit || m.ws.focus.binput != "" {
 		t.Fatal("still Reading, no prompt")
 	}
@@ -390,12 +407,20 @@ func TestCanvasOutlineOpensFileNode(t *testing.T) {
 		t.Fatalf("canvas view: %v", m.ws.focus.view)
 	}
 	v := stripAnsi(m.View())
+	for _, want := range []string{"Plano", "▤ Two", "ideia", "usa", "▲"} {
+		if !strings.Contains(v, want) {
+			t.Fatalf("drawing missing %q:\n%s", want, v)
+		}
+	}
+	m = keys(t, m, "g", "O")
+	v = stripAnsi(m.View())
 	for _, want := range []string{"▣ Plano", "◇ two.md", "¶ ideia", "ideia → two.md  (usa)"} {
 		if !strings.Contains(v, want) {
 			t.Fatalf("outline missing %q:\n%s", want, v)
 		}
 	}
-	m = keys(t, m, "j", "ctrl+w", "f")
+	m = keys(t, m, "g", "O")
+	m = keys(t, m, "ctrl+w", "f")
 	if len(m.ws.leaves()) != 2 || m.ws.focus.buf.note.Title != "Two" {
 		t.Fatal("⌃w f on a file node opens it in a split")
 	}

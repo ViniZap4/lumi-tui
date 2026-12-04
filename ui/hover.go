@@ -20,6 +20,8 @@ type hoverCard struct {
 	from   *notePane
 	scroll int
 	win    bool // Ctrl-w pressed inside the card
+	// inline: a board card's or canvas node's own content (detail_card.go)
+	inline *inlineCard
 }
 
 const hoverMaxLines = 40
@@ -43,6 +45,9 @@ func (m Model) openHover(p *notePane, l noteLink) (Model, tea.Cmd) {
 
 func (m Model) updateHover(key string) (tea.Model, tea.Cmd) {
 	h := m.hover
+	if h.inline != nil {
+		return m.updateInlineCard(key)
+	}
 	if h.win {
 		h.win = false
 		switch key {
@@ -92,6 +97,9 @@ func (m Model) hoverOpen(how string) (tea.Model, tea.Cmd) {
 // renderHover draws the card centred over the notes.
 func (m Model) renderHover(base string) string {
 	h := m.hover
+	if h.inline != nil {
+		return m.renderInlineCard(base)
+	}
 	t := theme.Current
 	w := max(24, min(72, m.width-6))
 	dim := lipgloss.NewStyle().Foreground(t.TextDim)

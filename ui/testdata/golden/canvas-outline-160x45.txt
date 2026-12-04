@@ -1,0 +1,45 @@
+ ≡ notas  ◈ plan                                                                                                                               canvas · leitura
+ ▣ Planejamento
+   ¶ Objetivo
+   ◇ two.md
+   ↗ https://jsoncanvas.org/spec/1.0/
+   ¶ Notas soltas sobre o [[one]] e a ideia
+ ▣ Depois
+   ¶ Próximos passos
+   ◇ missing.md
+ ligações (4)
+   Objetivo → two.md  (detalha)
+   two.md ↔ https://jsoncanvas.org/spec/1.0/  (spec)
+   Objetivo — Notas soltas sobre o [[one]] e a ideia
+   two.md → Próximos passos
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ Tab hjkl node   ←↓↑→ pan   + _ zoom   0 fit   ⏎ gf open   K card   Esc deselect   gO outline   ⌃w f in split   gx open link   zv JSON source   - explorer   …
+ CANVAS  ◈ ~/plan.canvas · canvas: contorno (gO desenha)                                                                                                  local

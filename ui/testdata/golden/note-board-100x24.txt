@@ -1,11 +1,9 @@
  ≡ notas  ▥ Board                                                                  quadro · leitura
- Todo 2                                  │Done 1
+  Todo                                 2 │ Done                                 1
+ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━│────────────────────────────────────────
+   • alpha                               │  • gamma
                                          │
- • alpha                                 │• gamma
-                                         │
- • beta                                  │
-                                         │
-                                         │
+ ▌ • beta                                │
                                          │
                                          │
                                          │
@@ -19,6 +17,8 @@
                                          │
                                          │
                                          │
- leitura · i edita o quadro · zv fonte
- h l column   j k Tab card   i e edit board   ⏎ gf follow link   K link card   / filter   …
+                                         │
+                                         │
+ leitura · ⏎ K detalhes · H L J move · x conclui · i edita                                      2/2
+ h l column   j k Tab card   ⏎ K details / link   H L J move card   x done   i e edit board   …
  READ  ▥ ~/board.md                                                                           local

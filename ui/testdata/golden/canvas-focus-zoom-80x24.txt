@@ -1,0 +1,24 @@
+ ≡ notas  ◈ plan                                               canvas · leitura
+
+
+Planejamento                                              Depois
+┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄╮             ╭┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄
+                                            ┆             ┆
+───────────────╮       ┏━━━━━━━━━━━━━━━━━┓  ┆             ┆ ╭───────────────────
+etivo          │   ╭──▶┃ ▤ Two           ┃──┆─────╮       ┆ │ Próximos passos
+canvas legível │───╯   ┃ two…            ┃  ┆     ╰───────┆▶│ 1. editar
+terminal:…     │       ┗━━━━━━━━━━━━━━━━━┛  ┆             ┆ │ 2. arrastar
+───────────────╯                ▲spec       ┆             ┆ ╰───────────────────
+     │                          │           ┆             ┆
+     │                          ▼           ┆             ┆
+───────────────╮       ╭─────────────────╮  ┆             ┆ ╭───────────────────
+as soltas      │       │ ↗ jsoncanvas.o… │  ┆             ┆ │ ▤ missing
+re o one e a…  │       ╰─────────────────╯  ┆             ┆ │ arquivo não encont
+───────────────╯                            ┆             ┆ ╰───────────────────
+┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄╯             ╰┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄
+
+
+
+ ▤ Two · nota · 3 ligações · ⏎ abre · K prévia                   zoom 70% · 2/8
+ Tab hjkl node   ←↓↑→ pan   + _ zoom   0 fit   ⏎ gf open   K card   …
+ CANVAS  ◈ ~/plan.canvas                                                  local

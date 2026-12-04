@@ -1,0 +1,45 @@
+ ≡ notas  ▥ Sprint                                                                                                                              quadro · edição
+  Backlog                            5 │ Fazendo                        3/2 ! │ Revisão                            0 │ ✓ Feito                            2
+ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━│──────────────────────────────────────│──────────────────────────────────────│──────────────────────────────────────
+   • Revisar o fluxo de login com      │  ◐ Canvas no terminal                │ ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ │  • Tema escuro
+     contas em vários servidores       │    P2 @VI                            │  vazio · a cria um cartão            │
+     ◷ ontem P1 #auth @AS              │                                      │                                      │  ☒ Cancelado por escopo
+                                       │  • Quadro legível em 80 colunas      │                                      │
+   • Escrever a documentação do        │                                      │                                      │
+     protocolo de sincronização offline│  ! Bug urgente do servidor           │                                      │
+     e dos vetores                     │    P1                                │                                      │
+     #docs 3 pts                       │                                      │                                      │
+                                       │                                      │                                      │
+   • Corrigir o atalho two no          │                                      │                                      │
+     explorador                        │                                      │                                      │
+     ◷ amanhã                          │                                      │                                      │
+     ☑ 1/3                             │                                      │                                      │
+                                       │                                      │                                      │
+ ▌ • Ideia solta                       │                                      │                                      │
+                                       │   ╭────────────────────────────────────────────────────────────────────────╮│
+   • Pesquisar temas de terminal       │   │ Ideia solta                                                            ││
+     ↻ toda semana #design             │   │ Backlog · aberto                                                       ││
+                                       │   │ ────────────────────────────────────────────────────────────────────── ││
+                                       │   │ sem descrição                                                          ││
+                                       │   │ x conclui · i edita · Esc fecha                                        ││
+                                       │   ╰────────────────────────────────────────────────────────────────────────╯│
+                                       │                                      │                                      │
+                                       │                                      │                                      │
+                                       │                                      │                                      │
+                                       │                                      │                                      │
+                                       │                                      │                                      │
+                                       │                                      │                                      │
+                                       │                                      │                                      │
+                                       │                                      │                                      │
+                                       │                                      │                                      │
+                                       │                                      │                                      │
+                                       │                                      │                                      │
+                                       │                                      │                                      │
+                                       │                                      │                                      │
+                                       │                                      │                                      │
+                                       │                                      │                                      │
+                                       │                                      │                                      │
+                                       │                                      │                                      │
+ edição · a o O novo · ⏎ i edita · dd apaga · r renomeia · Esc leitura                                                                          4/5 · arquivo 2
+ ⏎ open   ⌃w f open in split   j k scroll   Esc close
+ LINK  ▥ ~/sprint.md                                                                                                                                      local
