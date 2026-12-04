@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -472,7 +473,37 @@ const (
 	acctNeedsLogin
 )
 
+// acctStates memoises shelfAccountStates: Início and the books level
+// draw it on every frame, and reading accounts.yaml (with its legacy
+// migration) is disk work a frame must not pay. Sign-in and sign-out
+// in this process drop it at once; a change from another process
+// shows within acctStatesFresh.
+var acctStates struct {
+	sync.Mutex
+	at  time.Time
+	out map[string]acctState
+}
+
+const acctStatesFresh = 2 * time.Second
+
+// forgetAccountStates drops the memo (a session started or ended).
+func forgetAccountStates() {
+	acctStates.Lock()
+	acctStates.out = nil
+	acctStates.Unlock()
+}
+
 func shelfAccountStates() map[string]acctState {
+	acctStates.Lock()
+	defer acctStates.Unlock()
+	if acctStates.out != nil && time.Since(acctStates.at) < acctStatesFresh {
+		return acctStates.out
+	}
+	acctStates.out, acctStates.at = readAccountStates(), time.Now()
+	return acctStates.out
+}
+
+func readAccountStates() map[string]acctState {
 	out := map[string]acctState{}
 	f, err := account.Load()
 	if err != nil {

@@ -179,6 +179,7 @@ var linkClient func(string) (*account.Client, error)
 type AccountsChangedMsg struct{ Toast string }
 
 func (m Model) onAccountsChanged(msg AccountsChangedMsg) (tea.Model, tea.Cmd) {
+	forgetAccountStates()
 	if m.acct != nil && !m.acct.busy && m.acct.form == nil {
 		m.reloadAccounts()
 	}
@@ -776,6 +777,7 @@ func (m Model) onLoginDone(msg loginDoneMsg) (tea.Model, tea.Cmd) {
 	}
 	file.Upsert(msg.acct)
 	file.SetLinkOptOut(msg.acct.Server, msg.acct.Username, false)
+	defer forgetAccountStates()
 	if err := file.Save(); err != nil {
 		f.err = "accounts.yaml: " + err.Error()
 		return m, nil
@@ -943,6 +945,7 @@ func (m Model) accountAction(kind string, r acctRow) (tea.Model, tea.Cmd) {
 			m.bookMgr.RemoveAccount(t.Server, t.Username)
 		}
 	}
+	defer forgetAccountStates()
 	if err := f.Save(); err != nil {
 		s.err = err.Error()
 		return m, nil
