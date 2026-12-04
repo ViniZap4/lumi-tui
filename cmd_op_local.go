@@ -17,6 +17,7 @@ import (
 	"github.com/ViniZap4/lumi-spec/go/ops"
 
 	"github.com/vinizap/lumi/tui-client/booktpl"
+	"github.com/vinizap/lumi/tui-client/i18n"
 )
 
 // Local-only books (and loose folders) are planned in-process with the
@@ -83,7 +84,7 @@ func fromOpError(e *ops.OpError) *cliErr {
 // execLocal runs an op on a local book or folder.
 func execLocal(inv *opInvocation, t *opTarget) (*opResponse, *cliErr) {
 	if t.root == "" {
-		return nil, usageErr("o livro não tem pasta neste dispositivo")
+		return nil, usageErrK(i18n.CliLocalNoFolder)
 	}
 	if inv.op.Executor == "server" {
 		return localSearch(inv, t)
@@ -94,7 +95,7 @@ func execLocal(inv *opInvocation, t *opTarget) (*opResponse, *cliErr) {
 	}
 	unlock, lerr := lockBook(t.root)
 	if lerr != nil {
-		return nil, newCliErr("conflict", "outro processo do lumi está escrevendo neste livro: "+lerr.Error(), nil)
+		return nil, newCliErrK("conflict", i18n.CliLocalLocked, nil, lerr.Error())
 	}
 	defer unlock()
 	key := newULID()
@@ -109,7 +110,7 @@ func execLocal(inv *opInvocation, t *opTarget) (*opResponse, *cliErr) {
 	if bs, err := booktpl.Local(t.root); err == nil {
 		bs.Ctx(&ctx)
 	} else if templateOps[inv.op.Name] {
-		return nil, newCliErr("invalid_args", ".lumi/book.yaml: "+err.Error(), nil)
+		return nil, newCliErrK("invalid_args", i18n.CliLocalBookYaml, nil, err.Error())
 	}
 	// SPEC-PROJECTS §2: and its task status registry.
 	ctx.TaskStatuses = localTaskStatuses(t.root)
@@ -124,7 +125,7 @@ func execLocalNote(inv *opInvocation, t *opTarget, raw json.RawMessage, ctx ops.
 	abs := filepath.Join(t.root, filepath.FromSlash(t.rel))
 	data, err := os.ReadFile(abs)
 	if err != nil {
-		return newCliErr("not_found", "nota "+quote(t.rel)+" não encontrada", nil)
+		return newCliErrK("not_found", i18n.CliLocalNoteNotFound, nil, quote(t.rel))
 	}
 	text := string(data)
 	ctx.Kind = kindOf(t.rel, text)
@@ -145,7 +146,7 @@ func execLocalNote(inv *opInvocation, t *opTarget, raw json.RawMessage, ctx ops.
 	}
 	next, err := ops.ApplyWire(text, out.Edits)
 	if err != nil {
-		return newCliErr("internal", "edits inválidas: "+err.Error(), nil)
+		return newCliErrK("internal", i18n.CliLocalBadEdits, nil, err.Error())
 	}
 	if err := writeNoteAtomic(abs, text, next, false); err != nil {
 		return err
@@ -179,7 +180,7 @@ func execLocalMulti(inv *opInvocation, t *opTarget, raw json.RawMessage, ctx ops
 		// (a batch is one request and one changeset, like the server)
 		in, err := loadBookNotes(t.root)
 		if err != nil {
-			return newCliErr("internal", "ler o livro: "+err.Error(), nil)
+			return newCliErrK("internal", i18n.CliLocalReadBook, nil, err.Error())
 		}
 		if k > 0 {
 			ctx.Seed = strings.TrimSuffix(seed, "#0") + "#" + strconv.Itoa(k)
@@ -213,7 +214,7 @@ func execLocalMulti(inv *opInvocation, t *opTarget, raw json.RawMessage, ctx ops
 		for i, s := range out.Steps {
 			rel := s.Note
 			if !safeRel(rel) {
-				return newCliErr("invalid_args", "caminho fora do livro: "+rel, nil)
+				return newCliErrK("invalid_args", i18n.CliLocalOutside, nil, rel)
 			}
 			abs := filepath.Join(t.root, filepath.FromSlash(rel))
 			cur := ""
@@ -222,7 +223,7 @@ func execLocalMulti(inv *opInvocation, t *opTarget, raw json.RawMessage, ctx ops
 			}
 			next, aerr := ops.ApplyWire(cur, s.Edits)
 			if aerr != nil {
-				return newCliErr("internal", "edits inválidas: "+aerr.Error(), nil)
+				return newCliErrK("internal", i18n.CliLocalBadEdits, nil, aerr.Error())
 			}
 			if s.MoveTo != "" {
 				// note.move: rewrite the note's own links, then rename the file.
@@ -277,12 +278,12 @@ func localTemplate(root string, args map[string]any, ctx ops.Ctx) *ops.TemplateN
 // and renames it to `to`, refusing to replace an existing file.
 func moveNoteLocal(root, from, to, cur, next string) *cliErr {
 	if !safeRel(to) {
-		return newCliErr("invalid_args", "caminho fora do livro: "+to, nil)
+		return newCliErrK("invalid_args", i18n.CliLocalOutside, nil, to)
 	}
 	src := filepath.Join(root, filepath.FromSlash(from))
 	dst := filepath.Join(root, filepath.FromSlash(to))
 	if _, err := os.Lstat(dst); err == nil && !sameFile(src, dst) {
-		return newCliErr("conflict", "já existe: "+to, nil)
+		return newCliErrK("conflict", i18n.CliLocalExists, nil, to)
 	}
 	if next != cur {
 		if werr := writeNoteAtomic(src, cur, next, false); werr != nil {
@@ -360,7 +361,7 @@ func writeNoteAtomic(abs, prev, next string, create bool) *cliErr {
 	mode := fs.FileMode(0o644)
 	if create {
 		if _, err := os.Lstat(abs); err == nil {
-			return newCliErr("conflict", "a nota já existe: "+abs, nil)
+			return newCliErrK("conflict", i18n.CliLocalNoteExists, nil, abs)
 		}
 		if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
 			return newCliErr("internal", err.Error(), nil)
@@ -368,12 +369,12 @@ func writeNoteAtomic(abs, prev, next string, create bool) *cliErr {
 	} else {
 		st, err := os.Stat(abs)
 		if err != nil {
-			return newCliErr("not_found", "a nota sumiu: "+abs, nil)
+			return newCliErrK("not_found", i18n.CliLocalNoteGone, nil, abs)
 		}
 		mode = st.Mode().Perm()
 		cur, err := os.ReadFile(abs)
 		if err != nil || string(cur) != prev {
-			return newCliErr("conflict", "a nota mudou durante a operação; rode de novo", nil)
+			return newCliErrK("conflict", i18n.CliLocalChangedDuring, nil)
 		}
 	}
 	tmp, err := os.CreateTemp(filepath.Dir(abs), "."+filepath.Base(abs)+".lumi-op-*")

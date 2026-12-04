@@ -8,6 +8,7 @@ import (
 	"github.com/vinizap/lumi/tui-client/books"
 	"github.com/vinizap/lumi/tui-client/feed"
 	"github.com/vinizap/lumi/tui-client/filesystem"
+	"github.com/vinizap/lumi/tui-client/i18n"
 )
 
 // opTarget is where an op runs: a book (bound or local) or a loose
@@ -47,7 +48,7 @@ func (t *opTarget) bookName() string {
 func resolveOpTarget(bookRef, noteRef string, needNote bool) (*opTarget, *cliErr) {
 	st, err := books.Open()
 	if err != nil {
-		return nil, newCliErr("internal", "books.yaml: "+err.Error(), nil)
+		return nil, newCliErrK("internal", i18n.CliBooksYamlErr, nil, err.Error())
 	}
 	reg := st.Registry
 	var b *books.Book
@@ -60,7 +61,7 @@ func resolveOpTarget(bookRef, noteRef string, needNote bool) (*opTarget, *cliErr
 					return looseTarget(abs, noteRef, needNote)
 				}
 			}
-			return nil, newCliErr("not_found", "nenhum livro corresponde a "+quote(bookRef)+" (lumi books list)", nil)
+			return nil, newCliErrK("not_found", i18n.CliTargetNoBook, nil, quote(bookRef))
 		}
 	case noteRef != "":
 		if t := fileTarget(reg, noteRef); t != nil {
@@ -80,15 +81,15 @@ func resolveOpTarget(bookRef, noteRef string, needNote bool) (*opTarget, *cliErr
 			b = cwdOrActiveBook(reg)
 		}
 		if b == nil {
-			return nil, newCliErr("not_found", "nenhum livro corresponde a "+quote(noteRef)+" e não há livro ativo (lumi books list)", nil)
+			return nil, newCliErrK("not_found", i18n.CliTargetNoBookNoActive, nil, quote(noteRef))
 		}
 	default:
 		if b = cwdOrActiveBook(reg); b == nil {
-			return nil, newCliErr("not_found", "nenhum livro aqui e nenhum livro ativo (use --book)", nil)
+			return nil, newCliErrK("not_found", i18n.CliTargetNoBookHere, nil)
 		}
 	}
 	if b.IncompleteBinding() {
-		return nil, usageErr("%q tem uma ligação incompleta (lumi books link)", b.Name)
+		return nil, usageErrK(i18n.CliOpenIncomplete, b.Name)
 	}
 	t := &opTarget{book: b, root: b.AbsPath()}
 	if !needNote {
@@ -96,18 +97,18 @@ func resolveOpTarget(bookRef, noteRef string, needNote bool) (*opTarget, *cliErr
 			// multi-note ops that name a note in the book (links.convert B/nota)
 			rel := filepath.ToSlash(filepath.Clean(filepath.FromSlash(note)))
 			if filepath.IsAbs(note) || rel == ".." || strings.HasPrefix(rel, "../") || rel == "." {
-				return nil, usageErr("o caminho %q fica fora do livro", note)
+				return nil, usageErrK(i18n.CliTargetOutside, note)
 			}
 			t.rel = withNoteExt(t.root, rel)
 		}
 		return t, nil
 	}
 	if note == "" {
-		return nil, usageErr("diga qual nota de %q", b.Name)
+		return nil, usageErrK(i18n.CliTargetWhichNote, b.Name)
 	}
 	rel := filepath.ToSlash(filepath.Clean(filepath.FromSlash(note)))
 	if filepath.IsAbs(note) || rel == ".." || strings.HasPrefix(rel, "../") || rel == "." {
-		return nil, usageErr("o caminho %q fica fora do livro", note)
+		return nil, usageErrK(i18n.CliTargetOutside, note)
 	}
 	t.rel = withNoteExt(t.root, rel)
 	if b.IsBound() {
@@ -115,10 +116,10 @@ func resolveOpTarget(bookRef, noteRef string, needNote bool) (*opTarget, *cliErr
 		return t, nil
 	}
 	if t.root == "" {
-		return nil, usageErr("%q não tem pasta neste dispositivo", b.Name)
+		return nil, usageErrK(i18n.CliTargetNoFolder, b.Name)
 	}
 	if _, err := os.Stat(filepath.Join(t.root, filepath.FromSlash(t.rel))); err != nil {
-		return nil, newCliErr("not_found", "nota "+quote(note)+" não existe em "+b.Name, nil)
+		return nil, newCliErrK("not_found", i18n.CliTargetNoNote, nil, quote(note), b.Name)
 	}
 	return t, nil
 }
@@ -146,7 +147,7 @@ func resolveMultiPaths(inv *opInvocation, t *opTarget) *cliErr {
 		}
 		rel := filepath.ToSlash(filepath.Clean(filepath.FromSlash(strings.TrimSpace(v))))
 		if filepath.IsAbs(v) || rel == ".." || strings.HasPrefix(rel, "../") || rel == "." {
-			return usageErr("o caminho %q fica fora do livro", v)
+			return usageErrK(i18n.CliTargetOutside, v)
 		}
 		inv.args[k] = withNoteExt(t.root, rel)
 	}
@@ -200,15 +201,15 @@ func looseTarget(root, note string, needNote bool) (*opTarget, *cliErr) {
 		return t, nil
 	}
 	if note == "" {
-		return nil, usageErr("diga qual nota de %q", root)
+		return nil, usageErrK(i18n.CliTargetWhichNote, root)
 	}
 	rel := filepath.ToSlash(filepath.Clean(filepath.FromSlash(note)))
 	if filepath.IsAbs(note) || rel == ".." || strings.HasPrefix(rel, "../") || rel == "." {
-		return nil, usageErr("o caminho %q fica fora do livro", note)
+		return nil, usageErrK(i18n.CliTargetOutside, note)
 	}
 	t.rel = withNoteExt(root, rel)
 	if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(t.rel))); err != nil {
-		return nil, newCliErr("not_found", "nota "+quote(note)+" não existe em "+root, nil)
+		return nil, newCliErrK("not_found", i18n.CliTargetNoNote, nil, quote(note), root)
 	}
 	return t, nil
 }

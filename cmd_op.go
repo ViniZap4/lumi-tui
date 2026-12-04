@@ -194,10 +194,10 @@ func emit(stdout, stderr io.Writer, jsonOut bool, data any, cerr *cliErr, human 
 		fmt.Fprintln(stderr, i18n.T(i18n.CliErrLine, cerr.Code, cerr.Human()))
 		if cerr.Details != nil {
 			if _, ok := cerr.Details["fresh"]; ok {
-				fmt.Fprintln(stderr, "  uma leitura nova veio em details.fresh (use --json para vê-la)")
+				fmt.Fprintln(stderr, i18n.T(i18n.CliOpFreshRead))
 			}
 			if tok, ok := cerr.Details["confirm_token"].(string); ok {
-				fmt.Fprintf(stderr, "  confirme com: --confirm %s\n", tok)
+				fmt.Fprintf(stderr, i18n.T(i18n.CliOpConfirmWith), tok)
 			}
 		}
 	}
@@ -267,7 +267,7 @@ func parseOpFlags(reg *opsreg.Registry, o *opsreg.Op, argv []string, sugar bool)
 		}
 		if !strings.HasPrefix(a, "--") || a == "-" {
 			if strings.HasPrefix(a, "-") && a != "-" && len(a) > 1 && !isNumber(a) {
-				return nil, usageErr("opção desconhecida %q", a)
+				return nil, usageErrK(i18n.CliErrUnknownOptQ, a)
 			}
 			positional = append(positional, a)
 			continue
@@ -278,7 +278,7 @@ func parseOpFlags(reg *opsreg.Registry, o *opsreg.Op, argv []string, sugar bool)
 				return val, nil
 			}
 			if i+1 >= len(argv) {
-				return "", usageErr("--%s precisa de um valor", name)
+				return "", usageErrK(i18n.CliErrDashFlagNeedsValue, name)
 			}
 			i++
 			return argv[i], nil
@@ -294,7 +294,7 @@ func parseOpFlags(reg *opsreg.Registry, o *opsreg.Op, argv []string, sugar bool)
 				return nil, err
 			}
 			if v != config.LinkFormatMarkdown && v != config.LinkFormatWiki {
-				return nil, usageErr("--link-format é markdown ou wiki")
+				return nil, usageErrK(i18n.CliErrLinkFormat)
 			}
 			inv.linkStyle = v
 		case "edits":
@@ -320,7 +320,7 @@ func parseOpFlags(reg *opsreg.Registry, o *opsreg.Op, argv []string, sugar bool)
 			pname := strings.ReplaceAll(name, "-", "_")
 			p, ok := reg.Property(o, pname)
 			if !ok {
-				return nil, usageErr("%s não tem o argumento --%s (lumi help op %s)", o.Name, name, o.Name)
+				return nil, usageErrK(i18n.CliOpNoSuchArg, o.Name, name, o.Name)
 			}
 			if isBoolSchema(p.Schema) && !hasVal && (i+1 >= len(argv) || (argv[i+1] != "true" && argv[i+1] != "false")) {
 				flagArgs[pname] = true
@@ -341,7 +341,7 @@ func parseOpFlags(reg *opsreg.Registry, o *opsreg.Op, argv []string, sugar bool)
 		if rawArgs == "-" {
 			b, err := io.ReadAll(opStdin)
 			if err != nil {
-				return nil, usageErr("ler --args da entrada: %v", err)
+				return nil, usageErrK(i18n.CliOpReadArgsStdin, err)
 			}
 			rawArgs = string(b)
 		}
@@ -349,7 +349,7 @@ func parseOpFlags(reg *opsreg.Registry, o *opsreg.Op, argv []string, sugar bool)
 		dec.UseNumber()
 		var m map[string]any
 		if err := dec.Decode(&m); err != nil {
-			return nil, newCliErr("invalid_args", "--args não é um objeto JSON: "+err.Error(), nil)
+			return nil, newCliErrK("invalid_args", i18n.CliOpArgsNotObject, nil, err.Error())
 		}
 		for k, v := range m {
 			inv.args[k] = v
@@ -403,13 +403,13 @@ func parseOpFlags(reg *opsreg.Registry, o *opsreg.Op, argv []string, sugar bool)
 		switch {
 		case prim != "" && sugar:
 			if _, set := inv.args[prim]; set {
-				return nil, usageErr("%s dado duas vezes", prim)
+				return nil, usageErrK(i18n.CliOpGivenTwice, prim)
 			}
 			v := strings.Join(positional, " ")
 			if v == "-" {
 				b, err := io.ReadAll(opStdin)
 				if err != nil {
-					return nil, usageErr("ler a entrada: %v", err)
+					return nil, usageErrK(i18n.CliErrReadStdin, err)
 				}
 				v = strings.TrimSuffix(string(b), "\n")
 			}
@@ -417,11 +417,11 @@ func parseOpFlags(reg *opsreg.Registry, o *opsreg.Op, argv []string, sugar bool)
 		case o.Scope != "note" && inv.book == "" && len(positional) == 1:
 			inv.book = positional[0]
 		default:
-			return nil, usageErr("argumentos sobrando: %s", strings.Join(positional, " "))
+			return nil, usageErrK(i18n.CliOpLeftoverArgs, strings.Join(positional, " "))
 		}
 	}
 	if o.Scope == "note" && inv.note == "" {
-		return nil, usageErr("%s precisa de uma nota: lumi %s <livro>/<nota> (ou --book B <nota>)", o.Name, o.Aliases.CLI)
+		return nil, usageErrK(i18n.CliOpNeedsNote, o.Name, o.Aliases.CLI)
 	}
 	if err := reg.Validate(o, inv.args); err != nil {
 		return nil, newCliErr("invalid_args", err.Error(), map[string]any{"op": o.Name})
@@ -444,7 +444,7 @@ func flagValue(reg *opsreg.Registry, o *opsreg.Op, p opsreg.Property, v string) 
 	if v == "-" {
 		b, err := io.ReadAll(opStdin)
 		if err != nil {
-			return nil, usageErr("ler a entrada: %v", err)
+			return nil, usageErrK(i18n.CliErrReadStdin, err)
 		}
 		v = strings.TrimSuffix(string(b), "\n")
 	}
@@ -492,7 +492,7 @@ func runOpCmd(args []string, stdout, stderr io.Writer) int {
 	}
 	o, ok := reg.Op(args[0])
 	if !ok {
-		return emit(stdout, stderr, jsonOut, nil, newCliErr("unknown_op", fmt.Sprintf("operação desconhecida %q (lumi op --list)", args[0]), nil), nil)
+		return emit(stdout, stderr, jsonOut, nil, newCliErrK("unknown_op", i18n.CliOpUnknown, nil, args[0]), nil)
 	}
 	if hasFlag(args[1:], "-h") || hasFlag(args[1:], "--help") {
 		reg.WriteOpHelp(stdout, o)
@@ -518,7 +518,7 @@ func runSugarCmd(args []string, stdout, stderr io.Writer) int {
 			}
 		}
 		sort.Strings(verbs)
-		return emit(stdout, stderr, jsonOut, nil, usageErr("verbo incompleto; um destes: %s", strings.Join(verbs, ", ")), nil)
+		return emit(stdout, stderr, jsonOut, nil, usageErrK(i18n.CliOpIncompleteVerb, strings.Join(verbs, ", ")), nil)
 	}
 	rest := args[n:]
 	if hasFlag(rest, "-h") || hasFlag(rest, "--help") {
@@ -546,7 +546,7 @@ func runHelpOp(args []string, stdout, stderr io.Writer) int {
 		o, _ = reg.ByCLI(args)
 	}
 	if o == nil {
-		fmt.Fprintf(stderr, "erro (unknown_op): operação desconhecida %q (lumi op --list)\n", strings.Join(args, " "))
+		fmt.Fprintln(stderr, i18n.T(i18n.CliErrLine, "unknown_op", i18n.T(i18n.CliOpUnknown, strings.Join(args, " "))))
 		return 2
 	}
 	reg.WriteOpHelp(stdout, o)
@@ -619,7 +619,7 @@ func printHuman(w io.Writer, inv *opInvocation, resp *opResponse) {
 		}
 		switch {
 		case resp.DryRun || inv.dryRun:
-			fmt.Fprintf(w, "simulação: %s em %s (nada aplicado)\n", inv.op.Name, firstNonEmpty(r.Note, strings.Join(r.Notes, ", "), "livro"))
+			fmt.Fprintf(w, i18n.T(i18n.CliOpDryRun), inv.op.Name, firstNonEmpty(r.Note, strings.Join(r.Notes, ", "), "livro"))
 			printJSON(w, map[string]any{"edits": r.Edits, "inverse": r.Inverse, "steps": r.Steps, "result": r.Result, "meta": r.Meta})
 			continue
 		case inv.op.Name == "note.read":
@@ -670,7 +670,7 @@ func printHuman(w io.Writer, inv *opInvocation, resp *opResponse) {
 		}
 	}
 	if resp.ChangesetID != "" {
-		fmt.Fprintf(w, "desfazer: lumi undo %s\n", resp.ChangesetID)
+		fmt.Fprintf(w, i18n.T(i18n.CliUndoHint), resp.ChangesetID)
 	}
 }
 
@@ -736,7 +736,7 @@ func printBoard(w io.Writer, res any) bool {
 		}
 		extra := ""
 		if l.Complete {
-			extra += " · concluída"
+			extra += i18n.T(i18n.CliOpLaneComplete)
 		}
 		if l.WIP > 0 {
 			extra += fmt.Sprintf(" · WIP %d", l.WIP)
@@ -770,7 +770,7 @@ func printSearch(w io.Writer, res any) bool {
 		return false
 	}
 	if len(v.Hits) == 0 {
-		fmt.Fprintln(w, "nada encontrado")
+		fmt.Fprintln(w, i18n.T(i18n.CliOpNothingFound))
 	}
 	for _, h := range v.Hits {
 		loc := h.Path
@@ -780,7 +780,7 @@ func printSearch(w io.Writer, res any) bool {
 		fmt.Fprintf(w, "%s  %s\n", loc, firstNonEmpty(h.Text, h.Title))
 	}
 	if v.Truncated {
-		fmt.Fprintln(w, "… mais resultados (use --limit)")
+		fmt.Fprintln(w, i18n.T(i18n.CliOpMoreResults))
 	}
 	return true
 }
@@ -843,19 +843,19 @@ func linkOpTarget(inv *opInvocation, t *opTarget) *cliErr {
 			inv.args["scope"], inv.args["note"] = "note", t.rel
 		} else if inv.args["scope"] == "note" {
 			if _, ok := inv.args["note"]; !ok {
-				return usageErr("diga qual nota: lumi links convert <livro>/<nota> (ou o livro inteiro: lumi links convert <livro>)")
+				return usageErrK(i18n.CliOpLinksWhichNote)
 			}
 		}
 	case "note.move":
 		if t.rel != "" {
 			inv.args["path"] = t.rel
 		} else if p, _ := inv.args["path"].(string); strings.TrimSpace(p) == "" {
-			return usageErr("uso: lumi note move <livro>/<nota> <destino>")
+			return usageErrK(i18n.CliOpNoteMoveUsage)
 		}
 		to, _ := inv.args["to"].(string)
 		to = strings.TrimPrefix(strings.TrimSpace(to), "./")
 		if to == "" || strings.HasPrefix(to, "/") || strings.HasPrefix(to, "../") || strings.Contains(to, "/../") {
-			return usageErr("o destino %q fica fora do livro", to)
+			return usageErrK(i18n.CliOpDestOutside, to)
 		}
 		inv.args["to"] = to
 	}
@@ -888,8 +888,8 @@ func printLinks(w io.Writer, name string, res any) bool {
 		for _, r := range v.Rewritten {
 			n += r.Count
 		}
-		fmt.Fprintf(w, "movida: %s → %s\n", v.From, v.To)
-		fmt.Fprintf(w, "%s em %s\n", plural(n, "link atualizado", "links atualizados"), plural(len(v.Rewritten), "nota", "notas"))
+		fmt.Fprintf(w, i18n.T(i18n.CliOpMoved), v.From, v.To)
+		fmt.Fprintln(w, i18n.T(i18n.CliOpInNotes, i18n.N(i18n.CliOpLinksUpdated, n), i18n.N(i18n.CliOpNotesN, len(v.Rewritten))))
 		for _, r := range v.Rewritten {
 			fmt.Fprintf(w, "  %s (%d)\n", r.Note, r.Count)
 		}
@@ -898,20 +898,13 @@ func printLinks(w io.Writer, name string, res any) bool {
 	if v.Converted == nil {
 		return false
 	}
-	fmt.Fprintf(w, "%s em %s\n", plural(*v.Converted, "link convertido", "links convertidos"), plural(v.NotesChanged, "nota", "notas"))
+	fmt.Fprintln(w, i18n.T(i18n.CliOpInNotes, i18n.N(i18n.CliOpLinksConverted, *v.Converted), i18n.N(i18n.CliOpNotesN, v.NotesChanged)))
 	if len(v.Skipped) > 0 {
-		fmt.Fprintf(w, "%d ignorados (resolva à mão):\n", len(v.Skipped))
-		reason := map[string]string{"missing": "não encontrado", "ambiguous": "ambíguo", "unsupported": "sem forma equivalente"}
+		fmt.Fprintf(w, i18n.T(i18n.CliOpSkippedManual), len(v.Skipped))
+		reason := map[string]string{"missing": i18n.T(i18n.CliOpSkipMissing), "ambiguous": i18n.T(i18n.CliOpSkipAmbiguous), "unsupported": i18n.T(i18n.CliOpSkipUnsupported)}
 		for _, s := range v.Skipped {
 			fmt.Fprintf(w, "  %s:%d  %s  (%s)\n", s.Note, s.Line, s.Text, firstNonEmpty(reason[s.Reason], s.Reason))
 		}
 	}
 	return true
-}
-
-func plural(n int, one, many string) string {
-	if n == 1 {
-		return "1 " + one
-	}
-	return strconv.Itoa(n) + " " + many
 }
