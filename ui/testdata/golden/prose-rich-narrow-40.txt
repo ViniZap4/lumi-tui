@@ -1,0 +1,135 @@
+title  Formatação de mídia
+tags   docs, lfm
+────────────────────────
+
+Mídia e anexos
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+Anexos vivem em attachments/ ao lado das
+notas (veja o PDF manual.pdf (#page=1),
+![[x]], e o resto). Uma linha longa o
+bastante para quebrar com um
+:imgalign left|center|right|none no fim.
+Uma quebra simples vira quebra de linha
+(LFM §3.1).
+
+
+Tamanho e alinhamento ──────────────────
+
+▣ foto.png  imagem · 480px · centro
+
+▶ aula.mp4  vídeo · 640×360px · esquerda
+
+▤ manual.pdf  PDF · 100%×800px
+
+♪ podcast.mp3  áudio · direita
+
+• Imagens: ![[foto.png|400]] define a
+  largura em pixels; a altura segue a
+  proporção da imagem, sem distorcer
+  nada no caminho.
+• Vídeo: ![[aula.mp4|640x360]] desenha
+  uma caixa; o vídeo cabe nela.
+  ◦ Aninhado: um item dentro de outro,
+    com texto longo o bastante para
+    quebrar a linha e mostrar o recuo.
+    1. Numerado dentro do aninhado.
+    2. Segundo.
+• Link externo (example.com) e um
+  wikilink, Nota › Seção e uma tag
+  #projeto/lumi.
+
+Tabela alinhada
+Campo    │ Exemplo │ Largura │ Notas
+─────────┼─────────┼─────────┼──────────
+tamanho  │   400   │   400px │ Largura
+         │         │         │ em
+         │         │         │ pixels; a
+         │         │         │ altura
+         │         │         │ acompanha
+         │         │         │ .
+caixa    │ 640x360 │   640px │ Vídeo e
+         │         │         │ PDF cabem
+         │         │         │ dentro da
+         │         │         │ caixa,
+         │         │         │ mantendo
+         │         │         │ a
+         │         │         │ proporção
+         │         │         │ original.
+alinhame │ center  │       — │ left,
+nto      │         │         │ center ou
+         │         │         │ right.
+
+Ênfase
+Texto negrito, itálico, riscado, marcado
+e Ctrl+K. Nota de rodapé.¹ E outra.²
+
+Uma URL longa: https://example.com/um/
+caminho/muito/longo/que/nao/cabe/em/uma/
+linha/so/de/jeito/nenhum?com=parametros&
+e=mais
+
+Largura: 日本語のテキストは二倍の幅で表
+示されます。絵文字も 🎉🚀 同じです。
+
+Quinto nível
+
+Sexto nível
+
+
+Tarefas ────────────────────────────────
+
+☐ escrever a especificação com um texto
+  longo que quebra a linha para testar o
+  recuo da tarefa
+☑ entregar o TUI
+◐ em andamento
+☒ cancelada
+! importante
+☑! feita e importante
+
+1. primeiro
+2. segundo com negrito
+3. décimo
+
+│ Uma citação simples, longa o bastante
+│ para quebrar a linha e mostrar a barra
+│ lateral continuando.
+│ — Alguém
+
+┃ ℹ Note
+┃ Uma nota.
+
+┃ ✦ Dica com título
+┃ Corpo da dica.
+
+┃ ▲ Dobrável aberto ▾
+┃ Conteúdo visível.
+
+┃ ✖ Dobrável fechado ▸
+┃ Conteúdo recolhido.
+
+┃ ? Pergunta
+┃ • item na callout
+┃ ☐ tarefa na callout
+
+┃ ✓ Success
+┃ ┃ ❝ Aninhada
+┃ ┃ Citação dentro de sucesso.
+
+│ func main() {                       go
+│     fmt.Println("olá, mundo") // uma
+┆ linha de código longa o bastante para
+┆ quebrar dentro da caixa de código com
+┆ certeza
+│ }
+
+│ sem linguagem
+
+────────────────────────────────────────
+
+Fim.
+
+────────────────────────
+¹ A primeira nota, com código.
+² A segunda.

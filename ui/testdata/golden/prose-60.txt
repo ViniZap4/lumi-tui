@@ -1,36 +1,31 @@
-────────
-
-id: guide
-title: Guide
-tags: [docs]
+id     guide
+title  Guide
+tags   docs
+────────────────────────
 
 Field guide
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
-Some prose with bold,  code  and a link
-https://example.com.¹
+Some prose with bold, code and a link (example.com).¹
 
-Tasks
+
+Tasks ──────────────────────────────────────────────────────
 
 ☐ write the spec
 ☑ ship the TUI
 • plain bullet
 
-╭──────────────────────────────────────────────────────────╮
-│ ▲ Careful                                                │
-│ Lineage changes are never merged.                        │
-╰──────────────────────────────────────────────────────────╯
+┃ ▲ Careful
+┃ Lineage changes are never merged.
 
-╭──────────────────────────────────────────────────────────╮
-│ ℹ Note                                                   │
-│ A note callout.                                          │
-╰──────────────────────────────────────────────────────────╯
+┃ ℹ Note
+┃ A note callout.
 
- col                         │ value
-─────────────────────────────┼────────────────────────────
- a                           │ 1
+col │ value
+────┼──────
+a   │ 1
 
- func main() { println("hi") }
+│ func main() { println("hi") }                           go
 
-────────
-
+────────────────────────
 ¹ The footnote text.

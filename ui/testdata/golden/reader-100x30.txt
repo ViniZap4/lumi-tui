@@ -1,29 +1,29 @@
-  Field guide
+      Field guide
+      ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
-  Some prose with bold,  code  and a link https://example.com.¹
+      Some prose with bold, code and a link (example.com).¹
 
-  Tasks
 
-  ☐ write the spec
-  ☑ ship the TUI
-  • plain bullet
+      Tasks ──────────────────────────────────────────────────────────────────────────────────
 
-  ╭──────────────────────────────────────────────────────────────────────────────────────────────╮
-  │ ▲ Careful                                                                                    │
-  │ Lineage changes are never merged.                                                            │
-  ╰──────────────────────────────────────────────────────────────────────────────────────────────╯
+      ☐ write the spec
+      ☑ ship the TUI
+      • plain bullet
 
-  ╭──────────────────────────────────────────────────────────────────────────────────────────────╮
-  │ ℹ Note                                                                                       │
-  │ A note callout.                                                                              │
-  ╰──────────────────────────────────────────────────────────────────────────────────────────────╯
+      ┃ ▲ Careful
+      ┃ Lineage changes are never merged.
 
-   col                                           │ value
-  ───────────────────────────────────────────────┼──────────────────────────────────────────────
-   a                                             │ 1
+      ┃ ℹ Note
+      ┃ A note callout.
 
-   func main() { println("hi") }
+      col │ value
+      ────┼──────
+      a   │ 1
 
-  ────────
+      │ func main() { println("hi") }                                                       go
+
+      ────────────────────────
+      ¹ The footnote text.
+
  h j k l cursor   v V ⌃v select   y yy copy   ⏎ gf follow link   Tab next link   K link card   …
- READ  ▤ ~/guide.md · Ln 1 Col 1 · 0%                                                         local
+ READ  ▤ ~/guide.md · Ln 1 Col 1 · 100%                                                       local

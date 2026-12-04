@@ -1,8 +1,8 @@
  ≡ notas  ▤ One                                                                             leitura
-  one
+      one
+      ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
-  See [[two]] and the site https://example.com.
-
+      See two and the site (example.com).
 
 
 
@@ -21,4 +21,4 @@
 
 
  h j k l cursor   v V ⌃v select   y yy copy   ⏎ gf follow link   Tab next link   K link card   …
- READ  ▤ ~/one.md · Ln 3 Col 7 · 100% · link 1/2: two                                         local
+ READ  ▤ ~/one.md · Ln 4 Col 5 · 100% · link 1/2: two                                         local

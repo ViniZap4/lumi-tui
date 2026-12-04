@@ -2,8 +2,6 @@ package ui
 
 import (
 	"fmt"
-	"net/url"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -258,7 +256,15 @@ func (m Model) renderPane(p *notePane, w, h int, origin bool) []string {
 
 type linkPos struct{ line, col, w int }
 
-func readerWidth(w int) int { return max(20, min(w-4, 100)) }
+// readerMeasure is the reader's widest line (DESIGN-LANGUAGE §4: the
+// web's "média" measure is 84ch; a few more columns suit monospace).
+const readerMeasure = 88
+
+func readerWidth(w int) int { return max(20, min(w-4, readerMeasure)) }
+
+// readerMargin is the reader's left margin in a pane w columns wide: the
+// measure centred on a wide pane, readerIndent otherwise.
+func readerMargin(w int) int { return max(readerIndent, (w-readerWidth(w))/2) }
 
 func runeIndex(hay, needle []rune, from int) int {
 	for i := from; i+len(needle) <= len(hay); i++ {
@@ -279,7 +285,7 @@ func runeIndex(hay, needle []rune, from int) int {
 // renderReader draws the reader: the prose with its read-only cursor.
 func (m Model) renderReader(p *notePane, w, h int) []string {
 	d, _ := m.readerDoc(p)
-	out := m.renderProse(d, h, readerIndent, m.ws.focus == p)
+	out := m.renderProse(d, h, readerMargin(w), m.ws.focus == p)
 	p.scroll = d.eng.Top
 	return out
 }
@@ -542,8 +548,9 @@ type mediaBlock struct {
 // mediaPlaceholders swaps whole-line embeds (outside code fences) for
 // tokens the prose renderer keeps intact; expandImages puts the image or
 // the caption there. Images are drawn only with renderImages (ANSI-text
-// renderers: timg/chafa/viu, which can be laid out inside panes).
-func mediaPlaceholders(body, notePath string, renderImages bool) (string, []mediaBlock) {
+// renderers: timg/chafa/viu, which can be laid out inside panes). root
+// is the book's folder ("" when unknown).
+func mediaPlaceholders(body, root, notePath string, renderImages bool) (string, []mediaBlock) {
 	if !strings.Contains(body, "![") {
 		return body, nil
 	}
@@ -564,15 +571,8 @@ func mediaPlaceholders(body, notePath string, renderImages bool) (string, []medi
 		}
 		b := mediaBlock{embed: e}
 		if renderImages && e.Kind == image.KindImage {
-			src := strings.SplitN(e.Src, "|", 2)[0]
-			if p := image.GetImagePath("![]("+src+")", notePath); p != "" {
-				if dec, err := url.PathUnescape(p); err == nil {
-					p = dec
-				}
-				if _, err := os.Stat(p); err == nil {
-					b.path = p
-				}
-			}
+			// the shared resolver: note folder, book root, unique suffix
+			b.path = resolveEmbedFile(root, notePath, e.Src, strings.HasPrefix(strings.TrimSpace(l), "![["))
 		}
 		lines[i] = fmt.Sprintf("LUMIIMG%dX", len(blocks))
 		blocks = append(blocks, b)
@@ -581,7 +581,6 @@ func mediaPlaceholders(body, notePath string, renderImages bool) (string, []medi
 }
 
 func expandImages(lines []string, blocks []mediaBlock, w int) []string {
-	t := theme.Current
 	var out []string
 	for _, l := range lines {
 		plain := stripAnsi(l)
@@ -612,18 +611,21 @@ func expandImages(lines []string, blocks []mediaBlock, w int) []string {
 			rows, _ = imageRows(b.path, cw, ch, b.embed.Size != nil)
 			loading = rows == nil
 		}
-		if rows == nil {
-			caption := b.embed.Caption()
-			if loading {
-				caption += " …"
-			}
-			rows = []string{lipgloss.NewStyle().Foreground(t.TextDim).Render(truncate(caption, measure))}
+		chip := rows == nil
+		if chip {
+			// a chip while the image is drawn in the background, or
+			// when it cannot be drawn at all
+			rows = []string{mediaChip(b.embed, measure, loading)}
 		}
 		width := 0
 		for _, r := range rows {
 			width = max(width, lipgloss.Width(r))
 		}
-		pad := strings.Repeat(" ", margin+b.embed.Offset(width, measure))
+		off := 0
+		if !chip { // chips start at the margin (mediaChip)
+			off = b.embed.Offset(width, measure)
+		}
+		pad := strings.Repeat(" ", margin+off)
 		for _, r := range rows {
 			out = append(out, pad+r)
 		}

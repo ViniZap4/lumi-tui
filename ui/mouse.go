@@ -380,7 +380,7 @@ func (m Model) updateNoteMouse(msg tea.MouseMsg, wheel int, press bool) (tea.Mod
 		}
 	case viewReader:
 		d, _ := m.readerDoc(p)
-		return m.clickProse(p, d, row, msg.X-r.x-readerIndent, how)
+		return m.clickProse(p, d, row, msg.X-r.x-readerMargin(r.w), how)
 	case viewCanvas:
 		return m.canvasClick(p, r, msg, row, dbl, how)
 	case viewBoard:

@@ -4,43 +4,42 @@ import (
 	"fmt"
 	"hash/fnv"
 	"regexp"
-	"runtime"
 	"strings"
 	"sync"
 
 	chromastyles "github.com/alecthomas/chroma/v2/styles"
-	"github.com/charmbracelet/glamour"
-	"github.com/charmbracelet/glamour/ansi"
-	glamourstyles "github.com/charmbracelet/glamour/styles"
 	"github.com/charmbracelet/lipgloss"
-	"github.com/muesli/termenv"
 	"github.com/vinizap/lumi/tui-client/theme"
 )
 
-// Prose rendering for the preview column: the same reading spirit as
-// the web/Apple prose stylesheet, terminal-native. Glamour does the
-// CommonMark/GFM work (headings, lists, task lists, tables, code with
-// chroma highlighting); lumi adds what goldmark's default set lacks:
+// Prose rendering for the reader, the split preview, hover cards and
+// previews: the same reading spirit as the web/Apple prose stylesheet,
+// terminal-native (LFM 1.3, docs/SPEC-LFM.md). The markdown is parsed
+// by goldmark and drawn by prose_render.go; around it this file keeps
+// what is easier on the source lines:
 //
-//   - callouts (`> [!note] Title` …) drawn as coloured rounded boxes;
-//   - footnotes (`[^1]` refs → superscripts, definitions collected
-//     into a "notas" block at the end);
-//   - a theme-derived style (heading/link/code colours from the active
-//     lumi theme, ☐/☑ task markers, no `#` prefixes on headings).
-
-// proseCache memoises renders by (theme, width, content), whole notes
-// and each segment (a run of plain markdown, a callout body, the notes
-// block) on its own, so an edit re-renders only the segment it touched
-// and a resize renders the segments in parallel. Glamour renderers are
-// not safe for concurrent use: each (theme, width) keeps a small pool.
-// Shared by Model copies.
+//   - frontmatter (a file that still carries it) as a quiet property list;
+//   - top-level callouts and mermaid fences split into their own segments;
+//   - footnotes (§3.12): `[^id]` → superscripts numbered by first
+//     reference, the used definitions collected at the end.
+//
+// proseCache memoises renders by (look, width, content): whole notes
+// and each segment (a run of plain markdown, a callout, the notes block)
+// on its own, so an edit re-renders only the segment it touched and a
+// resize renders the segments in parallel. Shared by Model copies.
 type proseCache struct {
 	mu    sync.Mutex
-	pools map[string][]*glamour.TermRenderer
 	out   map[uint64]string
 	order []uint64
-	segs  map[uint64]string
+	segs  map[uint64]segOut
 	segQ  []uint64
+}
+
+// segOut is a rendered segment and its outer blocks (for the spacing
+// between segments).
+type segOut struct {
+	s           string
+	first, last rblock
 }
 
 const (
@@ -49,13 +48,13 @@ const (
 )
 
 func newProseCache() *proseCache {
-	return &proseCache{pools: map[string][]*glamour.TermRenderer{}, out: map[uint64]string{}, segs: map[uint64]string{}}
+	return &proseCache{out: map[uint64]string{}, segs: map[uint64]segOut{}}
 }
 
 // proseLook names what changes a render besides the text and width:
-// the theme, who paints the background and the colour profile.
+// the theme, who paints the background, the colour profile and glyphs.
 func proseLook() string {
-	return fmt.Sprintf("%s/%v/%v/%d", theme.Current.Name, paintBg, mono, colorProfile())
+	return fmt.Sprintf("%s/%v/%v/%d/%v", theme.Current.Name, paintBg, mono, colorProfile(), asciiOnly())
 }
 
 func proseKey(tag string, width int, md string) uint64 {
@@ -97,32 +96,33 @@ func (c *proseCache) render(md string, width int) string {
 	return s
 }
 
-// forget drops the rendered output (the renderer pools stay warm).
+// forget drops the rendered output.
 func (c *proseCache) forget() {
 	c.mu.Lock()
 	c.out, c.order = map[uint64]string{}, nil
-	c.segs, c.segQ = map[uint64]string{}, nil
+	c.segs, c.segQ = map[uint64]segOut{}, nil
 	c.mu.Unlock()
 }
 
-// segment is a cached glamour render of one segment.
-func (c *proseCache) segment(md string, width int) string {
+// segment is a cached render of one segment: tag names its kind, key
+// is its content, draw renders it.
+func (c *proseCache) segment(tag, key string, width int, draw func() segOut) segOut {
 	if c == nil {
-		return glamourRender(nil, md, width)
+		return draw()
 	}
-	key := proseKey("seg", width, md)
+	k := proseKey(tag, width, key)
 	c.mu.Lock()
-	s, ok := c.segs[key]
+	s, ok := c.segs[k]
 	c.mu.Unlock()
 	if ok {
 		return s
 	}
-	s = glamourRender(c, md, width)
+	s = draw()
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if _, ok := c.segs[key]; !ok {
-		c.segs[key] = s
-		c.segQ = append(c.segQ, key)
+	if _, ok := c.segs[k]; !ok {
+		c.segs[k] = s
+		c.segQ = append(c.segQ, k)
 		if len(c.segQ) > proseSegCap {
 			delete(c.segs, c.segQ[0])
 			c.segQ = c.segQ[1:]
@@ -130,43 +130,6 @@ func (c *proseCache) segment(md string, width int) string {
 	}
 	return s
 }
-
-// take borrows a renderer for width (a new one when the pool is empty).
-func (c *proseCache) take(width int) *glamour.TermRenderer {
-	key := fmt.Sprintf("%s/%d", proseLook(), width)
-	if c != nil {
-		c.mu.Lock()
-		if p := c.pools[key]; len(p) > 0 {
-			r := p[len(p)-1]
-			c.pools[key] = p[:len(p)-1]
-			c.mu.Unlock()
-			return r
-		}
-		c.mu.Unlock()
-	}
-	r, err := glamour.NewTermRenderer(proseOptions(width)...)
-	if err != nil {
-		return nil
-	}
-	return r
-}
-
-// give returns a borrowed renderer to its pool.
-func (c *proseCache) give(width int, r *glamour.TermRenderer) {
-	if c == nil || r == nil {
-		return
-	}
-	key := fmt.Sprintf("%s/%d", proseLook(), width)
-	c.mu.Lock()
-	if len(c.pools[key]) < runtime.GOMAXPROCS(0) {
-		c.pools[key] = append(c.pools[key], r)
-	}
-	c.mu.Unlock()
-}
-
-func sp(s string) *string { return &s }
-func bp(b bool) *bool     { return &b }
-func up(u uint) *uint     { return &u }
 
 // chromaStyleFor maps a lumi theme to the closest chroma style.
 func chromaStyleFor(t theme.Theme) string {
@@ -188,98 +151,28 @@ func chromaStyleFor(t theme.Theme) string {
 	return "github"
 }
 
-// proseOptions are the glamour options for a column: the lumi style,
-// the output's colour profile and the matching chroma formatter (none
-// without colours, so a NO_COLOR code block is plain text).
-func proseOptions(width int) []glamour.TermRendererOption {
-	p := colorProfile()
-	if mono {
-		p = termenv.Ascii
-	}
-	opts := []glamour.TermRendererOption{glamour.WithStyles(proseStyle()), glamour.WithWordWrap(width), glamour.WithColorProfile(p)}
-	switch p {
-	case termenv.TrueColor:
-		opts = append(opts, glamour.WithChromaFormatter("terminal16m"))
-	case termenv.ANSI:
-		opts = append(opts, glamour.WithChromaFormatter("terminal16"))
-	}
-	return opts
-}
-
-// proseStyle derives a glamour style from the active lumi theme.
-func proseStyle() ansi.StyleConfig {
-	t := theme.Current
-	cfg := glamourstyles.DarkStyleConfig
-	if !t.IsDark {
-		cfg = glamourstyles.LightStyleConfig
-	}
-	col := func(c lipgloss.Color) *string {
-		if c == "" {
-			return nil
-		}
-		return sp(string(c))
-	}
-
-	// body text takes the terminal's foreground unless lumi paints the
-	// screen (then the theme's ink, on the theme's paper)
-	cfg.Document = ansi.StyleBlock{Margin: up(0)}
-	if paintBg {
-		cfg.Document.Color = col(t.Text)
-	}
-	cfg.Paragraph = ansi.StyleBlock{}
-	cfg.Heading = ansi.StyleBlock{StylePrimitive: ansi.StylePrimitive{BlockSuffix: "\n", Color: col(t.Primary), Bold: bp(true)}}
-	cfg.H1 = ansi.StyleBlock{StylePrimitive: ansi.StylePrimitive{Color: col(t.Primary), Bold: bp(true)}}
-	cfg.H2 = ansi.StyleBlock{StylePrimitive: ansi.StylePrimitive{Color: col(t.Secondary), Bold: bp(true)}}
-	cfg.H3 = ansi.StyleBlock{StylePrimitive: ansi.StylePrimitive{Color: col(t.Accent), Bold: bp(true)}}
-	cfg.H4 = ansi.StyleBlock{StylePrimitive: ansi.StylePrimitive{Color: col(t.Text), Bold: bp(true)}}
-	cfg.H5 = ansi.StyleBlock{StylePrimitive: ansi.StylePrimitive{Color: col(t.TextDim), Bold: bp(true)}}
-	cfg.H6 = ansi.StyleBlock{StylePrimitive: ansi.StylePrimitive{Color: col(t.TextDim), Italic: bp(true)}}
-	cfg.Link = ansi.StylePrimitive{Color: col(t.Accent), Underline: bp(true)}
-	cfg.LinkText = ansi.StylePrimitive{Color: col(t.Accent), Bold: bp(true)}
-	cfg.Strong = ansi.StylePrimitive{Bold: bp(true)}
-	cfg.Emph = ansi.StylePrimitive{Italic: bp(true)}
-	cfg.Strikethrough = ansi.StylePrimitive{CrossedOut: bp(true), Color: col(t.TextDim)}
-	cfg.Code = ansi.StyleBlock{StylePrimitive: ansi.StylePrimitive{Color: col(t.Accent), BackgroundColor: col(t.SelectedBg), Prefix: " ", Suffix: " "}}
-	cfg.CodeBlock = ansi.StyleCodeBlock{
-		StyleBlock: ansi.StyleBlock{Margin: up(1)},
-		Theme:      chromaStyleFor(t),
-	}
-	if mono || colorProfile() == termenv.Ascii {
-		cfg.CodeBlock.Theme = "" // no highlighting without colours
-	}
-	cfg.BlockQuote = ansi.StyleBlock{
-		StylePrimitive: ansi.StylePrimitive{Color: col(t.TextDim), Italic: bp(true)},
-		Indent:         up(1),
-		IndentToken:    sp("│ "),
-	}
-	cfg.HorizontalRule = ansi.StylePrimitive{Color: col(t.Separator), Format: "\n────────\n"}
-	cfg.Item = ansi.StylePrimitive{BlockPrefix: "• "}
-	cfg.Enumeration = ansi.StylePrimitive{BlockPrefix: ". "}
-	cfg.Task = ansi.StyleTask{Ticked: "☑ ", Unticked: "☐ "}
-	cfg.Table.StyleBlock = ansi.StyleBlock{}
-	return cfg
-}
-
 // --- preprocessing ---
 
 var (
-	calloutHead = regexp.MustCompile(`^\s{0,3}>\s*\[!([A-Za-z]+)\][+-]?\s*(.*)$`)
-	footDef     = regexp.MustCompile(`^\[\^([^\]\s]+)\]:\s?(.*)$`)
+	calloutHead = regexp.MustCompile(`^>\s*\[!([A-Za-z][\w-]*)\]([+-]?)\s*(.*)$`)
+	footDef     = regexp.MustCompile(`^\[\^([^\]\s]+)\]:[ \t]+(.*)$`)
 	footRef     = regexp.MustCompile(`\[\^([^\]\s]+)\]`)
 	fenceLine   = regexp.MustCompile("^\\s{0,3}(```|~~~)")
 )
 
 type proseSeg struct {
 	callout string // "" = plain markdown
+	fold    string // callouts: "", "+" or "-"
 	mermaid bool   // body is a ```mermaid block's source
 	title   string
 	body    string
 }
 
-// splitProse cuts md into plain and callout segments and pulls the
-// footnote definitions out (in order of first definition).
-func splitProse(md string) (segs []proseSeg, notes []string, ids map[string]int) {
-	ids = map[string]int{}
+// splitProse cuts md into plain, callout and mermaid segments and pulls
+// the footnote definitions out (LFM §3.12: one line each, the first
+// definition of an id wins).
+func splitProse(md string) (segs []proseSeg, defs map[string]string) {
+	defs = map[string]string{}
 	lines := strings.Split(md, "\n")
 	var plain []string
 	flush := func() {
@@ -314,21 +207,12 @@ func splitProse(md string) (segs []proseSeg, notes []string, ids map[string]int)
 			continue
 		}
 		if m := footDef.FindStringSubmatch(line); m != nil {
-			text := m[2]
-			for i+1 < len(lines) && (strings.HasPrefix(lines[i+1], "    ") || strings.HasPrefix(lines[i+1], "\t")) {
-				i++
-				text += " " + strings.TrimSpace(lines[i])
+			if _, ok := defs[m[1]]; !ok {
+				defs[m[1]] = m[2]
 			}
-			if _, ok := ids[m[1]]; !ok {
-				ids[m[1]] = len(ids) + 1
-			}
-			for len(notes) < ids[m[1]] {
-				notes = append(notes, "")
-			}
-			notes[ids[m[1]]-1] = text
 			continue
 		}
-		if m := calloutHead.FindStringSubmatch(line); m != nil {
+		if m := calloutHead.FindStringSubmatch(line); m != nil && blockStart(plain) {
 			flush()
 			var body []string
 			for i+1 < len(lines) && strings.HasPrefix(strings.TrimLeft(lines[i+1], " "), ">") {
@@ -338,13 +222,24 @@ func splitProse(md string) (segs []proseSeg, notes []string, ids map[string]int)
 				l = strings.TrimPrefix(l, " ")
 				body = append(body, l)
 			}
-			segs = append(segs, proseSeg{callout: strings.ToLower(m[1]), title: strings.TrimSpace(m[2]), body: strings.Join(body, "\n")})
+			segs = append(segs, proseSeg{callout: m[1], fold: m[2], title: strings.TrimSpace(m[3]), body: strings.Join(body, "\n")})
 			continue
 		}
 		plain = append(plain, line)
 	}
 	flush()
-	return segs, notes, ids
+	return segs, defs
+}
+
+// blockStart: a line after plain starts a new block (no paragraph or
+// list item to continue): a callout marker on a lazy continuation line
+// stays text.
+func blockStart(plain []string) bool {
+	if len(plain) == 0 {
+		return true
+	}
+	last := strings.TrimSpace(plain[len(plain)-1])
+	return last == ""
 }
 
 var superDigits = []rune("⁰¹²³⁴⁵⁶⁷⁸⁹")
@@ -357,9 +252,10 @@ func superscript(n int) string {
 	return b.String()
 }
 
-// replaceFootRefs turns `[^id]` into a superscript number (numbering
-// ids that are referenced before or without a definition, too).
-func replaceFootRefs(s string, ids map[string]int) string {
+// replaceFootRefs turns `[^id]` into its superscript number, numbering
+// ids in order of first reference; a reference without a definition
+// stays text (LFM §3.12). Fenced code is left alone.
+func replaceFootRefs(s string, defs map[string]string, ids map[string]int) string {
 	if !strings.Contains(s, "[^") {
 		return s
 	}
@@ -378,6 +274,9 @@ func replaceFootRefs(s string, ids map[string]int) string {
 		}
 		out.WriteString(footRef.ReplaceAllStringFunc(line, func(ref string) string {
 			id := footRef.FindStringSubmatch(ref)[1]
+			if _, ok := defs[id]; !ok {
+				return ref
+			}
 			n, ok := ids[id]
 			if !ok {
 				n = len(ids) + 1
@@ -389,123 +288,223 @@ func replaceFootRefs(s string, ids map[string]int) string {
 	return out.String()
 }
 
-// calloutKind maps a callout type to (icon, label, colour).
+// calloutKind maps a callout type (LFM §3.6: 11 kinds, 16 aliases,
+// anything else is a note) to (icon, canonical kind, colour).
 func calloutKind(kind string) (string, string, lipgloss.Color) {
 	t := theme.Current
+	ascii := asciiOnly()
+	pick := func(u, a string) string {
+		if ascii {
+			return a
+		}
+		return u
+	}
 	switch kind {
-	case "tip", "hint", "important", "success", "check", "done":
-		return "✦", kind, t.Accent
-	case "warning", "caution", "attention":
-		return "▲", kind, t.Warning
-	case "danger", "error", "bug", "failure", "fail", "missing":
-		return "✖", kind, t.Error
-	case "question", "help", "faq":
-		return "?", kind, t.Secondary
-	case "quote", "cite", "example", "abstract", "summary", "tldr":
-		return "❝", kind, t.TextDim
+	case "abstract", "summary", "tldr":
+		return pick("≡", "="), "abstract", t.Accent
+	case "info":
+		return pick("ℹ", "i"), "info", t.Info
 	case "todo":
-		return "☐", kind, t.Info
-	default: // note, info
-		return "ℹ", kind, t.Info
+		return pick("◎", "o"), "todo", t.Info
+	case "tip", "hint", "important":
+		return pick("✦", "*"), "tip", t.Accent
+	case "success", "check", "done":
+		return pick("✓", "v"), "success", t.Primary
+	case "question", "help", "faq":
+		return "?", "question", t.Secondary
+	case "warning", "caution", "attention":
+		return pick("▲", "!"), "warning", t.Warning
+	case "danger", "error", "bug", "failure", "fail", "missing":
+		return pick("✖", "x"), "danger", t.Error
+	case "example":
+		return pick("◇", "o"), "example", t.Secondary
+	case "quote", "cite":
+		return pick("❝", "\""), "quote", t.TextDim
+	default: // note and unknown kinds
+		return pick("ℹ", "i"), "note", t.Info
 	}
 }
 
-func trimBlank(s string) string {
-	lines := strings.Split(s, "\n")
-	for len(lines) > 0 && strings.TrimSpace(stripAnsi(lines[0])) == "" {
-		lines = lines[1:]
+// --- frontmatter ---
+
+// splitFrontmatter takes a leading YAML block off md (LFM §2.2: the
+// first line is exactly ---, closed by the next line that is exactly ---).
+func splitFrontmatter(md string) (yaml, body string, ok bool) {
+	if !strings.HasPrefix(md, "---\n") {
+		return "", md, false
 	}
-	for len(lines) > 0 && strings.TrimSpace(stripAnsi(lines[len(lines)-1])) == "" {
-		lines = lines[:len(lines)-1]
+	rest := md[4:]
+	if strings.HasPrefix(rest, "---\n") || rest == "---" {
+		return "", strings.TrimPrefix(strings.TrimPrefix(rest, "---"), "\n"), true
 	}
-	return strings.Join(lines, "\n")
+	i := strings.Index(rest, "\n---\n")
+	if i < 0 {
+		if strings.HasSuffix(rest, "\n---") {
+			return rest[:len(rest)-4], "", true
+		}
+		return "", md, false
+	}
+	return rest[:i], rest[i+5:], true
 }
 
-func glamourRender(c *proseCache, md string, width int) string {
-	r := c.take(width)
-	if r == nil {
-		return md
+// renderFrontmatter draws the properties as a quiet list: dim keys,
+// values in ink, YAML lists joined with commas.
+func renderFrontmatter(yaml string, width int) string {
+	p := palette()
+	type prop struct{ k, v string }
+	var props []prop
+	for _, l := range strings.Split(yaml, "\n") {
+		if strings.TrimSpace(l) == "" || strings.HasPrefix(strings.TrimSpace(l), "#") {
+			continue
+		}
+		if (strings.HasPrefix(l, " ") || strings.HasPrefix(l, "-")) && len(props) > 0 {
+			v := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(l), "- "))
+			last := &props[len(props)-1]
+			if last.v != "" {
+				last.v += ", "
+			}
+			last.v += strings.Trim(v, `"'`)
+			continue
+		}
+		k, v, _ := strings.Cut(l, ":")
+		v = strings.TrimSpace(v)
+		if strings.HasPrefix(v, "[") && strings.HasSuffix(v, "]") {
+			v = strings.Join(strings.Fields(strings.ReplaceAll(v[1:len(v)-1], ",", " ")), ", ")
+		}
+		props = append(props, prop{strings.TrimSpace(k), strings.Trim(v, `"'`)})
 	}
-	out, err := r.Render(md)
-	c.give(width, r)
-	if err != nil {
-		return md
+	if len(props) == 0 {
+		return ""
 	}
-	return trimBlank(out)
+	kw := 0
+	for _, pr := range props {
+		kw = max(kw, min(16, strW(pr.k)))
+	}
+	var out []string
+	for _, pr := range props {
+		key := pr.k
+		if strW(key) > kw {
+			key = truncate(key, kw)
+		}
+		lines, _ := wrapRuns([]prun{{text: pr.v, st: p.body}}, max(8, width-kw-2))
+		pad := strings.Repeat(" ", kw-strW(key)+2)
+		out = append(out, prefixLines(lines, p.dim.render(key)+pad, strings.Repeat(" ", kw+2), "")...)
+	}
+	out = append(out, p.h2Rule.render(strings.Repeat(p.g().hr, min(width, 24))))
+	return strings.Join(out, "\n")
 }
+
+// --- the whole note ---
 
 // renderProse renders md for a column of the given width. Segments
 // render in parallel (each through the segment cache) and are joined
 // in order.
 func renderProse(c *proseCache, md string, width int) string {
+	md = strings.ReplaceAll(strings.TrimPrefix(md, "\ufeff"), "\r\n", "\n")
+	front := ""
+	if y, body, ok := splitFrontmatter(md); ok {
+		front, md = renderFrontmatter(y, width), body
+	}
 	md, marks := prepTaskStatuses(md)
-	segs, notes, ids := splitProse(hideBlockIDs(md))
+	segs, defs := splitProse(hideBlockIDs(md))
 	// footnote numbering walks the segments in order first, so the
-	// parallel renders below see the same ids a serial pass would
+	// parallel renders below see the same numbers a serial pass would
+	ids := map[string]int{}
 	bodies := make([]string, len(segs))
+	titles := make([]string, len(segs))
 	for i, sg := range segs {
 		if !sg.mermaid {
-			bodies[i] = replaceFootRefs(sg.body, ids)
+			titles[i] = replaceFootRefs(sg.title, defs, ids)
+			bodies[i] = replaceFootRefs(sg.body, defs, ids)
 		}
 	}
-	notesMD := ""
-	if len(notes) > 0 {
-		var b strings.Builder
-		b.WriteString("---\n\n")
-		for i, n := range notes {
-			if n == "" {
-				continue
+	var notes []string // by number; refs inside notes may add numbers
+	for k := 0; k < len(ids); k++ {
+		for id, n := range ids {
+			if n == k+1 {
+				notes = append(notes, replaceFootRefs(defs[id], defs, ids))
 			}
-			fmt.Fprintf(&b, "%s %s  \n", superscript(i+1), replaceFootRefs(n, ids))
 		}
-		notesMD = b.String()
 	}
-	out := make([]string, len(segs)+1)
+	out := make([]segOut, len(segs)+1)
 	parallelEach(len(segs)+1, func(i int) {
 		if i == len(segs) {
-			if notesMD != "" {
-				out[i] = c.segment(notesMD, width)
+			if len(notes) > 0 {
+				key := strings.Join(notes, "\x00")
+				out[i] = c.segment("notes", key, width, func() segOut { return renderNotes(notes, width) })
 			}
 			return
 		}
 		sg, body := segs[i], bodies[i]
 		switch {
 		case sg.mermaid:
-			out[i] = renderMermaid(sg.body, width)
+			out[i] = c.segment("mermaid", sg.body, width, func() segOut {
+				return segOut{s: renderMermaid(sg.body, width), first: rblock{kind: bkCode}, last: rblock{kind: bkCode}}
+			})
 		case sg.callout == "":
 			if strings.TrimSpace(body) != "" {
-				out[i] = c.segment(body, width)
+				out[i] = c.segment("md", body, width, func() segOut {
+					s, f, l := renderMarkdown(body, width, proseOpts{})
+					return segOut{s, f, l}
+				})
 			}
 		default:
-			icon, label, color := calloutKind(sg.callout)
-			title := sg.title
-			if title == "" {
-				title = strings.ToUpper(label[:1]) + label[1:]
-			}
-			inner := lipgloss.NewStyle().Foreground(color).Bold(true).Render(icon + " " + title)
-			if strings.TrimSpace(body) != "" {
-				inner += "\n" + c.segment(body, width-4)
-			}
-			out[i] = lipgloss.NewStyle().
-				Border(lipgloss.RoundedBorder()).
-				BorderForeground(color).
-				Padding(0, 1).
-				Width(width - 2).
-				Render(inner)
+			key := sg.callout + "\x00" + sg.fold + "\x00" + titles[i] + "\x00" + body
+			out[i] = c.segment("callout", key, width, func() segOut {
+				r := &mdr{pal: palette()}
+				r.gl = r.pal.g()
+				var inner []string
+				if strings.TrimSpace(body) != "" {
+					s, _, _ := renderMarkdown(body, width-2, proseOpts{})
+					inner = strings.Split(s, "\n")
+				}
+				b := r.callout(sg.callout, sg.fold, titles[i], inner, width, pstyle{})
+				return segOut{s: strings.Join(b.lines, "\n"), first: b, last: b}
+			})
 		}
 	})
-	parts := out[:0]
-	for _, p := range out {
-		if p != "" {
-			parts = append(parts, p)
+	var b strings.Builder
+	var prev *segOut
+	b.WriteString(front)
+	for i := range out {
+		o := &out[i]
+		if o.s == "" {
+			continue
 		}
+		switch {
+		case prev != nil:
+			b.WriteString(strings.Repeat("\n", 1+gapBefore(prev.last, o.first)))
+		case front != "":
+			b.WriteString("\n\n")
+		}
+		b.WriteString(o.s)
+		prev = o
 	}
-	return decorateTaskStatuses(strings.Join(parts, "\n\n"), marks)
+	return decorateTaskStatuses(b.String(), marks)
+}
+
+// renderNotes draws the footnotes: a short rule, then each note with its
+// number hanging in the margin.
+func renderNotes(notes []string, width int) segOut {
+	r := &mdr{pal: palette()}
+	r.gl = r.pal.g()
+	out := []string{r.pal.h2Rule.render(strings.Repeat(r.gl.hr, min(width, 24)))}
+	mw := strW(superscript(len(notes)))
+	for i, n := range notes {
+		sup := superscript(i + 1)
+		lines, _ := wrapRuns(r.inlineMD(n, pstyle{}), width-mw-1)
+		first := strings.Repeat(" ", mw-strW(sup)) + r.pal.dim.render(sup) + " "
+		out = append(out, prefixLines(lines, first, strings.Repeat(" ", mw+1), "")...)
+	}
+	return segOut{s: strings.Join(out, "\n"), first: rblock{kind: bkOther}, last: rblock{kind: bkOther}}
 }
 
 // inline renders one line of markdown (kanban card text) through the
 // same prose system and returns it as plain, single-spaced text.
 func (c *proseCache) inline(md string) string {
-	out := stripAnsi(c.render(md, 400))
-	return strings.Join(strings.Fields(out), " ")
+	s := c.segment("inline", md, 400, func() segOut {
+		s, _, _ := renderMarkdown(md, 400, proseOpts{noTargets: true})
+		return segOut{s: s}
+	})
+	return strings.Join(strings.Fields(stripAnsi(s.s)), " ")
 }

@@ -343,7 +343,7 @@ func TestReaderImagesDrawInBackground(t *testing.T) {
 	if d := time.Since(start); d > 150*time.Millisecond && !raceEnabled {
 		t.Fatalf("the first frame waited %v for the image", d)
 	}
-	if !strings.Contains(v, "gato.png …") || !strings.Contains(v, "Depois.") {
+	if !strings.Contains(v, "gato.png  imagem …") || !strings.Contains(v, "Depois.") {
 		t.Fatalf("first frame: caption and the text after it expected\n%s", v)
 	}
 	deadline := time.Now().Add(3 * time.Second)
@@ -354,7 +354,7 @@ func TestReaderImagesDrawInBackground(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 		v = stripAnsi(m.View())
 	}
-	if strings.Contains(v, "gato.png …") || !strings.Contains(v, "Depois.") {
+	if strings.Contains(v, "gato.png  imagem …") || !strings.Contains(v, "Depois.") {
 		t.Fatalf("drawn frame: the image replaces the caption\n%s", v)
 	}
 	n, _ := calls.Load(filepath.Join(dir, "gato.png"))
