@@ -733,11 +733,19 @@ func (m Model) updateStartKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.viewMode = ViewHome
 		}
 		return m.openFloatExplorer()
-	case "esc", "q":
+	case "esc":
 		if m.startBack() {
 			return m, nil
 		}
 		return m.leaveStart()
+	case "q":
+		// Início is the top of the TUI: q climbs note → explorer → book →
+		// Início, and here, with nothing left to clear, it quits (Esc
+		// still goes back to the book). SPEC-KEYMAP: TUI exception.
+		if m.startBack() {
+			return m, nil
+		}
+		return m, tea.Sequence(m.saveAll(), tea.Quit)
 	default:
 		if mm, cmd, ok := m.globalKey(key); ok {
 			return mm, cmd

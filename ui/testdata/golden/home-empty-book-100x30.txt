@@ -36,5 +36,5 @@
 
 
 
- - explorador   Esc início   gb livros   / buscar   space comandos   ? atalhos   , ajustes
+ - explorador   q início (q de novo sai)   gb livros   / buscar   space comandos   ? atalhos   , ajustes
  HOME  001                                                                                                        local

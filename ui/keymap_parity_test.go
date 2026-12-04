@@ -45,9 +45,13 @@ func lastCall(calls *[]string) string {
 func TestStartKeyboardPass(t *testing.T) {
 	m, _, _, calls := newStartModel(t)
 	ops := pinItemOps(t)
-	// q goes back like Esc (nothing to clear: the open book), never quits
-	if q, e := keys(t, m, "q"), keys(t, m, "esc"); q.viewMode != e.viewMode || q.viewMode == ViewStart {
-		t.Fatalf("q %v, Esc %v", q.viewMode, e.viewMode)
+	// Esc goes back to the open book; q with nothing to clear quits lumi
+	// (Início is the top of the TUI; SPEC-KEYMAP TUI exception)
+	if e := keys(t, m, "esc"); e.viewMode == ViewStart {
+		t.Fatalf("Esc stays on Início")
+	}
+	if _, cmd := m.Update(keyMsg("q")); !quits(cmd) {
+		t.Fatal("q on Início should quit")
 	}
 	if q := keys(t, m, "/", "x", "enter", "q"); q.viewMode != ViewStart || q.start.query != "" {
 		t.Fatal("q clears the filter first")

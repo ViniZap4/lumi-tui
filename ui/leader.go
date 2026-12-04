@@ -86,6 +86,8 @@ func exAliasCommand(name string) string {
 		return "proj:reports"
 	case "explore", "explorer":
 		return "float"
+	case "sair", "quit", "qa", "qall", "quitall":
+		return "quit"
 	case "zen":
 		return "zen"
 	}

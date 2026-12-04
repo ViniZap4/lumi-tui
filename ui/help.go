@@ -178,7 +178,10 @@ var keymapHelp = []keymapSection{
 		{"ga", "accounts and servers"},
 		{",", "settings"},
 		{"?", "this help"},
-		{"q (home)", "quit"},
+		{"q", "back one level: note → explorer → book → Início"},
+		{"q (Início)", "quit lumi (saves everything)"},
+		{"⌃c", "quit from anywhere (saves everything)"},
+		{":sair :qa", "quit lumi"},
 	}},
 }
 

@@ -169,6 +169,7 @@ func runKmCase(t *testing.T, c kmCase) (ok bool, why string) {
 			return false, "no TUI key for " + k
 		}
 		next, cmd := m.Update(msg)
+		kmQuitSeen = quits(cmd)
 		m = kmSettle(next.(Model), cmd)
 	}
 	return kmCheck(c, fx, before, m)
@@ -816,6 +817,9 @@ var kmChecks = map[string]kmCheckFn{
 		}
 		return want(a.dir != b.dir || a.note != b.note || !a.floatExp, "nothing entered")
 	},
+	"app.quit": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		return want(kmQuitSeen, "lumi did not quit")
+	},
 	"explorer.back": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
 		switch b.ctx {
 		case "home":
@@ -1221,10 +1225,15 @@ func kmDrain(cmd tea.Cmd) []tea.Msg {
 	return []tea.Msg{msg}
 }
 
+// kmQuitSeen: the last key kmKeys sent returned a command that quits
+// lumi (checked by app.quit).
+var kmQuitSeen bool
+
 // kmKeys is keys() with kmSettle.
 func kmKeys(m Model, ks ...string) Model {
 	for _, k := range ks {
 		next, cmd := m.Update(keyMsg(k))
+		kmQuitSeen = quits(cmd)
 		m = kmSettle(next.(Model), cmd)
 	}
 	return m

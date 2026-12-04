@@ -209,10 +209,11 @@ func legendFor(ctx LegendContext, pending string) []LegendItem {
 		return []LegendItem{{"any key", "close"}}
 	case CtxStart:
 		return []LegendItem{
+			{"q", "sair"}, {"Esc", "livro"},
 			{"j k", "mover"}, {"Tab", "seção"}, {"⏎ l", "abrir"}, {"x", "marcar"}, {"/", "filtrar"},
 			{"b", "recentes do livro"}, {"o", "abrir em divisão"}, {"f F", "dicas"}, {"m", "menu"}, {"gS", "status"},
 			{"gb", "livros"}, {"gg G", "início/fim"}, {"⌃d ⌃u", "meia página"},
-			{"a", "nova nota"}, {"space", "comandos"}, {"Esc q", "voltar"},
+			{"a", "nova nota"}, {"space", "comandos"},
 		}
 	case CtxCalendar:
 		return []LegendItem{
@@ -230,7 +231,7 @@ func legendFor(ctx LegendContext, pending string) []LegendItem {
 		}
 	case CtxHome:
 		return []LegendItem{
-			{"-", "explorador"}, {"Esc", "início"}, {"gb", "livros"}, {"/", "buscar"},
+			{"-", "explorador"}, {"q", "início (q de novo sai)"}, {"gb", "livros"}, {"/", "buscar"},
 			{"space", "comandos"}, {"?", "atalhos"}, {",", "ajustes"},
 		}
 	}

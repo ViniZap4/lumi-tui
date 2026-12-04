@@ -725,7 +725,7 @@ func (m Model) runCommand(id string) (tea.Model, tea.Cmd) {
 	case "help":
 		m.showHelp, m.helpScroll = true, 0
 	case "quit":
-		return m, tea.Quit
+		return m, tea.Sequence(m.saveAll(), tea.Quit)
 	}
 	return m, open
 }
