@@ -3,6 +3,8 @@ package ui
 import (
 	"strings"
 	"testing"
+
+	"github.com/vinizap/lumi/tui-client/internal/perfcorpus"
 )
 
 func TestSplitProseCalloutsAndFootnotes(t *testing.T) {
@@ -37,6 +39,25 @@ func TestProseCacheHits(t *testing.T) {
 	}
 	if len(c.out) > proseCacheCap {
 		t.Fatalf("cache grew to %d", len(c.out))
+	}
+}
+
+// The segment-cached render is byte-identical to an uncached one,
+// and an edit to one segment re-renders only that one.
+func TestProseSegmentsMatchSerialRender(t *testing.T) {
+	md := perfcorpus.Prose(40 * perfcorpus.KB)
+	c := newProseCache()
+	want := renderProse(nil, md, 72)
+	if got := c.render(md, 72); got != want {
+		t.Fatal("parallel render differs from the serial one")
+	}
+	before := len(c.segs)
+	edited := strings.Replace(md, "\n\n", "\n\nnovo parágrafo\n\n", 1)
+	if got := c.render(edited, 72); got != renderProse(nil, edited, 72) {
+		t.Fatal("render after an edit differs from the serial one")
+	}
+	if added := len(c.segs) - before; added != 1 {
+		t.Fatalf("an edit to one segment rendered %d segments", added)
 	}
 }
 

@@ -65,7 +65,8 @@ func benchNoteModel(b *testing.B, size, w, h int) Model {
 }
 
 // BenchmarkProseRender: glamour + callouts + footnotes for a whole note,
-// uncached (what opening a note or resizing the terminal costs).
+// uncached (what opening a note or resizing the terminal costs); the
+// renderer pool stays warm, the segment cache does not.
 func BenchmarkProseRender(b *testing.B) {
 	for _, size := range benchNoteSizes {
 		b.Run(fmt.Sprintf("%dKB/w80", size/perfcorpus.KB), func(b *testing.B) {
@@ -75,6 +76,7 @@ func BenchmarkProseRender(b *testing.B) {
 			b.ReportAllocs()
 			b.ResetTimer()
 			for i := 0; i < b.N; i++ {
+				c.forget()
 				_ = renderProse(c, md, 80)
 			}
 		})

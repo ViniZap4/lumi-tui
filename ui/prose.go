@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"hash/fnv"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync"
 
@@ -26,19 +27,38 @@ import (
 //   - a theme-derived style (heading/link/code colours from the active
 //     lumi theme, ☐/☑ task markers, no `#` prefixes on headings).
 
-// proseCache memoises renders by (theme, width, content) and keeps one
-// glamour renderer per (theme, width). Shared by Model copies.
+// proseCache memoises renders by (theme, width, content), whole notes
+// and each segment (a run of plain markdown, a callout body, the notes
+// block) on its own, so an edit re-renders only the segment it touched
+// and a resize renders the segments in parallel. Glamour renderers are
+// not safe for concurrent use: each (theme, width) keeps a small pool.
+// Shared by Model copies.
 type proseCache struct {
-	mu        sync.Mutex
-	renderers map[string]*glamour.TermRenderer
-	out       map[uint64]string
-	order     []uint64
+	mu    sync.Mutex
+	pools map[string][]*glamour.TermRenderer
+	out   map[uint64]string
+	order []uint64
+	segs  map[uint64]string
+	segQ  []uint64
 }
 
-const proseCacheCap = 64
+const (
+	proseCacheCap = 64
+	proseSegCap   = 2048
+)
 
 func newProseCache() *proseCache {
-	return &proseCache{renderers: map[string]*glamour.TermRenderer{}, out: map[uint64]string{}}
+	return &proseCache{pools: map[string][]*glamour.TermRenderer{}, out: map[uint64]string{}, segs: map[uint64]string{}}
+}
+
+func proseKey(tag string, width int, md string) uint64 {
+	h := fnv.New64a()
+	h.Write([]byte(theme.Current.Name))
+	h.Write([]byte{0})
+	h.Write([]byte(tag))
+	h.Write([]byte{0, byte(width), byte(width >> 8), 0})
+	h.Write([]byte(md))
+	return h.Sum64()
 }
 
 // render returns the prose rendering of md at width columns.
@@ -49,39 +69,92 @@ func (c *proseCache) render(md string, width int) string {
 	if c == nil {
 		return renderProse(nil, md, width)
 	}
-	h := fnv.New64a()
-	fmt.Fprintf(h, "%s\x00%d\x00%s", theme.Current.Name, width, md)
-	key := h.Sum64()
+	key := proseKey("doc", width, md)
 	c.mu.Lock()
-	defer c.mu.Unlock()
-	if s, ok := c.out[key]; ok {
+	s, ok := c.out[key]
+	c.mu.Unlock()
+	if ok {
 		return s
 	}
-	s := renderProse(c, md, width)
-	c.out[key] = s
-	c.order = append(c.order, key)
-	if len(c.order) > proseCacheCap {
-		delete(c.out, c.order[0])
-		c.order = c.order[1:]
+	s = renderProse(c, md, width)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if _, ok := c.out[key]; !ok {
+		c.out[key] = s
+		c.order = append(c.order, key)
+		if len(c.order) > proseCacheCap {
+			delete(c.out, c.order[0])
+			c.order = c.order[1:]
+		}
 	}
 	return s
 }
 
-func (c *proseCache) renderer(width int) *glamour.TermRenderer {
+// forget drops the rendered output (the renderer pools stay warm).
+func (c *proseCache) forget() {
+	c.mu.Lock()
+	c.out, c.order = map[uint64]string{}, nil
+	c.segs, c.segQ = map[uint64]string{}, nil
+	c.mu.Unlock()
+}
+
+// segment is a cached glamour render of one segment.
+func (c *proseCache) segment(md string, width int) string {
+	if c == nil {
+		return glamourRender(nil, md, width)
+	}
+	key := proseKey("seg", width, md)
+	c.mu.Lock()
+	s, ok := c.segs[key]
+	c.mu.Unlock()
+	if ok {
+		return s
+	}
+	s = glamourRender(c, md, width)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if _, ok := c.segs[key]; !ok {
+		c.segs[key] = s
+		c.segQ = append(c.segQ, key)
+		if len(c.segQ) > proseSegCap {
+			delete(c.segs, c.segQ[0])
+			c.segQ = c.segQ[1:]
+		}
+	}
+	return s
+}
+
+// take borrows a renderer for width (a new one when the pool is empty).
+func (c *proseCache) take(width int) *glamour.TermRenderer {
 	key := fmt.Sprintf("%s/%d", theme.Current.Name, width)
 	if c != nil {
-		if r, ok := c.renderers[key]; ok {
+		c.mu.Lock()
+		if p := c.pools[key]; len(p) > 0 {
+			r := p[len(p)-1]
+			c.pools[key] = p[:len(p)-1]
+			c.mu.Unlock()
 			return r
 		}
+		c.mu.Unlock()
 	}
 	r, err := glamour.NewTermRenderer(glamour.WithStyles(proseStyle()), glamour.WithWordWrap(width))
 	if err != nil {
 		return nil
 	}
-	if c != nil {
-		c.renderers[key] = r
-	}
 	return r
+}
+
+// give returns a borrowed renderer to its pool.
+func (c *proseCache) give(width int, r *glamour.TermRenderer) {
+	if c == nil || r == nil {
+		return
+	}
+	key := fmt.Sprintf("%s/%d", theme.Current.Name, width)
+	c.mu.Lock()
+	if len(c.pools[key]) < runtime.GOMAXPROCS(0) {
+		c.pools[key] = append(c.pools[key], r)
+	}
+	c.mu.Unlock()
 }
 
 func sp(s string) *string { return &s }
@@ -117,7 +190,7 @@ func proseStyle() ansi.StyleConfig {
 	}
 	col := func(c lipgloss.Color) *string { return sp(string(c)) }
 
-	cfg.Document = ansi.StyleBlock{StylePrimitive: ansi.StylePrimitive{Color: col(t.Text)}, Margin: up(0)}
+	cfg.Document = ansi.StyleBlock{Margin: up(0)}
 	cfg.Paragraph = ansi.StyleBlock{}
 	cfg.Heading = ansi.StyleBlock{StylePrimitive: ansi.StylePrimitive{BlockSuffix: "\n", Color: col(t.Primary), Bold: bp(true)}}
 	cfg.H1 = ansi.StyleBlock{StylePrimitive: ansi.StylePrimitive{Color: col(t.Primary), Bold: bp(true)}}
@@ -133,7 +206,7 @@ func proseStyle() ansi.StyleConfig {
 	cfg.Strikethrough = ansi.StylePrimitive{CrossedOut: bp(true), Color: col(t.TextDim)}
 	cfg.Code = ansi.StyleBlock{StylePrimitive: ansi.StylePrimitive{Color: col(t.Accent), BackgroundColor: col(t.SelectedBg), Prefix: " ", Suffix: " "}}
 	cfg.CodeBlock = ansi.StyleCodeBlock{
-		StyleBlock: ansi.StyleBlock{StylePrimitive: ansi.StylePrimitive{Color: col(t.Text)}, Margin: up(1)},
+		StyleBlock: ansi.StyleBlock{Margin: up(1)},
 		Theme:      chromaStyleFor(t),
 	}
 	cfg.BlockQuote = ansi.StyleBlock{
@@ -145,7 +218,7 @@ func proseStyle() ansi.StyleConfig {
 	cfg.Item = ansi.StylePrimitive{BlockPrefix: "• "}
 	cfg.Enumeration = ansi.StylePrimitive{BlockPrefix: ". "}
 	cfg.Task = ansi.StyleTask{Ticked: "☑ ", Unticked: "☐ "}
-	cfg.Table.StyleBlock = ansi.StyleBlock{StylePrimitive: ansi.StylePrimitive{Color: col(t.Text)}}
+	cfg.Table.StyleBlock = ansi.StyleBlock{}
 	return cfg
 }
 
@@ -311,55 +384,33 @@ func trimBlank(s string) string {
 }
 
 func glamourRender(c *proseCache, md string, width int) string {
-	r := c.renderer(width)
+	r := c.take(width)
 	if r == nil {
 		return md
 	}
 	out, err := r.Render(md)
+	c.give(width, r)
 	if err != nil {
 		return md
 	}
 	return trimBlank(out)
 }
 
-// renderProse renders md for a column of the given width.
+// renderProse renders md for a column of the given width. Segments
+// render in parallel (each through the segment cache) and are joined
+// in order.
 func renderProse(c *proseCache, md string, width int) string {
 	md, marks := prepTaskStatuses(md)
 	segs, notes, ids := splitProse(hideBlockIDs(md))
-	var parts []string
-	for _, sg := range segs {
-		if sg.mermaid {
-			parts = append(parts, renderMermaid(sg.body, width))
-			continue
+	// footnote numbering walks the segments in order first, so the
+	// parallel renders below see the same ids a serial pass would
+	bodies := make([]string, len(segs))
+	for i, sg := range segs {
+		if !sg.mermaid {
+			bodies[i] = replaceFootRefs(sg.body, ids)
 		}
-		body := replaceFootRefs(sg.body, ids)
-		if sg.callout == "" {
-			if strings.TrimSpace(body) == "" {
-				continue
-			}
-			if out := glamourRender(c, body, width); out != "" {
-				parts = append(parts, out)
-			}
-			continue
-		}
-		icon, label, color := calloutKind(sg.callout)
-		title := sg.title
-		if title == "" {
-			title = strings.ToUpper(label[:1]) + label[1:]
-		}
-		head := lipgloss.NewStyle().Foreground(color).Bold(true).Render(icon + " " + title)
-		inner := head
-		if strings.TrimSpace(body) != "" {
-			inner += "\n" + glamourRender(c, body, width-4)
-		}
-		box := lipgloss.NewStyle().
-			Border(lipgloss.RoundedBorder()).
-			BorderForeground(color).
-			Padding(0, 1).
-			Width(width - 2).
-			Render(inner)
-		parts = append(parts, box)
 	}
+	notesMD := ""
 	if len(notes) > 0 {
 		var b strings.Builder
 		b.WriteString("---\n\n")
@@ -369,7 +420,47 @@ func renderProse(c *proseCache, md string, width int) string {
 			}
 			fmt.Fprintf(&b, "%s %s  \n", superscript(i+1), replaceFootRefs(n, ids))
 		}
-		parts = append(parts, glamourRender(c, b.String(), width))
+		notesMD = b.String()
+	}
+	out := make([]string, len(segs)+1)
+	parallelEach(len(segs)+1, func(i int) {
+		if i == len(segs) {
+			if notesMD != "" {
+				out[i] = c.segment(notesMD, width)
+			}
+			return
+		}
+		sg, body := segs[i], bodies[i]
+		switch {
+		case sg.mermaid:
+			out[i] = renderMermaid(sg.body, width)
+		case sg.callout == "":
+			if strings.TrimSpace(body) != "" {
+				out[i] = c.segment(body, width)
+			}
+		default:
+			icon, label, color := calloutKind(sg.callout)
+			title := sg.title
+			if title == "" {
+				title = strings.ToUpper(label[:1]) + label[1:]
+			}
+			inner := lipgloss.NewStyle().Foreground(color).Bold(true).Render(icon + " " + title)
+			if strings.TrimSpace(body) != "" {
+				inner += "\n" + c.segment(body, width-4)
+			}
+			out[i] = lipgloss.NewStyle().
+				Border(lipgloss.RoundedBorder()).
+				BorderForeground(color).
+				Padding(0, 1).
+				Width(width - 2).
+				Render(inner)
+		}
+	})
+	parts := out[:0]
+	for _, p := range out {
+		if p != "" {
+			parts = append(parts, p)
+		}
 	}
 	return decorateTaskStatuses(strings.Join(parts, "\n\n"), marks)
 }
