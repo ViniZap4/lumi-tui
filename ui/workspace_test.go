@@ -25,7 +25,7 @@ func typeText(t *testing.T, m Model, s string) Model {
 	return m
 }
 
-func notesVault(t *testing.T) string {
+func notesVault(t testing.TB) string {
 	t.Helper()
 	dir := t.TempDir()
 	mustWrite(t, filepath.Join(dir, "one.md"), "---\nid: one\ntitle: One\nkanban-plugin: none\ncustom: kept\n---\n\n# one\n\nSee [[two]] and [the site](https://example.com).\n")
@@ -35,7 +35,7 @@ func notesVault(t *testing.T) string {
 	return dir
 }
 
-func openNamed(t *testing.T, m Model, name string) Model {
+func openNamed(t testing.TB, m Model, name string) Model {
 	t.Helper()
 	m = moveTo(t, m, name)
 	return keys(t, m, "enter")

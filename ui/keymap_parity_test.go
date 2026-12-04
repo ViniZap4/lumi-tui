@@ -14,7 +14,7 @@ import (
 // to exclude.
 
 // pinItemOps records the agenda writes (ItemOp, AddTask, DailyAt).
-func pinItemOps(t *testing.T) *[]string {
+func pinItemOps(t testing.TB) *[]string {
 	t.Helper()
 	var calls []string
 	old := Services
@@ -125,7 +125,7 @@ func TestLeaderSequences(t *testing.T) {
 }
 
 // calModel opens Two and the calendar in its pane (Space d c).
-func calModel(t *testing.T) (Model, *[]string, *[]string) {
+func calModel(t testing.TB) (Model, *[]string, *[]string) {
 	t.Helper()
 	dir := notesVault(t)
 	now := time.Date(2026, 12, 2, 9, 30, 0, 0, time.Local)

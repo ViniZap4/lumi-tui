@@ -35,7 +35,7 @@ func useBookOpen(t *testing.T, mode string) {
 }
 
 // pinStart fixes Início's clock and agenda services for one test.
-func pinStart(t *testing.T, now time.Time, items []StartItem) *[]string {
+func pinStart(t testing.TB, now time.Time, items []StartItem) *[]string {
 	t.Helper()
 	var calls []string
 	oldNow, oldSvc := startNow, Services
@@ -211,7 +211,7 @@ func TestOnBookOpenPlacesTheExplorer(t *testing.T) {
 
 // newStartModel: two local books (this one and another) plus a bound
 // book without a folder, at Início.
-func newStartModel(t *testing.T) (Model, string, string, *[]string) {
+func newStartModel(t testing.TB) (Model, string, string, *[]string) {
 	t.Helper()
 	t.Setenv("HOME", t.TempDir())
 	a := notesVault(t)

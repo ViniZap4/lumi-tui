@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-func projectVault(t *testing.T) string {
+func projectVault(t testing.TB) string {
 	t.Helper()
 	dir := t.TempDir()
 	mustWrite(t, filepath.Join(dir, "project.md"), "---\nlumi: project\nkey: APP\ntitle: App\n---\n# App\n")

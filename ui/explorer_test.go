@@ -31,7 +31,7 @@ func keyMsg(k string) tea.KeyMsg {
 
 // keys presses each key and settles the resulting commands, skipping
 // timers (toasts) and terminal control messages so tests stay fast.
-func keys(t *testing.T, m Model, ks ...string) Model {
+func keys(t testing.TB, m Model, ks ...string) Model {
 	t.Helper()
 	for _, k := range ks {
 		next, cmd := m.Update(keyMsg(k))

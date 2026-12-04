@@ -52,7 +52,7 @@ func mustMkdir(t *testing.T, path string) {
 
 // newTreeModel returns a Model on a fresh book (no last note): the
 // empty home with the floating explorer open and its listing loaded.
-func newTreeModel(t *testing.T, dir string) Model {
+func newTreeModel(t testing.TB, dir string) Model {
 	t.Helper()
 	forgetLastNote(t, dir)
 	m := NewModelWithInitialNote(dir, "")
@@ -69,7 +69,7 @@ func newTreeModel(t *testing.T, dir string) Model {
 // press dispatches each key through Update and drains any resulting
 // Cmd (loadItems, etc.) so the model settles between keys — the same
 // message pump Bubbletea runs, minus the goroutines.
-func press(t *testing.T, m Model, keys ...string) Model {
+func press(t testing.TB, m Model, keys ...string) Model {
 	t.Helper()
 	for _, key := range keys {
 		var msg tea.KeyMsg
@@ -90,7 +90,7 @@ func press(t *testing.T, m Model, keys ...string) Model {
 
 // moveTo presses `j` until the cursor sits on the item with the given
 // display name. Fails the test if the item isn't in the current list.
-func moveTo(t *testing.T, m Model, name string) Model {
+func moveTo(t testing.TB, m Model, name string) Model {
 	t.Helper()
 	for range m.items {
 		if m.cursor < len(m.items) && m.items[m.cursor].Name == name {
@@ -524,7 +524,7 @@ func TestTreeExistingBindingsStillDispatch(t *testing.T) {
 }
 
 // forgetLastNote drops dir's last-note record (subtests share a vault).
-func forgetLastNote(t *testing.T, dir string) {
+func forgetLastNote(t testing.TB, dir string) {
 	t.Helper()
 	ln := readLastNotes()
 	delete(ln.Books, filepath.Clean(dir))

@@ -12,7 +12,7 @@ import (
 // the tabs; the verbs plan with go/ops over the folder and undo restores
 // the files.
 
-func projViewModel(t *testing.T) (Model, string) {
+func projViewModel(t testing.TB) (Model, string) {
 	t.Helper()
 	dir := projectVault(t)
 	os.MkdirAll(filepath.Join(dir, "milestones"), 0o755)
