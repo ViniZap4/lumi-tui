@@ -162,6 +162,10 @@ func TestPlurals(t *testing.T) {
 	if N(DurDays, 0) != "0 days" || N(DurDays, 1) != "1 day" || N(DurDays, 2) != "2 days" {
 		t.Fatalf("en: %q %q %q", N(DurDays, 0), N(DurDays, 1), N(DurDays, 2))
 	}
+	// the CLDR categories themselves
+	if !PluralOne(PtBR, 0) || !PluralOne(PtBR, 1) || PluralOne(PtBR, 2) || PluralOne(En, 0) || !PluralOne(En, 1) {
+		t.Fatal("CLDR one category")
+	}
 }
 
 func TestDates(t *testing.T) {

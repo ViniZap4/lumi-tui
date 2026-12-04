@@ -185,10 +185,7 @@ func NIn(l Lang, k Key, n int, args ...any) string {
 	if !ok {
 		return string(k)
 	}
-	s := forms[1]
-	if PluralOne(l, n) {
-		s = forms[0]
-	}
+	s := forms[pluralForm(l, n)]
 	if len(args) == 0 {
 		if !strings.Contains(s, "%") {
 			return s
@@ -198,12 +195,23 @@ func NIn(l Lang, k Key, n int, args ...any) string {
 	return fmt.Sprintf(s, args...)
 }
 
-// PluralOne picks the "one" form for an integer count: exactly 1 in
-// both languages. CLDR puts pt's 0 in "one" too, but Brazilian copy
-// (and lumi's existing pt-BR text) says "0 notas", "0 itens", so zero
-// takes the plural form here.
+// PluralOne is the CLDR "one" category for an integer count: pt (Brazil)
+// is one for i = 0,1, English for exactly 1. Everything else is "other".
 func PluralOne(l Lang, n int) bool {
+	if l == PtBR {
+		return n == 0 || n == 1
+	}
 	return n == 1
+}
+
+// pluralForm picks the form N uses: CLDR's category, with zero always
+// taking the plural form, like an ICU explicit "=0" selector applied to
+// every message (pt-BR copy reads "0 notas", "0 itens", not "0 nota").
+func pluralForm(l Lang, n int) int {
+	if n != 0 && PluralOne(l, n) {
+		return 0
+	}
+	return 1
 }
 
 // Has reports whether k is a registered message (single or plural).
