@@ -2,6 +2,8 @@ package ui
 
 import (
 	"testing"
+
+	"github.com/vinizap/lumi/tui-client/i18n"
 )
 
 // Goldens for the Part 2 note views (ASCII colour profile, 100×24).
@@ -58,4 +60,22 @@ func TestAccountsGolden(t *testing.T) {
 	m = keys(t, m, "tab")
 	m = typeText(t, m, "hunter2")
 	golden(t, "accounts-login-form-100x24", m.View())
+}
+
+// TestEnglishGoldens: the reader, its hover card, the floating explorer,
+// the palette and the ? card in English (pt-BR is the pinned default).
+func TestEnglishGoldens(t *testing.T) {
+	withLang(t, i18n.En)
+	m := noteGoldenModel(t)
+	m = openNamed(t, m, "One")
+	m = keys(t, m, "tab")
+	golden(t, "note-reader-en-100x24", m.View())
+	m = keys(t, m, "K")
+	golden(t, "note-hover-card-en-100x24", m.View())
+	m = keys(t, m, "esc", "-")
+	golden(t, "note-float-explorer-en-100x24", m.View())
+	m = keys(t, m, "esc", " ")
+	golden(t, "palette-en-100x24", m.View())
+	m = keys(t, m, "esc", "?")
+	golden(t, "help-en-100x24", m.View())
 }
