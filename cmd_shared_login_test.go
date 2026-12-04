@@ -204,7 +204,7 @@ func TestAccountsLinkDeniedThenSignOutLocalKeepsApp(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	fakeApp(t, ctx, ts.URL, "app-token", "denied")
 	var out, errb bytes.Buffer
-	if c := runAccountsCmd([]string{"link", ts.URL}, &out, &errb); c == 0 || !strings.Contains(errb.String(), "did not allow") {
+	if c := runAccountsCmd([]string{"link", ts.URL}, &out, &errb); c == 0 || !strings.Contains(errb.String(), "não permitiu") {
 		t.Fatalf("denied link: %d %s", c, errb.String())
 	}
 	cancel()
