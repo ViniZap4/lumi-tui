@@ -2,7 +2,7 @@ package account
 
 import (
 	"errors"
-	"fmt"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"net/http"
 	"time"
 )
@@ -22,16 +22,16 @@ func Locked(err error) (wait time.Duration, ok bool) {
 	return apiErr.RetryAfter, true
 }
 
-// LockedMessage is the pt-BR line shown for a locked account:
+// LockedMessage is the line (interface language) shown for a locked account:
 // "conta bloqueada — 15 min" (minutes rounded up), "conta bloqueada —
 // menos de 1 min", or just "conta bloqueada" when no wait is known.
 func LockedMessage(wait time.Duration) string {
 	switch {
 	case wait <= 0:
-		return "conta bloqueada"
+		return i18n.T(i18n.CliLocked)
 	case wait < time.Minute:
-		return "conta bloqueada — menos de 1 min"
+		return i18n.T(i18n.CliLockedUnderMin)
 	}
 	mins := int((wait + time.Minute - 1) / time.Minute)
-	return fmt.Sprintf("conta bloqueada — %d min", mins)
+	return i18n.T(i18n.CliLockedMin, mins)
 }

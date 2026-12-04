@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"io"
 	"os"
 	"path/filepath"
@@ -218,7 +219,7 @@ func (o FileOptions) fetch(ctx context.Context, st *FileStats, rf account.Remote
 	case cerr != nil:
 		err = cerr
 	case rf.SHA256 != "" && sum != rf.SHA256:
-		err = fmt.Errorf("checksum mismatch (file changed on the server meanwhile?)")
+		err = errors.New(i18n.T(i18n.CliFileChecksum))
 	}
 	if err == nil {
 		_ = os.Chmod(tmp.Name(), 0o644)
@@ -273,15 +274,15 @@ func uploadError(err error) error {
 	if errors.As(err, &api) {
 		switch api.Status {
 		case 413:
-			return fmt.Errorf("file larger than the server allows: %w", err)
+			return fmt.Errorf(i18n.T(i18n.CliFileTooLarge), err)
 		case 415:
-			return fmt.Errorf("file type not supported, or content does not match the extension: %w", err)
+			return fmt.Errorf(i18n.T(i18n.CliFileBadType), err)
 		case 403:
-			return fmt.Errorf("no permission to upload to this book: %w", err)
+			return fmt.Errorf(i18n.T(i18n.CliFileNoPerm), err)
 		}
 	}
 	if errors.Is(err, account.ErrFileExists) {
-		return fmt.Errorf("a file with this name appeared on the server meanwhile; sync again")
+		return errors.New(i18n.T(i18n.CliFileAppeared))
 	}
 	return err
 }

@@ -3,7 +3,7 @@ package feed
 import (
 	"context"
 	"errors"
-	"fmt"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"os"
 	"strings"
 	"sync"
@@ -378,7 +378,7 @@ func (m *Manager) handle(a account.Account, u Update) {
 		if b := m.bookForLocked(a, p.VaultID); b != nil {
 			bi := m.infoLocked(*b)
 			bi.revoked, bi.reason = true, p.Reason
-			m.notices = append(m.notices, fmt.Sprintf("Você não tem mais acesso a %q", b.Name))
+			m.notices = append(m.notices, i18n.T(i18n.CliFeedLostAccess, b.Name))
 		}
 	case *VaultUpdated:
 		if b := m.bookForLocked(a, p.VaultID); b != nil {
@@ -412,7 +412,7 @@ func (m *Manager) refreshVault(a account.Account, b books.Book) {
 		_ = m.store.Save()
 	}
 	if v.Federation != nil && v.Federation.Status == "severed" {
-		m.notices = append(m.notices, fmt.Sprintf("Este livro deixou de sincronizar com %s", books.Host(v.Federation.HomeURL)))
+		m.notices = append(m.notices, i18n.T(i18n.CliFeedSevered, books.Host(v.Federation.HomeURL)))
 	}
 	m.ping()
 }
@@ -428,7 +428,7 @@ func (m *Manager) refreshBooks() {
 		_ = m.store.Save()
 	}
 	for srv, n := range res.AddedByServer {
-		m.notices = append(m.notices, fmt.Sprintf("%d livro(s) adicionado(s) de %s", n, books.Host(srv)))
+		m.notices = append(m.notices, i18n.N(i18n.CliFeedBooksAdded, n, n, books.Host(srv)))
 	}
 	for _, bn := range res.Banners {
 		m.notices = append(m.notices, bn.Text())
@@ -577,16 +577,16 @@ func (m *Manager) runCatchUp(a account.Account, b books.Book) {
 		for _, c := range append(res.Stats.Conflicts, fr.conflicts...) {
 			bi.conflicts = append(bi.conflicts, c)
 			if c.Lineage {
-				m.notices = append(m.notices, fmt.Sprintf("%s foi recriada no servidor: sua edição offline foi salva em %s (conflito offline)", c.Path, c.Copy))
+				m.notices = append(m.notices, i18n.T(i18n.CliFeedConflictLineage, c.Path, c.Copy))
 			} else {
-				m.notices = append(m.notices, fmt.Sprintf("Conflito em %s: a versão do servidor ficou na nota; a sua foi salva em %s", c.Path, c.Copy))
+				m.notices = append(m.notices, i18n.T(i18n.CliFeedConflict, c.Path, c.Copy))
 			}
 		}
 		if len(bi.conflicts) > 5 {
 			bi.conflicts = bi.conflicts[len(bi.conflicts)-5:]
 		}
 		for _, e := range append(res.Stats.Errors, fr.errs...) {
-			bi.errs = append(bi.errs, m.Now().Format("15:04:05")+" envio "+e)
+			bi.errs = append(bi.errs, i18n.T(i18n.CliFeedPushErr, m.Now().Format("15:04:05"), e))
 		}
 		switch {
 		case err == nil:

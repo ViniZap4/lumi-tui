@@ -2,6 +2,7 @@ package bookclone
 
 import (
 	"fmt"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"time"
 
 	"github.com/vinizap/lumi/tui-client/account"
@@ -16,17 +17,17 @@ import (
 // folder (files already there are kept; conflicts keep both versions).
 func LinkFolder(update func(fn func(reg *books.Registry) bool) error, b books.Book, abs string) error {
 	if !b.IsBound() || b.VaultID == "" {
-		return fmt.Errorf("o livro %q não está ligado a um servidor", b.Name)
+		return fmt.Errorf(i18n.T(i18n.CliLinkNotBound), b.Name)
 	}
 	var inner error
 	err := update(func(reg *books.Registry) bool {
 		cur := reg.Get(b.ID)
 		if cur == nil {
-			inner = fmt.Errorf("livro %q não está mais na lista", b.Name)
+			inner = fmt.Errorf(i18n.T(i18n.CliLinkGone), b.Name)
 			return false
 		}
 		if other := reg.ByPath(abs); other != nil && other.ID != cur.ID {
-			inner = fmt.Errorf("a pasta já é o livro %q", other.Name)
+			inner = fmt.Errorf(i18n.T(i18n.CliLinkAlready), other.Name)
 			return false
 		}
 		cur.Path = books.EncodeHome(abs)

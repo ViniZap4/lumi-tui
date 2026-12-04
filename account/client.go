@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"io"
 	"net/http"
 	"net/url"
@@ -90,17 +91,17 @@ type Client struct {
 // Returns an error when `serverURL` is empty or malformed.
 func NewClient(serverURL string) (*Client, error) {
 	if strings.TrimSpace(serverURL) == "" {
-		return nil, errors.New("server URL is required")
+		return nil, errors.New(i18n.T(i18n.CliErrServerURLRequired))
 	}
 	u, err := url.Parse(serverURL)
 	if err != nil {
-		return nil, fmt.Errorf("parse server URL: %w", err)
+		return nil, fmt.Errorf(i18n.T(i18n.CliErrParseServerURL), err)
 	}
 	if u.Scheme != "http" && u.Scheme != "https" {
-		return nil, fmt.Errorf("server URL must use http or https, got %q", u.Scheme)
+		return nil, fmt.Errorf(i18n.T(i18n.CliErrServerURLScheme), u.Scheme)
 	}
 	if u.Host == "" {
-		return nil, errors.New("server URL must include a host")
+		return nil, errors.New(i18n.T(i18n.CliErrServerURLHost))
 	}
 	return &Client{
 		baseURL: u,

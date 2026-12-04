@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"io"
 	"net/http"
 	"net/url"
@@ -35,10 +36,10 @@ type ChangedFile struct {
 
 // ErrFilesUnsupported marks a server without the attachment routes (an
 // unknown route answers a plain 404/405). Callers skip files quietly.
-var ErrFilesUnsupported = errors.New("server does not support attachments yet")
+var ErrFilesUnsupported error = i18n.Error(i18n.CliErrFilesUnsupported)
 
 // ErrFileExists is a create-only upload that found the path taken (412).
-var ErrFileExists = errors.New("file already exists on the server")
+var ErrFileExists error = i18n.Error(i18n.CliErrFileExists)
 
 // filesHTTP is the transport for file bodies: no overall timeout (a 25 MB
 // transfer can outlast the JSON client's 30 s); the caller's ctx bounds it.

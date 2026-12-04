@@ -22,6 +22,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"os"
 	"path/filepath"
 	"strings"
@@ -40,10 +41,10 @@ const LinkRequestTTL = 5 * time.Minute
 
 // Link errors.
 var (
-	ErrLinkDenied    = errors.New("Lumi.app did not allow the sign-in")
-	ErrLinkNoSession = errors.New("Lumi.app has no session for this account")
-	ErrLinkFailed    = errors.New("Lumi.app could not create a link")
-	ErrLinkNoPeer    = errors.New("Lumi.app is not running")
+	ErrLinkDenied    error = i18n.Error(i18n.CliErrLinkDenied)
+	ErrLinkNoSession error = i18n.Error(i18n.CliErrLinkNoSession)
+	ErrLinkFailed    error = i18n.Error(i18n.CliErrLinkFailed)
+	ErrLinkNoPeer    error = i18n.Error(i18n.CliErrLinkNoPeer)
 )
 
 // LinkRequest is req-<id>.json.
