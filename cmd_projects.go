@@ -28,7 +28,6 @@ package main
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/vinizap/lumi/tui-client/i18n"
 	"io"
 	"math"
 	"net/http"
@@ -42,6 +41,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/ViniZap4/lumi-spec/go/ops"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"golang.org/x/text/unicode/norm"
 	"gopkg.in/yaml.v3"
 )
@@ -91,14 +91,14 @@ func parseCmdFlags(args []string, valued, boolean []string) (*cmdFlags, *cliErr)
 		case isIn(valued, name):
 			if !has {
 				if i+1 >= len(args) {
-					return f, usageErr("--%s precisa de um valor", name)
+					return f, usageErrK(i18n.CliErrDashFlagNeedsValue, name)
 				}
 				i++
 				val = args[i]
 			}
 			f.vals[name] = append(f.vals[name], val)
 		default:
-			return f, usageErr("opção desconhecida --%s (lumi project --help)", name)
+			return f, usageErrK(i18n.CliProjUnknownOpt, name)
 		}
 	}
 	return f, nil
@@ -111,7 +111,7 @@ func dateFlag(name, v string) (string, *cliErr) {
 	}
 	d, ok := parseDateWord(v, datesNow())
 	if !ok {
-		return "", usageErr("--%s: data inválida %q (hoje, amanhã, +3d, 25/12, 2026-12-25)", name, v)
+		return "", usageErrK(i18n.CliProjBadDate, name, v)
 	}
 	return d, nil
 }
@@ -129,7 +129,7 @@ func projectTarget(ref, book string) (*opTarget, string, *cliErr) {
 		// the project folder inside it
 		rel := filepath.ToSlash(filepath.Clean(filepath.FromSlash(ref)))
 		if filepath.IsAbs(ref) || rel == ".." || strings.HasPrefix(rel, "../") {
-			return nil, "", usageErr("o caminho %q fica fora do livro", ref)
+			return nil, "", usageErrK(i18n.CliTargetOutside, ref)
 		}
 		p = strings.TrimSuffix(rel, ".md")
 	}
@@ -185,7 +185,7 @@ func runProjectList(args []string, stdout, stderr io.Writer) int {
 			return
 		}
 		if len(out.Projects) == 0 {
-			fmt.Fprintf(w, "nenhum projeto em %s (lumi project create --path P --key KEY)\n", t.bookName())
+			fmt.Fprintf(w, i18n.T(i18n.CliProjNone), t.bookName())
 			return
 		}
 		for _, p := range out.Projects {
@@ -292,7 +292,14 @@ type pmStatus struct {
 	Overdue []any `json:"overdue"`
 }
 
-var healthPT = map[string]string{"on_track": "no prazo", "at_risk": "em risco", "behind": "atrasado"}
+var healthKeys = map[string]i18n.Key{"on_track": i18n.CliProjOnTrack, "at_risk": i18n.CliProjAtRisk, "behind": i18n.CliProjBehind}
+
+func healthLabel(s string) string {
+	if k, ok := healthKeys[s]; ok {
+		return i18n.T(k)
+	}
+	return ""
+}
 
 func num(f float64) string { return strconv.FormatFloat(f, 'f', -1, 64) }
 
@@ -322,7 +329,7 @@ func runProjectStatus(args []string, stdout, stderr io.Writer) int {
 		return emit(stdout, stderr, f.json, nil, cerr, nil)
 	}
 	if len(f.pos) != 1 {
-		return emit(stdout, stderr, f.json, nil, usageErr("uso: lumi project status <livro>/<projeto> [--velocity N]"), nil)
+		return emit(stdout, stderr, f.json, nil, usageErrK(i18n.CliProjStatusUsage), nil)
 	}
 	t, proj, cerr := projectTarget(f.pos[0], f.get("book"))
 	if cerr != nil {
@@ -332,7 +339,7 @@ func runProjectStatus(args []string, stdout, stderr io.Writer) int {
 	if v := f.get("velocity"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil {
-			return emit(stdout, stderr, f.json, nil, usageErr("--velocity é um número de sprints"), nil)
+			return emit(stdout, stderr, f.json, nil, usageErrK(i18n.CliProjVelocityNumber), nil)
 		}
 		a["velocity"] = n
 	}
@@ -352,16 +359,16 @@ func writeProjectStatus(w io.Writer, st *pmStatus) {
 	}
 	fmt.Fprintln(w, head)
 	if h := st.Health; h != nil {
-		fmt.Fprintf(w, "Sprint atual: %s · %d de %d dias, %d restantes · %s/%s pts (ideal %s) · %s\n",
-			base(h.Sprint), h.Elapsed, h.Days, h.DaysLeft, num(h.DoneEst), num(h.TotalEst), num(h.Expected), healthPT[h.State])
+		fmt.Fprintf(w, i18n.T(i18n.CliProjSprintNow),
+			base(h.Sprint), h.Elapsed, h.Days, h.DaysLeft, num(h.DoneEst), num(h.TotalEst), num(h.Expected), healthLabel(h.State))
 		if h.ScopeAdded > 0 {
-			fmt.Fprintf(w, "  escopo adicionado depois do início: %s pts\n", num(h.ScopeAdded))
+			fmt.Fprintf(w, i18n.T(i18n.CliProjScopeAdded), num(h.ScopeAdded))
 		}
 	} else {
-		fmt.Fprintln(w, "Sem sprint ativo hoje")
+		fmt.Fprintln(w, i18n.T(i18n.CliProjNoSprint))
 	}
 	if len(st.Milestones) > 0 {
-		fmt.Fprintln(w, "\nMarcos")
+		fmt.Fprintln(w, i18n.T(i18n.CliProjMilestones))
 		for _, m := range st.Milestones {
 			state := ""
 			if m.State != "aberto" {
@@ -371,7 +378,7 @@ func writeProjectStatus(w io.Writer, st *pmStatus) {
 		}
 	}
 	if len(st.Epics) > 0 {
-		fmt.Fprintln(w, "\nÉpicos")
+		fmt.Fprintln(w, i18n.T(i18n.CliProjEpics))
 		for _, e := range st.Epics {
 			to := ""
 			if e.Mstone != "" {
@@ -380,19 +387,19 @@ func writeProjectStatus(w io.Writer, st *pmStatus) {
 			fmt.Fprintf(w, "  ▬ %-22s %s %3d%%  %d/%d issues%s\n", truncRunes(e.Title, 22), bar(e.Percent), e.Percent, e.Done, e.Issues, to)
 		}
 	}
-	fmt.Fprintf(w, "\nIssues: %d abertas, %d fechadas · backlog: %d cartões\n", st.Issues.Open, st.Issues.Closed, st.BacklogCards)
+	fmt.Fprintf(w, i18n.T(i18n.CliProjIssuesSummary), st.Issues.Open, st.Issues.Closed, st.BacklogCards)
 	if len(st.Velocity.Sprints) > 0 {
 		var parts []string
 		for _, s := range st.Velocity.Sprints {
 			parts = append(parts, s.Name+" "+num(s.DoneEst))
 		}
-		fmt.Fprintf(w, "Velocidade: %s · média %s pts\n", strings.Join(parts, " · "), num(st.Velocity.Average))
+		fmt.Fprintf(w, i18n.T(i18n.CliProjVelocity), strings.Join(parts, " · "), num(st.Velocity.Average))
 	}
 	if len(st.Overdue) > 0 {
-		fmt.Fprintf(w, "Cartões atrasados: %d\n", len(st.Overdue))
+		fmt.Fprintf(w, i18n.T(i18n.CliProjOverdueCards), len(st.Overdue))
 	}
 	if len(st.Recent) > 0 {
-		fmt.Fprintln(w, "\nRecentes")
+		fmt.Fprintln(w, i18n.T(i18n.CliProjRecent))
 		for _, is := range st.Recent {
 			fmt.Fprintln(w, "  "+issueLine(is))
 		}
@@ -414,9 +421,9 @@ func issueLine(is pmIssue) string {
 	if is.Assignee != "" {
 		chips = append(chips, "@"+is.Assignee)
 	}
-	chips = append(chips, num(is.Est)+" pts")
+	chips = append(chips, i18n.T(i18n.CliProjPts, num(is.Est)))
 	if is.Due != "" {
-		chips = append(chips, "prazo "+shortDate(is.Due))
+		chips = append(chips, i18n.T(i18n.CliProjDue, shortDate(is.Due)))
 	}
 	if is.Sprint != "" {
 		chips = append(chips, base(is.Sprint))
@@ -443,7 +450,7 @@ func runRoadmapCmd(args []string, stdout, stderr io.Writer) int {
 		return emit(stdout, stderr, f.json, nil, cerr, nil)
 	}
 	if len(f.pos) != 1 {
-		return emit(stdout, stderr, f.json, nil, usageErr("uso: lumi roadmap <livro>/<projeto> [--width N]"), nil)
+		return emit(stdout, stderr, f.json, nil, usageErrK(i18n.CliRoadmapUsage), nil)
 	}
 	t, proj, cerr := projectTarget(f.pos[0], f.get("book"))
 	if cerr != nil {
@@ -473,11 +480,11 @@ func writeRoadmap(w io.Writer, rm *pmRoadmap, width int) {
 	if rm.Key != "" {
 		title += " (" + rm.Key + ")"
 	}
-	fmt.Fprintln(w, "Roadmap — "+title)
+	fmt.Fprintln(w, i18n.T(i18n.CliRoadmapTitle, title))
 	from, ok1 := parseDay(rm.From)
 	to, ok2 := parseDay(rm.To)
 	if !ok1 || !ok2 {
-		fmt.Fprintln(w, "sem datas: dê start/end aos sprints, due aos marcos, start/target aos épicos")
+		fmt.Fprintln(w, i18n.T(i18n.CliRoadmapNoDates))
 		return
 	}
 	if today, ok := parseDay(rm.Today); ok {
@@ -564,7 +571,7 @@ func writeRoadmap(w io.Writer, rm *pmRoadmap, width int) {
 		fill(cells, e.Start, e.Target, '▬')
 		row(fmt.Sprintf("▬ %s %d%%", e.Title, e.Percent), cells)
 	}
-	fmt.Fprintf(w, "%-*s  hoje %s ┊ · %s → %s\n", label, "", shortDate(rm.Today), rm.From, rm.To)
+	fmt.Fprintf(w, i18n.T(i18n.CliRoadmapToday), label, "", shortDate(rm.Today), rm.From, rm.To)
 }
 
 // ---- milestone / epic / issue -------------------------------------------------------------
@@ -579,7 +586,7 @@ func runMilestoneCmd(args []string, stdout, stderr io.Writer) int {
 		return emit(stdout, stderr, f.json, nil, cerr, nil)
 	}
 	if len(f.pos) < 2 {
-		return emit(stdout, stderr, f.json, nil, usageErr("uso: lumi milestone create <livro>/<projeto> <nome> [--due D]"), nil)
+		return emit(stdout, stderr, f.json, nil, usageErrK(i18n.CliMilestoneUsage), nil)
 	}
 	t, proj, cerr := projectTarget(f.pos[0], f.get("book"))
 	if cerr != nil {
@@ -593,7 +600,7 @@ func runMilestoneCmd(args []string, stdout, stderr io.Writer) int {
 	setIf(a, "due", due)
 	setIf(a, "goal", f.get("goal"))
 	setIf(a, "description", f.get("description"))
-	return createAndReport(stdout, stderr, f.json, "milestone.create", a, t, "marco criado")
+	return createAndReport(stdout, stderr, f.json, "milestone.create", a, t, i18n.T(i18n.CliProjMilestoneCreated))
 }
 
 func runEpicCmd(args []string, stdout, stderr io.Writer) int {
@@ -606,7 +613,7 @@ func runEpicCmd(args []string, stdout, stderr io.Writer) int {
 		return emit(stdout, stderr, f.json, nil, cerr, nil)
 	}
 	if len(f.pos) < 2 {
-		return emit(stdout, stderr, f.json, nil, usageErr("uso: lumi epic create <livro>/<projeto> <nome> [--milestone M]"), nil)
+		return emit(stdout, stderr, f.json, nil, usageErrK(i18n.CliEpicUsage), nil)
 	}
 	t, proj, cerr := projectTarget(f.pos[0], f.get("book"))
 	if cerr != nil {
@@ -623,7 +630,7 @@ func runEpicCmd(args []string, stdout, stderr io.Writer) int {
 	for _, k := range []string{"milestone", "owner", "color", "description"} {
 		setIf(a, k, f.get(k))
 	}
-	return createAndReport(stdout, stderr, f.json, "epic.create", a, t, "épico criado")
+	return createAndReport(stdout, stderr, f.json, "epic.create", a, t, i18n.T(i18n.CliProjEpicCreated))
 }
 
 func setIf(a map[string]any, k, v string) {
@@ -661,10 +668,10 @@ func createAndReport(stdout, stderr io.Writer, jsonOut bool, op string, a map[st
 		}
 		fmt.Fprintf(w, "%s: %s/%s\n", what, t.bookName(), out.Path)
 		if out.Board != "" {
-			fmt.Fprintf(w, "cartão em %s › %v\n", out.Board, out.Card["lane"])
+			fmt.Fprintf(w, i18n.T(i18n.CliProjCardInLane), out.Board, out.Card["lane"])
 		}
 		if resp != nil && resp.ChangesetID != "" {
-			fmt.Fprintf(w, "desfazer: lumi undo %s\n", resp.ChangesetID)
+			fmt.Fprintf(w, i18n.T(i18n.CliUndoHint), resp.ChangesetID)
 		}
 	})
 }
@@ -695,7 +702,7 @@ func runIssueCreate(args []string, stdout, stderr io.Writer) int {
 		return emit(stdout, stderr, f.json, nil, cerr, nil)
 	}
 	if len(f.pos) < 2 {
-		return emit(stdout, stderr, f.json, nil, usageErr("uso: lumi issue create <livro>/<projeto> <título> [--est N] [--sprint S]"), nil)
+		return emit(stdout, stderr, f.json, nil, usageErrK(i18n.CliIssueCreateUsage), nil)
 	}
 	t, proj, cerr := projectTarget(f.pos[0], f.get("book"))
 	if cerr != nil {
@@ -705,7 +712,7 @@ func runIssueCreate(args []string, stdout, stderr io.Writer) int {
 	if v := f.get("est"); v != "" {
 		n, err := strconv.ParseFloat(strings.ReplaceAll(v, ",", "."), 64)
 		if err != nil || n < 0 {
-			return emit(stdout, stderr, f.json, nil, usageErr("--est é um número (pontos)"), nil)
+			return emit(stdout, stderr, f.json, nil, usageErrK(i18n.CliIssueEstNumber), nil)
 		}
 		a["est"] = n
 	}
@@ -722,7 +729,7 @@ func runIssueCreate(args []string, stdout, stderr io.Writer) int {
 	if v := f.get("index"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 0 {
-			return emit(stdout, stderr, f.json, nil, usageErr("--index é um número ≥ 0"), nil)
+			return emit(stdout, stderr, f.json, nil, usageErrK(i18n.CliErrIndexNumber), nil)
 		}
 		a["index"] = n
 	}
@@ -743,7 +750,7 @@ func runIssueCreate(args []string, stdout, stderr io.Writer) int {
 	if f.bools["no-card"] {
 		a["card"] = false
 	}
-	return createAndReport(stdout, stderr, f.json, "issue.create", a, t, "issue criada")
+	return createAndReport(stdout, stderr, f.json, "issue.create", a, t, i18n.T(i18n.CliProjIssueCreated))
 }
 
 var issueFieldsPT = map[string]string{
@@ -762,11 +769,11 @@ func runIssueSet(args []string, stdout, stderr io.Writer) int {
 		return emit(stdout, stderr, f.json, nil, cerr, nil)
 	}
 	if len(f.pos) < 3 {
-		return emit(stdout, stderr, f.json, nil, usageErr("uso: lumi issue set <livro>/<issue> <campo> <valor|nenhum>"), nil)
+		return emit(stdout, stderr, f.json, nil, usageErrK(i18n.CliIssueSetUsage), nil)
 	}
 	field, ok := issueFieldsPT[strings.ToLower(norm.NFC.String(f.pos[1]))]
 	if !ok {
-		return emit(stdout, stderr, f.json, nil, usageErr("campo %q (título, status, responsável, estimativa, prazo, início, alvo, prioridade, rótulos, tags, épico, marco, sprint)", f.pos[1]), nil)
+		return emit(stdout, stderr, f.json, nil, usageErrK(i18n.CliIssueBadField, f.pos[1]), nil)
 	}
 	t, cerr := resolveOpTarget(f.get("book"), f.pos[0], true)
 	if cerr != nil {
@@ -780,7 +787,7 @@ func runIssueSet(args []string, stdout, stderr io.Writer) int {
 	case field == "est":
 		n, err := strconv.ParseFloat(strings.ReplaceAll(raw, ",", "."), 64)
 		if err != nil {
-			return emit(stdout, stderr, f.json, nil, usageErr("estimativa é um número"), nil)
+			return emit(stdout, stderr, f.json, nil, usageErrK(i18n.CliIssueEstimateNumber), nil)
 		}
 		value = n
 	case field == "due" || field == "start" || field == "target":
@@ -802,10 +809,10 @@ func runIssueSet(args []string, stdout, stderr io.Writer) int {
 		}
 		fmt.Fprintf(w, "%s: %s = %v\n", base(t.rel), field, valueText(value))
 		if m, ok := res.(map[string]any); ok && m["board"] != nil {
-			fmt.Fprintf(w, "cartão em %v\n", m["board"])
+			fmt.Fprintf(w, i18n.T(i18n.CliIssueCardInV), m["board"])
 		}
 		if resp != nil && resp.ChangesetID != "" {
-			fmt.Fprintf(w, "desfazer: lumi undo %s\n", resp.ChangesetID)
+			fmt.Fprintf(w, i18n.T(i18n.CliUndoHint), resp.ChangesetID)
 		}
 	})
 }
@@ -823,7 +830,7 @@ func runIssueList(args []string, stdout, stderr io.Writer) int {
 		return emit(stdout, stderr, f.json, nil, cerr, nil)
 	}
 	if len(f.pos) != 1 {
-		return emit(stdout, stderr, f.json, nil, usageErr("uso: lumi issue list <livro>/<projeto> [--open | --closed] [--sprint S]"), nil)
+		return emit(stdout, stderr, f.json, nil, usageErrK(i18n.CliIssueListUsage), nil)
 	}
 	t, proj, cerr := projectTarget(f.pos[0], f.get("book"))
 	if cerr != nil {
@@ -832,7 +839,7 @@ func runIssueList(args []string, stdout, stderr io.Writer) int {
 	a := map[string]any{"project": proj}
 	switch {
 	case f.bools["open"] && f.bools["closed"]:
-		return emit(stdout, stderr, f.json, nil, usageErr("--open ou --closed, não os dois"), nil)
+		return emit(stdout, stderr, f.json, nil, usageErrK(i18n.CliIssueOpenOrClosed), nil)
 	case f.bools["open"]:
 		a["open"] = true
 	case f.bools["closed"]:
@@ -851,10 +858,10 @@ func runIssueList(args []string, stdout, stderr io.Writer) int {
 			return
 		}
 		if len(out.Issues) == 0 {
-			fmt.Fprintln(w, "nenhuma issue")
+			fmt.Fprintln(w, i18n.T(i18n.CliIssueNone))
 			return
 		}
-		fmt.Fprintf(w, "%-3s %-8s %-30s %-12s %-10s %5s %-10s %-10s %s\n", "", "KEY", "TÍTULO", "STATUS", "RESP.", "EST", "SPRINT", "ÉPICO", "PRAZO")
+		fmt.Fprintf(w, "%-3s %-8s %-30s %-12s %-10s %5s %-10s %-10s %s\n", "", "KEY", i18n.T(i18n.CliIssueColTitle), "STATUS", i18n.T(i18n.CliIssueColAssignee), "EST", "SPRINT", i18n.T(i18n.CliIssueColEpic), i18n.T(i18n.CliIssueColDue))
 		for _, is := range out.Issues {
 			box := "[ ]"
 			if is.Done {
@@ -979,7 +986,7 @@ func runTaskStatusCmd(args []string, stdout, stderr io.Writer) int {
 		return emit(stdout, stderr, f.json, nil, cerr, nil)
 	}
 	if len(f.pos) < 2 && f.get("modifier") == "" {
-		return emit(stdout, stderr, f.json, nil, usageErr("uso: lumi task status <livro>/<nota> <status|próximo> [--match T | --line N] [--modifier !|?|*|nenhum]"), nil)
+		return emit(stdout, stderr, f.json, nil, usageErrK(i18n.CliTaskStatusUsage), nil)
 	}
 	t, cerr := resolveOpTarget(f.get("book"), f.pos[0], true)
 	if cerr != nil {
@@ -990,7 +997,7 @@ func runTaskStatusCmd(args []string, stdout, stderr io.Writer) int {
 	if v := f.get("line"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 1 {
-			return emit(stdout, stderr, f.json, nil, usageErr("--line é um número de linha (1, 2, …)"), nil)
+			return emit(stdout, stderr, f.json, nil, usageErrK(i18n.CliErrLineNumber), nil)
 		}
 		line = n
 	}
@@ -1006,7 +1013,7 @@ func runTaskStatusCmd(args []string, stdout, stderr io.Writer) int {
 			for _, st := range set.List() {
 				names = append(names, "["+st.Symbol+"] "+st.Name)
 			}
-			return emit(stdout, stderr, f.json, nil, usageErr("status %q: um símbolo, um nome (%s) ou próximo", strings.Join(f.pos[1:], " "), strings.Join(names, ", ")), nil)
+			return emit(stdout, stderr, f.json, nil, usageErrK(i18n.CliTaskBadStatus, strings.Join(f.pos[1:], " "), strings.Join(names, ", ")), nil)
 		}
 		if cycle {
 			a["cycle"] = true
@@ -1027,7 +1034,7 @@ func runTaskStatusCmd(args []string, stdout, stderr io.Writer) int {
 		case "destaque":
 			a["modifier"] = "*"
 		default:
-			return emit(stdout, stderr, f.json, nil, usageErr("--modifier é !, ?, * ou nenhum"), nil)
+			return emit(stdout, stderr, f.json, nil, usageErrK(i18n.CliTaskBadModifier), nil)
 		}
 	}
 	op := "task.setStatus"
@@ -1065,14 +1072,12 @@ func runTaskStatusCmd(args []string, stdout, stderr io.Writer) int {
 		} else {
 			name = " " + set.Of(" ").Name
 		}
-		fmt.Fprintf(w, "[%s]%s em %s/%s\n", mark, name, t.bookName(), t.rel)
+		fmt.Fprintf(w, i18n.T(i18n.CliTaskStatusIn), mark, name, t.bookName(), t.rel)
 		if resp != nil && resp.ChangesetID != "" {
-			fmt.Fprintf(w, "desfazer: lumi undo %s\n", resp.ChangesetID)
+			fmt.Fprintf(w, i18n.T(i18n.CliUndoHint), resp.ChangesetID)
 		}
 	})
 }
-
-const taskToggleUsage = "uso: lumi task toggle <livro>/<nota> (--match TEXTO | --line N) [--checked true|false] [--book B] [--json]"
 
 // isTaskToggle reports whether argv is `task toggle …` naming the task by
 // --match or --line (the generic `--task <addr>` form stays the op sugar).
@@ -1097,7 +1102,7 @@ func runTaskToggleCmd(args []string, stdout, stderr io.Writer) int {
 		return emit(stdout, stderr, f.json, nil, cerr, nil)
 	}
 	if len(f.pos) != 1 || (f.get("match") == "" && f.get("line") == "") {
-		return emit(stdout, stderr, f.json, nil, usageErr(taskToggleUsage), nil)
+		return emit(stdout, stderr, f.json, nil, usageErrK(i18n.CliTaskToggleUsage), nil)
 	}
 	t, cerr := resolveOpTarget(f.get("book"), f.pos[0], true)
 	if cerr != nil {
@@ -1107,7 +1112,7 @@ func runTaskToggleCmd(args []string, stdout, stderr io.Writer) int {
 	if v := f.get("line"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 1 {
-			return emit(stdout, stderr, f.json, nil, usageErr("--line é um número de linha (1, 2, …)"), nil)
+			return emit(stdout, stderr, f.json, nil, usageErrK(i18n.CliErrLineNumber), nil)
 		}
 		line = n
 	}
@@ -1123,7 +1128,7 @@ func runTaskToggleCmd(args []string, stdout, stderr io.Writer) int {
 	case "false", "nao", "não", "0":
 		a["checked"] = false
 	default:
-		return emit(stdout, stderr, f.json, nil, usageErr("--checked é true ou false"), nil)
+		return emit(stdout, stderr, f.json, nil, usageErrK(i18n.CliTaskCheckedBool), nil)
 	}
 	op := "task.toggle"
 	if _, isCard := target["lane"]; isCard {
@@ -1146,12 +1151,12 @@ func runTaskToggleCmd(args []string, stdout, stderr io.Writer) int {
 			Next    any             `json:"next"`
 		}
 		_ = reJSON(res, &r)
-		fmt.Fprintf(w, "%s em %s/%s\n", statusBox(r.Checked, r.Status), t.bookName(), t.rel)
+		fmt.Fprintf(w, i18n.T(i18n.CliTaskToggledIn), statusBox(r.Checked, r.Status), t.bookName(), t.rel)
 		if r.Next != nil {
-			fmt.Fprintln(w, "próxima ocorrência criada acima")
+			fmt.Fprintln(w, i18n.T(i18n.CliTaskNextOccurrence))
 		}
 		if resp != nil && resp.ChangesetID != "" {
-			fmt.Fprintf(w, "desfazer: lumi undo %s\n", resp.ChangesetID)
+			fmt.Fprintf(w, i18n.T(i18n.CliUndoHint), resp.ChangesetID)
 		}
 	})
 }
@@ -1186,6 +1191,6 @@ func runTaskStatusesCmd(args []string, stdout, stderr io.Writer) int {
 			mods = append(mods, m.Symbol+" "+strings.ToLower(m.Name))
 		}
 		sort.Strings(mods)
-		fmt.Fprintf(w, "modificadores ([x!], [/?]…): %s\n", strings.Join(mods, ", "))
+		fmt.Fprintf(w, i18n.T(i18n.CliTaskModifiers), strings.Join(mods, ", "))
 	})
 }

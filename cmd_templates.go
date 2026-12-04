@@ -24,8 +24,6 @@ import (
 	"github.com/vinizap/lumi/tui-client/internal/opsreg"
 )
 
-const taskPromoteUsage = "uso: lumi task promote <livro>/<nota> (--line N | --match TEXTO) [--title T] [--folder F] [--template M] [--json]"
-
 // isTaskPromote reports whether argv is `task promote …`.
 func isTaskPromote(argv []string) bool {
 	return len(argv) >= 2 && argv[0] == "task" && argv[1] == "promote" && !hasFlag(argv, "--args") && !hasFlag(argv, "--task")
@@ -34,7 +32,7 @@ func isTaskPromote(argv []string) bool {
 func runTaskPromoteCmd(args []string, stdout, stderr io.Writer) int {
 	jsonOut := hasFlag(args, "--json")
 	if hasFlag(args, "-h") || hasFlag(args, "--help") {
-		fmt.Fprintln(stdout, taskPromoteUsage)
+		fmt.Fprintln(stdout, i18n.T(i18n.CliTaskPromoteUsage))
 		return 0
 	}
 	var pos []string
@@ -77,7 +75,7 @@ func runTaskPromoteCmd(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	if len(pos) != 1 || (line == 0 && match == "") {
-		return emit(stdout, stderr, jsonOut, nil, usageErr(taskPromoteUsage), nil)
+		return emit(stdout, stderr, jsonOut, nil, usageErrK(i18n.CliTaskPromoteUsage), nil)
 	}
 	t, cerr := resolveOpTarget("", pos[0], true)
 	if cerr != nil {
