@@ -194,7 +194,6 @@ func greeting(t time.Time) string {
 	return i18n.T(i18n.StartGoodEvening)
 }
 
-
 // longDate is "quarta-feira, 2 de dezembro de 2026" /
 // "Wednesday, December 2, 2026".
 func longDate(t time.Time) string { return i18n.LongDate(t) }
