@@ -2025,7 +2025,7 @@ func (m Model) renderProjRoadmap(pv *projView, w, h int) []string {
 		d := origin.AddDate(0, 0, c*unit)
 		prev := origin.AddDate(0, 0, (c-1)*unit)
 		if c == 0 || d.Month() != prev.Month() {
-			lab := []rune(monthsShort[d.Month()-1])
+			lab := []rune(i18n.MonthShort(d.Month()))
 			for k := 0; k < len(lab) && c+k < tw; k++ {
 				scale[c+k] = lab[k]
 			}
