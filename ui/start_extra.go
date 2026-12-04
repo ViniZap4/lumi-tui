@@ -231,6 +231,9 @@ func (m Model) startMenu() (tea.Model, tea.Cmd) {
 		}
 		p.title = truncate(it.Title, 36)
 		p.items = []popItem{{key: "enter", label: "abrir", value: "open"}, {key: "o", label: "abrir ao lado", value: "split"}}
+		if it.LinkedNote != "" {
+			p.items = append(p.items, popItem{key: "n", label: "abrir nota", value: "linked"})
+		}
 		if it.Kind == "task" || it.Kind == "card" {
 			done := "concluir"
 			if it.Done {
@@ -244,6 +247,9 @@ func (m Model) startMenu() (tea.Model, tea.Cmd) {
 				p.items = append(p.items, popItem{key: "h", label: "reagendar para hoje", value: "d0"})
 			}
 			p.items = append(p.items, popItem{key: "a", label: "amanhã", value: "d1"}, popItem{key: "w", label: "próxima semana", value: "d7"})
+		}
+		if (it.Kind == "task" || it.Kind == "card") && it.LinkedNote == "" {
+			p.items = append(p.items, popItem{key: "t", label: "transformar em nota", value: "promote"})
 		}
 	case secRecent, secBooks:
 		p.title = map[int]string{secRecent: "Recentes", secBooks: "Livros"}[s.sec]
@@ -264,6 +270,15 @@ func (m Model) startMenu() (tea.Model, tea.Cmd) {
 			return m.startToggle()
 		case "status":
 			return m.startStatusPick()
+		case "linked", "promote":
+			cur, ok := m.startCurrentToday()
+			if !ok {
+				return m, nil
+			}
+			if it.value == "linked" {
+				return m.startOpenNote(cur.BookID, cur.Root, cur.LinkedNote)
+			}
+			return m, m.promoteCmd(cur)
 		case "book":
 			return m.updateStart(keyRunes("b"))
 		case "d0", "d1", "d7":
@@ -278,4 +293,69 @@ func (m Model) startMenu() (tea.Model, tea.Cmd) {
 	}
 	m.openPopup(p)
 	return m, nil
+}
+
+// --- Transformar em nota (SPEC-TEMPLATES §4.5, §6.2) -------------------------
+
+// promoteArgs is the op that turns an agenda item into a note: a task
+// through task.promote, a card through card.promote ("" for anything
+// else).
+func promoteArgs(it StartItem) (string, map[string]any) {
+	switch it.Kind {
+	case "task":
+		return "task.promote", map[string]any{"note": it.Note, "task": it.Addr}
+	case "card":
+		return "card.promote", map[string]any{"board": it.Note, "card": it.Addr}
+	}
+	return "", nil
+}
+
+// promotedMsg reports a task / card that became a note.
+type promotedMsg struct {
+	path string
+	err  error
+}
+
+// promoteCmd runs task.promote / card.promote on the item's book (the
+// executor for bound books, the planners for local ones).
+func (m Model) promoteCmd(it StartItem) tea.Cmd {
+	op, args := promoteArgs(it)
+	if op == "" {
+		return m.showToast("só tarefas e cartões viram nota", ToastInfo, 2*time.Second)
+	}
+	if Services.BookOp == nil {
+		return m.showToast("indisponível neste terminal", ToastInfo, 2*time.Second)
+	}
+	fn := Services.BookOp
+	return func() tea.Msg {
+		res, err := fn(it.BookID, it.Root, "", op, args)
+		return promotedMsg{path: promotedPath(res), err: err}
+	}
+}
+
+// promotedPath is the new note's book path in a promote result.
+func promotedPath(res any) string {
+	r, _ := res.(map[string]any)
+	for _, k := range []string{"note", "path"} {
+		if s, ok := r[k].(string); ok && s != "" {
+			return s
+		}
+	}
+	return ""
+}
+
+func (m Model) onPromoted(msg promotedMsg) (tea.Model, tea.Cmd) {
+	if msg.err != nil {
+		return m, m.showToast("não virou nota: "+msg.err.Error(), ToastError, 4*time.Second)
+	}
+	m.localEdit()
+	var reload tea.Cmd
+	if m.start != nil {
+		reload = m.loadStartAgenda(0)
+	}
+	label := "Virou nota"
+	if msg.path != "" {
+		label += ": " + msg.path
+	}
+	return m, tea.Batch(m.showToast(label, ToastSuccess, 3*time.Second), reload, m.reloadCalendars())
 }

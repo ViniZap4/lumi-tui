@@ -878,6 +878,9 @@ func (m Model) calItemLine(cv *calView, it StartItem, on bool, w int, withTime b
 		left += it.Time + " "
 	}
 	left += it.Title
+	if it.LinkedNote != "" {
+		left += " ↗"
+	}
 	right := ""
 	if cv.allBooks || !sameRoot(it.Root, cv.root) {
 		right = it.Book

@@ -314,3 +314,43 @@ func TestStatusPickerReaderAndBoard(t *testing.T) {
 		t.Fatalf("card.setStatus -:\n%s", got)
 	}
 }
+
+// Início's row menu: n abre a nota de uma tarefa promovida (linked_note),
+// t transforma a tarefa em nota (task.promote through Services.BookOp).
+func TestStartMenuLinkedNoteAndPromote(t *testing.T) {
+	m, a, _, _ := newStartModel(t)
+	var got []string
+	Services.BookOp = func(bookID, root, note, op string, args map[string]any) (any, error) {
+		raw, _ := json.Marshal(args)
+		got = append(got, bookID+" "+op+" "+string(raw))
+		return map[string]any{"note": "Reunião.md"}, nil
+	}
+	m.start.items[0].LinkedNote = "one.md"                    // Pagar conta (book a)
+	m.start.items[1].Addr = map[string]any{"h": "r1", "n": 0} // Revisar plano
+	// the overdue Revisar plano is first: t, no n
+	m.start.sec, m.start.cur = secToday, [secCount]int{}
+	mm := keys(t, m, "m")
+	v := stripAnsi(mm.View())
+	if !strings.Contains(v, "transformar em nota") || strings.Contains(v, "abrir nota") {
+		t.Fatalf("menu of an unlinked task:\n%s", v)
+	}
+	mm = keys(t, mm, "t")
+	if len(got) != 1 || got[0] != `b task.promote {"note":"plano.md","task":{"h":"r1","n":0}}` {
+		t.Fatalf("t → %v", got)
+	}
+	// Pagar conta links one.md: n opens it, t is not offered; ↗ marks the row
+	if !strings.Contains(stripAnsi(m.View()), "Pagar conta ↗") {
+		t.Fatal("the linked item shows ↗")
+	}
+	m.start.cur[secToday] = 1
+	mm = keys(t, m, "m")
+	v = stripAnsi(mm.View())
+	if !strings.Contains(v, "abrir nota") || strings.Contains(v, "transformar em nota") {
+		t.Fatalf("menu of a linked task:\n%s", v)
+	}
+	mm = keys(t, mm, "n")
+	if mm.viewMode != ViewFullNote || mm.ws.focus.buf.note.Title != "One" {
+		t.Fatalf("n did not open the linked note: %v", mm.viewMode)
+	}
+	_ = a
+}

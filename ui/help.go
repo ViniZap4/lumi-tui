@@ -28,7 +28,7 @@ var keymapHelp = []keymapSection{
 		{"Esc  q", "back to the book (its empty view: Esc comes back here)"},
 		{"e i", "open (like ⏎)"},
 		{"f  F", "hints: a label on every row (F: beside)"},
-		{"m", "the row's menu (⏎ o x s h a w b, one letter each)"},
+		{"m", "the row's menu (⏎ o n x s h a w t b, one letter each; n: the promoted note, t: into a note)"},
 		{"gS", "status of a Hoje task / card (picker: symbol, ! ? * mark, 0 clears)"},
 	}},
 	{"Space leader (Space opens the palette; these run at once)", [][2]string{

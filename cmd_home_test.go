@@ -49,3 +49,37 @@ func TestHomeServicesLocal(t *testing.T) {
 		t.Fatalf("daily note not created: %v", err)
 	}
 }
+
+// Início's "transformar em nota" (task.promote through BookOp) and the
+// linked_note the agenda then carries ("abrir nota", SPEC-DATES §3.2).
+func TestHomePromoteAndLinkedNote(t *testing.T) {
+	local := seedOpEnv(t, "")
+	pinDatesNow(t, time.Date(2026, 12, 2, 10, 0, 0, 0, time.Local))
+	writeFiles(t, local, map[string]string{
+		"semana.md": "- [ ] Reunião com time 📅 2026-12-02\n",
+	})
+	items, err := homeAgenda("2026-12-02", "2026-12-02")
+	if err != nil || len(items) != 1 {
+		t.Fatalf("items %+v %v", items, err)
+	}
+	it := items[0]
+	res, err := homeBookOp(it.BookID, it.Root, "", "task.promote", map[string]any{"note": it.Note, "task": it.Addr})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, _ := res.(map[string]any)
+	np, _ := r["note"].(string)
+	if np == "" {
+		t.Fatalf("promote result %v", res)
+	}
+	if _, err := os.Stat(filepath.Join(local, filepath.FromSlash(np))); err != nil {
+		t.Fatalf("note %s not created: %v", np, err)
+	}
+	items, err = homeAgenda("2026-12-02", "2026-12-02")
+	if err != nil || len(items) != 1 {
+		t.Fatalf("after promote: %+v %v", items, err)
+	}
+	if items[0].LinkedNote != np {
+		t.Fatalf("linked note %q, want %q", items[0].LinkedNote, np)
+	}
+}

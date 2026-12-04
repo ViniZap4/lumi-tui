@@ -109,6 +109,9 @@ func (m Model) renderStart() string {
 		if when != "" {
 			left = box + " " + when + "  " + it.Title
 		}
+		if it.LinkedNote != "" {
+			left += " ↗"
+		}
 		lines = append(lines, row(secToday, i, left, it.Book))
 	}
 	lines = append(lines, "")

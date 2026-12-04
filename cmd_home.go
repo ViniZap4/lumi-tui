@@ -42,6 +42,23 @@ func installHomeServices(mgr *feed.Manager) {
 			return err
 		},
 		DailyAt: homeDailyAt,
+		BookOp: func(bookID, root, note, op string, args map[string]any) (any, error) {
+			res, err := homeBookOp(bookID, root, note, op, args)
+			if err == nil && mgr != nil {
+				id := bookID
+				if id == "" {
+					if st, e := books.Open(); e == nil {
+						if b := st.Registry.ByPath(root); b != nil {
+							id = b.ID
+						}
+					}
+				}
+				if id != "" {
+					go mgr.LocalEdit(id)
+				}
+			}
+			return res, err
+		},
 		AddTask: func(root, date, text string) error {
 			err := homeAddTask(root, date, text)
 			if err == nil && mgr != nil {
@@ -108,7 +125,7 @@ func startItem(t *opTarget, it agendaItem) ui.StartItem {
 		Kind: it.Kind, Title: it.Title, Date: it.Date, Time: it.Time, Lane: it.Lane,
 		Done: it.Done, Overdue: it.Overdue, Addr: it.Addr,
 		Due: it.Due, Scheduled: it.Scheduled, Start: it.Start, End: it.End, Remind: it.Remind,
-		Tags: it.Tags, Assignees: it.Assignees,
+		Tags: it.Tags, Assignees: it.Assignees, LinkedNote: it.LinkedNote,
 	}
 	if it.Status != nil {
 		s.Marker = it.Status.Symbol + it.Status.Modifier
@@ -161,6 +178,28 @@ func homeItemOp(it ui.StartItem, op string, args map[string]any) error {
 		return cerr
 	}
 	return nil
+}
+
+// homeBookOp runs one op on a book for the UI (task.promote,
+// card.promote, template.*): the executor for bound books, the planners
+// for local ones; the op's result.
+func homeBookOp(bookID, root, note, op string, args map[string]any) (any, error) {
+	t, err := itemTarget(bookID, root, note, "")
+	if err != nil {
+		return nil, err
+	}
+	for k, v := range args {
+		args[k] = plainAddr(v)
+	}
+	res, _, cerr := runOp(op, args, t)
+	if cerr != nil {
+		return nil, cerr
+	}
+	var plain any // plain maps for the UI, whatever path the result took
+	if reJSON(res, &plain) == nil {
+		return plain, nil
+	}
+	return res, nil
 }
 
 // itemTarget is the op target for a note of a registered book (by id) or

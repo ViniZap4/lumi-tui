@@ -54,6 +54,9 @@ type StartItem struct {
 	// move: due, else scheduled, start, a note's date) and its people.
 	Due, Scheduled, Start, End, Remind string
 	Tags, Assignees                    []string
+	// LinkedNote is the note a promoted task or card stands for
+	// (agenda.read's linked_note, SPEC-DATES §3.2): "abrir nota" opens it.
+	LinkedNote string
 }
 
 // HomeServices are the agenda calls Início needs; main wires them to the
@@ -75,6 +78,11 @@ type HomeServices struct {
 	DailyAt func(root, date string) (string, error)
 	// AddTask adds a task line to date's daily note (task.add).
 	AddTask func(root, date, text string) error
+	// BookOp runs one registry op on a book (by id, else by its folder
+	// root) and returns the op's result: the executor for bound books,
+	// the planners for local ones. note is the note a note-scope op
+	// edits ("" for multi-note ops, which name their notes in args).
+	BookOp func(bookID, root, note, op string, args map[string]any) (any, error)
 }
 
 // Services is set once by main before the program starts.

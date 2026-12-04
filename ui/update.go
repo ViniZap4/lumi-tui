@@ -93,6 +93,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case itemOpMsg:
 		return m.onItemOp(msg)
 
+	case promotedMsg:
+		return m.onPromoted(msg)
+
 	case calAgendaMsg:
 		return m.onCalAgenda(msg)
 
