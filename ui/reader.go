@@ -93,7 +93,11 @@ func renderBodyT(c *proseCache, body, notePath string, width int, renderImages b
 	if tr != nil {
 		body, trans = tr.placeholders(c, body, notePath, width)
 	}
-	md, blocks := mediaPlaceholders(body, notePath, renderImages)
+	root := ""
+	if tr != nil {
+		root = tr.m.rootDir
+	}
+	md, blocks := mediaPlaceholders(body, root, notePath, renderImages)
 	lines := strings.Split(strings.TrimRight(c.render(md, width), "\n"), "\n")
 	if len(blocks) > 0 {
 		lines = expandImages(lines, blocks, width)
@@ -125,7 +129,7 @@ func (m Model) buildDoc(p *notePane, old *readerDoc, width int, images bool) *re
 	}
 	texts := make([]string, len(lines))
 	for i, l := range lines {
-		// glamour pads lines to the wrap width: the padding is not text
+		// a code block's box pads its lines: the padding is not text
 		texts[i] = strings.TrimRight(stripAnsi(l), " ")
 		d.plain[i] = []rune(texts[i])
 	}
@@ -736,7 +740,7 @@ func (m *Model) proseHeading(p *notePane, d *readerDoc, fwd bool) {
 		step, from = -1, c-1
 	}
 	for i := from; i >= 0 && i < len(d.plain); i += step {
-		if heads[strings.TrimSpace(string(d.plain[i]))] {
+		if heads[headingText(string(d.plain[i]))] {
 			d.eng.SetCursor(vim.Pos{Line: i})
 			return
 		}

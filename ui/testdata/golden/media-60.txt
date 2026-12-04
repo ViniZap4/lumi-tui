@@ -1,17 +1,18 @@
 Mídia
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 Texto antes.
 
-                ▣ foto.png · 400px · centro
+▣ foto.png  imagem · 400px · centro
 
-▶ aula.mp4 · 640px × 360px · esquerda
+▶ aula.mp4  vídeo · 640×360px · esquerda
 
-                ▤ manual.pdf · 100% × 800px
+▤ manual.pdf  PDF · 100%×800px
 
-                                ▣ Diagrama · 200px · direita
+▣ Diagrama  imagem · 200px · direita
 
-             ▶ youtube abc123 · 560px · centro
+▶ abc123  YouTube · 560px · centro
 
-Um Image: inline → /x.png fica no texto.
+Um ▣ inline fica no texto.
 
- ![[codigo.png|400|center]]
+│ ![[codigo.png|400|center]]

@@ -1,9 +1,9 @@
  ≡ notas  ▤ One                   fonte+prévia ⤢ ┃ ▤ One                             fonte+prévia ⤢
  # one                  │ one                    ┃ # one                   │ one
-                        │                        ┃                         │
- See [[two]] and [the si│ See [[two]] and the    ┃▎See [[two]] and [the sit│ See [[two]] and the
- te](https://example.com│ site                   ┃▎e](https://example.com).│ site
- ).                     │ https://example.com.   ┃ ~                       │ https://example.com.
+                        │ ━━━━━━━━━━━━━━━━━━━━━━ ┃                         │ ━━━━━━━━━━━━━━━━━━━━━━
+ See [[two]] and [the si│                        ┃▎See [[two]] and [the sit│
+ te](https://example.com│ See two and the site   ┃▎e](https://example.com).│ See two and the site
+ ).                     │ (example.com).         ┃ ~                       │ (example.com).
  ~                      │                        ┃ ~                       │
  ~                      │                        ┃ ~                       │
  ~                      │                        ┃ ~                       │

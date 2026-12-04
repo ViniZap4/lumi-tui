@@ -109,12 +109,12 @@ func TestReaderCursorMotionsVisualAndYank(t *testing.T) {
 		t.Fatal("selection line missing")
 	}
 	m = keys(t, m, "y")
-	// (the two source lines are one paragraph once rendered)
-	if clip.Text != "alpha beta gamma second line here\n" {
+	// (a soft break is a line break, LFM §3.1)
+	if clip.Text != "second line here\n" {
 		t.Fatalf("V y → %q", clip.Text)
 	}
 	m = keys(t, m, "y", "y")
-	if clip.Text != "alpha beta gamma second line here\n" {
+	if clip.Text != "second line here\n" {
 		t.Fatalf("yy → %q", clip.Text)
 	}
 	// ⌃v block selection
@@ -192,13 +192,13 @@ func TestReaderMouseClickOnLink(t *testing.T) {
 	r, _, _ := m.paneRect(p)
 	lp := d.pos[0]
 	click := func(m Model, ctrl bool, lp linkPos) Model {
-		msg := tea.MouseMsg{X: r.x + readerIndent + lp.col + 1, Y: r.y + 1 + lp.line - d.eng.Top,
+		msg := tea.MouseMsg{X: r.x + readerMargin(r.w) + lp.col + 1, Y: r.y + 1 + lp.line - d.eng.Top,
 			Button: tea.MouseButtonLeft, Action: tea.MouseActionPress, Ctrl: ctrl}
 		next, cmd := m.Update(msg)
 		return settle(next.(Model), cmd)
 	}
 	// a click on plain text places the cursor
-	msg := tea.MouseMsg{X: r.x + readerIndent + 1, Y: r.y + 1, Button: tea.MouseButtonLeft, Action: tea.MouseActionPress}
+	msg := tea.MouseMsg{X: r.x + readerMargin(r.w) + 1, Y: r.y + 1, Button: tea.MouseButtonLeft, Action: tea.MouseActionPress}
 	next, _ := m.Update(msg)
 	m = next.(Model)
 	if c := d.eng.Cursor(); c.Line != d.eng.Top || c.Col != 1 {
@@ -252,7 +252,8 @@ func TestPreviewFocusHasACursor(t *testing.T) {
 	}
 	m = keys(t, m, "g", "g", "j", "j", "w")
 	d, _ := m.previewDoc(m.ws.focus)
-	if c := d.eng.Cursor(); c.Line != 2 {
+	// the title, its rule, a blank row: w lands on the paragraph
+	if c := d.eng.Cursor(); c.Line != 3 {
 		t.Fatalf("preview cursor %+v", c)
 	}
 	clip := systemClipboard.(*vim.MemClipboard)
@@ -334,7 +335,7 @@ func TestClickFocusesAndActsInOnePress(t *testing.T) {
 	m = keys(t, m, "ctrl+w", "v", "i") // right pane: editor
 	left := m.ws.leaves()[0]
 	r := m.layoutRects()[left]
-	next, _ := m.Update(tea.MouseMsg{X: r.x + readerIndent + 2, Y: r.y + 1, Button: tea.MouseButtonLeft, Action: tea.MouseActionPress})
+	next, _ := m.Update(tea.MouseMsg{X: r.x + readerMargin(r.w) + 2, Y: r.y + 1, Button: tea.MouseButtonLeft, Action: tea.MouseActionPress})
 	m = next.(Model)
 	if m.ws.focus != left {
 		t.Fatal("click focuses the pane")

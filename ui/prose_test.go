@@ -8,17 +8,20 @@ import (
 )
 
 func TestSplitProseCalloutsAndFootnotes(t *testing.T) {
-	segs, notes, ids := splitProse("a[^x]\n\n> [!TIP] Hi\n> body\n> more\n\nafter\n\n```\n> [!note] not a callout\n[^y]: not a def\n```\n[^x]: the note\n    continued")
-	if len(segs) != 3 || segs[1].callout != "tip" || segs[1].title != "Hi" || segs[1].body != "body\nmore" {
+	segs, defs := splitProse("a[^x]\n\n> [!TIP]- Hi\n> body\n> more\n\nafter\n\n```\n> [!note] not a callout\n[^y]: not a def\n```\n[^x]: the note\n    not a continuation\n[^x]: second definition loses")
+	if len(segs) != 3 || segs[1].callout != "TIP" || segs[1].fold != "-" || segs[1].title != "Hi" || segs[1].body != "body\nmore" {
 		t.Fatalf("segs = %+v", segs)
 	}
 	if !strings.Contains(segs[2].body, "> [!note] not a callout") || !strings.Contains(segs[2].body, "[^y]: not a def") {
 		t.Fatalf("fenced code was rewritten: %q", segs[2].body)
 	}
-	if len(notes) != 1 || notes[0] != "the note continued" || ids["x"] != 1 {
-		t.Fatalf("notes = %v ids = %v", notes, ids)
+	if len(defs) != 1 || defs["x"] != "the note" {
+		t.Fatalf("defs = %v", defs)
 	}
-	if got := replaceFootRefs("see[^x] and[^new]", ids); got != "see¹ and²" {
+	// numbered by first reference; a reference without a definition stays text
+	ids := map[string]int{}
+	defs["z"] = "zed"
+	if got := replaceFootRefs("see[^z] and[^x] and[^new] again[^z]", defs, ids); got != "see¹ and² and[^new] again¹" {
 		t.Fatalf("refs = %q", got)
 	}
 }

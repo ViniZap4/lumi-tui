@@ -1,21 +1,21 @@
 Host
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 antes
 
 │ fonte › Ação Rápida
-│ Ação Rápida
+│ Ação Rápida ──────────────────────────────────────────────
 │
 │ corpo da ação
 │
 │ Sub
-│
 │ sub corpo
 
 │ fonte › ^bloco
 │ parágrafo marcado
 
 │ host › Local
-│ Local
+│ Local ────────────────────────────────────────────────────
 │
 │ conteúdo local
 
@@ -31,11 +31,11 @@ não encontrado: sumida
 │ │
 │ │ ⟲ ciclo
 
-texto ![[fonte#Ação Rápida]] inline
+texto ↪ fonte › Ação Rápida inline
 
-Veja [[fonte#Outra]] e aqui /fonte.md#acao-rapida e
-[[#Local]].
+Veja fonte › Outra e aqui e Local.
 
-Local
+
+Local ──────────────────────────────────────────────────────
 
 conteúdo local

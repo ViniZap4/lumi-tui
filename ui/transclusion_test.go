@@ -67,7 +67,8 @@ func TestTransclusionRendersFragments(t *testing.T) {
 		"│ ciclo",
 		"│ │ ciclo dois",
 		"│ │ ⟲ ciclo",
-		"texto ![[fonte#Ação Rápida]] inline",
+		// inline, a note embed stays a chip (LFM §3.16)
+		"texto ↪ fonte › Ação Rápida inline",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q in\n%s", want, got)
@@ -144,17 +145,17 @@ func TestHeadingLinksParse(t *testing.T) {
 // link moves the reader there.
 func TestHeadingLinkFollowScrolls(t *testing.T) {
 	m, _ := openTrans(t)
-	m = moveToText(t, m, "Local]].")
+	m = moveToText(t, m, "Local.")
 	m = keys(t, m, "enter")
-	if c, l := readerCursor(m); strings.TrimSpace(l) != "Local" || c.Line < 10 {
+	if c, l := readerCursor(m); headingText(l) != "Local" || c.Line < 10 {
 		t.Fatalf("same-note jump → line %d %q", c.Line, l)
 	}
-	m = moveToText(t, m, "fonte#Outra")
+	m = moveToText(t, m, "fonte › Outra")
 	m = keys(t, m, "enter")
 	if m.ws.focus.buf.note.Title != "Fonte" {
 		t.Fatalf("opened %q", m.ws.focus.buf.note.Title)
 	}
-	if _, l := readerCursor(m); strings.TrimSpace(l) != "Outra" {
+	if _, l := readerCursor(m); headingText(l) != "Outra" {
 		t.Fatalf("cursor on %q", l)
 	}
 	if c := m.ws.focus.buf.eng.Cursor(); !strings.Contains(strings.Split(m.ws.focus.buf.eng.Text(), "\n")[c.Line], "## Outra") {
