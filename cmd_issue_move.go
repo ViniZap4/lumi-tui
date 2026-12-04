@@ -14,6 +14,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"io"
 	"regexp"
 	"strconv"
@@ -29,7 +30,7 @@ func runIssueMove(args []string, stdout, stderr io.Writer) int {
 		return emit(stdout, stderr, f.json, nil, cerr, nil)
 	}
 	if len(f.pos) < 1 {
-		return emit(stdout, stderr, f.json, nil, usageErr("uso: lumi issue move <livro>/<issue> [<coluna>] [--board B] [--index N]"), nil)
+		return emit(stdout, stderr, f.json, nil, usageErrK(i18n.CliIssueMoveUsage), nil)
 	}
 	t, cerr := resolveOpTarget(f.get("book"), f.pos[0], true)
 	if cerr != nil {
@@ -54,7 +55,7 @@ func runIssueMove(args []string, stdout, stderr io.Writer) int {
 	if v := f.get("index"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 0 {
-			return emit(stdout, stderr, f.json, nil, usageErr("--index é um número ≥ 0"), nil)
+			return emit(stdout, stderr, f.json, nil, usageErrK(i18n.CliErrIndexNumber), nil)
 		}
 		a["to_index"] = n
 	}
@@ -82,12 +83,12 @@ func runIssueMove(args []string, stdout, stderr io.Writer) int {
 		if out.From != "" {
 			where = out.From + " → " + where
 		}
-		fmt.Fprintf(w, "cartão em %s\n", where)
+		fmt.Fprintf(w, i18n.T(i18n.CliIssueCardIn), where)
 		if out.Issue != "" {
 			fmt.Fprintf(w, "%s: status = %s\n", base(out.Issue), out.Status)
 		}
 		if resp != nil && resp.ChangesetID != "" {
-			fmt.Fprintf(w, "desfazer: lumi undo %s\n", resp.ChangesetID)
+			fmt.Fprintf(w, i18n.T(i18n.CliUndoHint), resp.ChangesetID)
 		}
 	})
 }
@@ -99,13 +100,13 @@ func cardAddrFlag(v string) (any, *cliErr) {
 	if strings.HasPrefix(v, "{") {
 		var m map[string]any
 		if err := json.Unmarshal([]byte(v), &m); err != nil {
-			return nil, usageErr("--card: JSON inválido: %v", err)
+			return nil, usageErrK(i18n.CliErrCardBadJSON, err)
 		}
 		return m, nil
 	}
 	id := strings.TrimPrefix(v, "^")
 	if !reCardID.MatchString(id) {
-		return nil, usageErr("--card: um ^id ou o endereço JSON de lumi card list")
+		return nil, usageErrK(i18n.CliErrCardWhat)
 	}
 	return map[string]any{"id": id}, nil
 }
@@ -128,7 +129,7 @@ func runCardPromoteAll(args []string, stdout, stderr io.Writer) int {
 		ref = f.pos[0]
 	}
 	if ref == "" {
-		return emit(stdout, stderr, f.json, nil, usageErr("uso: lumi card promote --all <livro>/<quadro> [--dry-run]"), nil)
+		return emit(stdout, stderr, f.json, nil, usageErrK(i18n.CliCardPromoteUsage), nil)
 	}
 	t, cerr := resolveOpTarget(f.get("book"), ref, true)
 	if cerr != nil {
@@ -164,10 +165,10 @@ func runCardPromoteAll(args []string, stdout, stderr io.Writer) int {
 	if len(calls) == 0 || f.bools["dry-run"] {
 		return emit(stdout, stderr, f.json, data, nil, func(w io.Writer) {
 			if len(calls) == 0 {
-				fmt.Fprintln(w, "nenhum cartão para converter (todos já apontam para notas)")
+				fmt.Fprintln(w, i18n.T(i18n.CliCardPromoteNone))
 				return
 			}
-			fmt.Fprintf(w, "%d cartões viram issues:\n", len(calls))
+			fmt.Fprintf(w, i18n.T(i18n.CliCardWillPromote), len(calls))
 			for _, s := range titles {
 				fmt.Fprintf(w, "  %s\n", s)
 			}
@@ -202,12 +203,12 @@ func runCardPromoteAll(args []string, stdout, stderr io.Writer) int {
 		if cerr != nil {
 			return
 		}
-		fmt.Fprintf(w, "%d cartões convertidos em issues:\n", len(notes))
+		fmt.Fprintf(w, i18n.T(i18n.CliCardPromoted), len(notes))
 		for _, n := range notes {
 			fmt.Fprintf(w, "  %s\n", n)
 		}
 		if resp != nil && resp.ChangesetID != "" {
-			fmt.Fprintf(w, "desfazer: lumi undo %s\n", resp.ChangesetID)
+			fmt.Fprintf(w, i18n.T(i18n.CliUndoHint), resp.ChangesetID)
 		}
 	})
 }

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"os"
 	"path/filepath"
 	"strings"
@@ -79,6 +80,7 @@ func TestOpenUsesSyncCacheID(t *testing.T) {
 }
 
 func TestOpenLinuxWebAndLocalBooks(t *testing.T) {
+	withLang(t, i18n.En) // asserts the English copy
 	seedOpenBooks(t)
 	calls := withOpenHooks(t, "linux")
 	var out, errb bytes.Buffer

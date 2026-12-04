@@ -42,7 +42,7 @@ func runOpenCmd(args []string, stdout, stderr io.Writer) int {
 			return 0
 		default:
 			if strings.HasPrefix(a, "-") || ref != "" {
-				fmt.Fprintf(stderr, "Error: unexpected argument %q\n\n%s", a, openUsage())
+				fmt.Fprintf(stderr, i18n.T(i18n.CliErrUnexpectedArgUsage), a, openUsage())
 				return 64
 			}
 			ref = a
@@ -50,17 +50,17 @@ func runOpenCmd(args []string, stdout, stderr io.Writer) int {
 	}
 	st, err := books.Open()
 	if err != nil {
-		fmt.Fprintf(stderr, "Error: books.yaml: %v\n", err)
+		fmt.Fprintf(stderr, i18n.T(i18n.CliErrBooksYaml), err)
 		return 1
 	}
 	b, notePath, err := resolveOpenRef(st.Registry, ref)
 	if err != nil {
-		fmt.Fprintf(stderr, "Error: %v\n", err)
+		fmt.Fprintf(stderr, i18n.T(i18n.CliErrorV), err)
 		return 1
 	}
 	appURL, webURL, err := openURLs(*b, notePath, config.Load())
 	if err != nil && !errors.Is(err, opener.ErrNoWebOrigin) {
-		fmt.Fprintf(stderr, "Error: %v\n", err)
+		fmt.Fprintf(stderr, i18n.T(i18n.CliErrorV), err)
 		return 1
 	}
 	if (forceWeb || openGOOS != "darwin") && webURL == "" {
@@ -80,19 +80,19 @@ func runOpenCmd(args []string, stdout, stderr io.Writer) int {
 		if errors.Is(err, opener.ErrNoWebOrigin) {
 			fmt.Fprintln(stderr, webOriginHint(*b))
 		} else {
-			fmt.Fprintf(stderr, "Error: %v\n", err)
+			fmt.Fprintf(stderr, i18n.T(i18n.CliErrorV), err)
 		}
 		return 1
 	}
-	fmt.Fprintf(stdout, "Opened %s\n", used)
+	fmt.Fprintf(stdout, i18n.T(i18n.CliOpenOpened), used)
 	return 0
 }
 
 func webOriginHint(b books.Book) string {
 	if !b.IsBound() {
-		return fmt.Sprintf("Error: %q is a local book; only the Lumi app (macOS) can open it.", b.Name)
+		return fmt.Sprintf(i18n.T(i18n.CliOpenLocalOnlyApp), b.Name)
 	}
-	return fmt.Sprintf("Error: the web address of %s is unknown. Set it in lumi settings (, → Servidores) or add\n  web_origins: %s=https://<web-host>\nto ~/.config/lumi/config.yaml.", b.ServerURL, b.ServerURL)
+	return fmt.Sprintf(i18n.T(i18n.CliOpenNoWebOrigin), b.ServerURL, b.ServerURL)
 }
 
 // resolveOpenRef finds the book (and note path) for `lumi open <ref>`.
@@ -109,7 +109,7 @@ func resolveOpenRef(reg *books.Registry, ref string) (*books.Book, string, error
 		if b := reg.ActiveBook(); b != nil {
 			return b, "", nil
 		}
-		return nil, "", fmt.Errorf("no book here and no active book (lumi books list)")
+		return nil, "", errors.New(i18n.T(i18n.CliOpenNoBook))
 	}
 	if b := reg.Find(ref); b != nil {
 		return b, "", nil
@@ -120,7 +120,7 @@ func resolveOpenRef(reg *books.Registry, ref string) (*books.Book, string, error
 			return b, ref[i+1:], nil
 		}
 	}
-	return nil, "", fmt.Errorf("no book matches %q (lumi books list)", ref)
+	return nil, "", fmt.Errorf(i18n.T(i18n.CliOpenNoMatch), ref)
 }
 
 // openURLs builds the app and web URLs for a book/note.
@@ -135,7 +135,7 @@ func openURLs(b books.Book, notePath string, cfg *config.Config) (appURL, webURL
 	}
 	if b.IsBound() {
 		if b.VaultID == "" {
-			return "", "", fmt.Errorf("%q has an incomplete binding (lumi books link)", b.Name)
+			return "", "", fmt.Errorf(i18n.T(i18n.CliOpenIncomplete), b.Name)
 		}
 		t.ServerURL, t.Account, t.VaultID, t.NoteID = b.ServerURL, b.Account, b.VaultID, noteID
 	} else {
@@ -163,7 +163,7 @@ func resolveNote(b books.Book, notePath string) (string, string, error) {
 	root := b.AbsPath()
 	rel := filepath.ToSlash(filepath.Clean(notePath))
 	if strings.HasPrefix(rel, "../") || rel == ".." || filepath.IsAbs(notePath) {
-		return "", "", fmt.Errorf("note path %q is outside the book", notePath)
+		return "", "", fmt.Errorf(i18n.T(i18n.CliOpenOutside), notePath)
 	}
 	if root != "" && !strings.HasSuffix(rel, ".md") && !strings.HasSuffix(rel, ".canvas") {
 		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(rel))); err != nil {
@@ -180,18 +180,18 @@ func resolveNote(b books.Book, notePath string) (string, string, error) {
 		}
 	}
 	if root == "" {
-		return "", "", fmt.Errorf("%q has no folder on this device; cannot resolve %q", b.Name, notePath)
+		return "", "", fmt.Errorf(i18n.T(i18n.CliOpenNoFolder), b.Name, notePath)
 	}
 	abs := filepath.Join(root, filepath.FromSlash(rel))
 	if r, err := filepath.Rel(root, abs); err != nil || strings.HasPrefix(r, "..") {
-		return "", "", fmt.Errorf("note path %q is outside the book", notePath)
+		return "", "", fmt.Errorf(i18n.T(i18n.CliOpenOutside), notePath)
 	}
 	n, err := filesystem.ReadNote(abs)
 	if err != nil {
-		return "", "", fmt.Errorf("note %q not found in %s", notePath, b.Name)
+		return "", "", fmt.Errorf(i18n.T(i18n.CliOpenNoteNotFound), notePath, b.Name)
 	}
 	if b.IsBound() && n.ID == "" {
-		return "", "", fmt.Errorf("note %q has no id yet (sync the book first)", notePath)
+		return "", "", fmt.Errorf(i18n.T(i18n.CliOpenNoID), notePath)
 	}
 	return rel, n.ID, nil
 }

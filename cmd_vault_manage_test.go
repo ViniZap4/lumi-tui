@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"strings"
 	"testing"
 	"time"
@@ -146,6 +147,7 @@ func TestVaultManageEscBehaviour(t *testing.T) {
 // run the sync here (would hit the network); we verify the state
 // transition.
 func TestVaultManageSyncGatesOnServerBinding(t *testing.T) {
+	withLang(t, i18n.En) // asserts the English copy
 	m := newVaultManageModel(fixtureVaults())
 	// Cursor 0 is local — sync rejects.
 	updated, cmd := m.handleKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("s")})
@@ -224,6 +226,7 @@ func (e *fakeErr) Error() string { return e.msg }
 // Plain rendering check — looking for canary substrings rather than
 // the full layout (the layout is bound to change).
 func TestVaultManageViewRenders(t *testing.T) {
+	withLang(t, i18n.En) // asserts the English copy
 	m := newVaultManageModel(fixtureVaults())
 	out := m.View()
 	if !strings.Contains(out, "Vault Manager") {
@@ -275,6 +278,7 @@ func TestPathBasename(t *testing.T) {
 }
 
 func TestSummariseSyncOutput(t *testing.T) {
+	withLang(t, i18n.En) // asserts the English copy
 	cases := []struct {
 		name        string
 		code        int

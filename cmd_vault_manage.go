@@ -80,7 +80,7 @@ func (m vaultManageModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case vaultListLoadedMsg:
 		if msg.err != nil {
-			m.status = "Refresh failed: " + msg.err.Error()
+			m.status = i18n.T(i18n.CliManageRefreshFailed, msg.err.Error())
 			m.statusOK = false
 			return m, nil
 		}
@@ -164,12 +164,12 @@ func (m vaultManageModel) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		if !v.IsServerBound() {
-			m.status = "Sync requires a server-bound vault — this one is local."
+			m.status = i18n.T(i18n.CliManageSyncLocal)
 			m.statusOK = false
 			return m, nil
 		}
 		m.mode = manageModeSyncing
-		m.status = fmt.Sprintf("Syncing %q…", v.Name)
+		m.status = fmt.Sprintf(i18n.T(i18n.CliManageSyncing), v.Name)
 		m.statusOK = true
 		return m, syncVaultCmd(v)
 	case "r":
@@ -197,17 +197,17 @@ func (m vaultManageModel) confirmDelete() (tea.Model, tea.Cmd) {
 	removed, _, err := account.RemoveVaultByID(v.ID)
 	if err != nil {
 		m.mode = manageModeList
-		m.status = "Unlink failed: " + err.Error()
+		m.status = i18n.T(i18n.CliManageUnlinkFailed, err.Error())
 		m.statusOK = false
 		return m, nil
 	}
 	if !removed {
 		m.mode = manageModeList
-		m.status = fmt.Sprintf("Vault %q was not in the registry.", v.Name)
+		m.status = fmt.Sprintf(i18n.T(i18n.CliManageNotInRegistry), v.Name)
 		m.statusOK = false
 		return m, nil
 	}
-	m.stickyStatus = fmt.Sprintf("Unlinked %q (files on disk untouched).", v.Name)
+	m.stickyStatus = fmt.Sprintf(i18n.T(i18n.CliManageUnlinked), v.Name)
 	m.stickyStatusOK = true
 	m.mode = manageModeList
 	return m, reloadVaultsCmd()
@@ -216,11 +216,11 @@ func (m vaultManageModel) confirmDelete() (tea.Model, tea.Cmd) {
 func (m vaultManageModel) View() string {
 	var b strings.Builder
 
-	header := fmt.Sprintf("Vault Manager  (%d vaults — j/k move, enter open, d unlink, s sync, r refresh, q quit)\n\n", len(m.vaults))
+	header := fmt.Sprintf(i18n.T(i18n.CliManageHeader), len(m.vaults))
 	b.WriteString(header)
 
 	if len(m.vaults) == 0 {
-		b.WriteString("  No vaults registered. Add one with 'lumi vault link <path>' or 'lumi vault clone <url>/<slug>'.\n")
+		b.WriteString(i18n.T(i18n.CliManageNone))
 	}
 
 	for i, v := range m.vaults {
@@ -251,12 +251,12 @@ func (m vaultManageModel) View() string {
 	case manageModeConfirmDelete:
 		v, ok := m.currentVault()
 		if ok {
-			fmt.Fprintf(&b, "Unlink %q? (y/n)\n", v.Name)
+			fmt.Fprintf(&b, i18n.T(i18n.CliManageConfirmUnlink), v.Name)
 		}
 	case manageModeSyncing:
 		v, ok := m.currentVault()
 		if ok {
-			fmt.Fprintf(&b, "Syncing %q…\n", v.Name)
+			fmt.Fprintf(&b, i18n.T(i18n.CliManageSyncingLine), v.Name)
 		}
 	default:
 		if m.stickyStatus != "" {
@@ -326,18 +326,18 @@ func summariseSyncOutput(code int, stdout, stderr string) string {
 	if code == 0 {
 		out := pick(stdout)
 		if out == "" {
-			return "Sync OK."
+			return i18n.T(i18n.CliManageSyncOK)
 		}
-		return "Sync OK — " + out
+		return i18n.T(i18n.CliManageSyncOKOut, out)
 	}
 	err := pick(stderr)
 	if err == "" {
 		err = pick(stdout)
 	}
 	if err == "" {
-		return fmt.Sprintf("Sync failed (exit %d).", code)
+		return fmt.Sprintf(i18n.T(i18n.CliManageSyncFailed), code)
 	}
-	return fmt.Sprintf("Sync failed (exit %d): %s", code, err)
+	return fmt.Sprintf(i18n.T(i18n.CliManageSyncFailedErr), code, err)
 }
 
 // runVaultManageCmd implements `lumi vault manage`. Boots the
@@ -350,7 +350,7 @@ func runVaultManageCmd(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprint(stdout, manageUsage())
 			return 0
 		default:
-			fmt.Fprintf(stderr, "Error: unknown flag %q\n\n", a)
+			fmt.Fprintf(stderr, i18n.T(i18n.CliErrUnknownFlag), a)
 			fmt.Fprint(stderr, manageUsage())
 			return 64
 		}
@@ -358,14 +358,14 @@ func runVaultManageCmd(args []string, stdout, stderr io.Writer) int {
 
 	entries, err := account.LoadVaults()
 	if err != nil {
-		fmt.Fprintf(stderr, "Error reading vaults.yaml: %v\n", err)
+		fmt.Fprintf(stderr, i18n.T(i18n.CliErrReadVaultsYaml), err)
 		return 1
 	}
 
 	prog := tea.NewProgram(newVaultManageModel(entries))
 	finalModel, err := prog.Run()
 	if err != nil {
-		fmt.Fprintf(stderr, "Error: vault manager: %v\n", err)
+		fmt.Fprintf(stderr, i18n.T(i18n.CliManageErr), err)
 		return 1
 	}
 	final, ok := finalModel.(vaultManageModel)
@@ -392,7 +392,7 @@ func runVaultManageCmd(args []string, stdout, stderr io.Writer) int {
 		cmd.Stdout = os.Stdout
 		cmd.Stderr = os.Stderr
 		if runErr := cmd.Run(); runErr != nil {
-			fmt.Fprintf(stderr, "Error: failed to open vault %q: %v\n", final.chosenPath, runErr)
+			fmt.Fprintf(stderr, i18n.T(i18n.CliManageOpenFailed), final.chosenPath, runErr)
 			return 1
 		}
 	}
