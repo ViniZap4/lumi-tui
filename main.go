@@ -14,6 +14,7 @@ import (
 	"github.com/vinizap/lumi/tui-client/books"
 	"github.com/vinizap/lumi/tui-client/config"
 	"github.com/vinizap/lumi/tui-client/feed"
+	"github.com/vinizap/lumi/tui-client/image"
 	"github.com/vinizap/lumi/tui-client/internal/opsreg"
 	"github.com/vinizap/lumi/tui-client/ui"
 	"github.com/vinizap/lumi/tui-client/vim"
@@ -211,6 +212,9 @@ func main() {
 	defer cancel()
 	mgr := feed.NewManager(store, accounts)
 	mgr.Start(ctx)
+	// Find the image renderer (a PATH walk; inside tmux, tmux processes)
+	// off the event loop, before the first note with an image needs it.
+	go image.TextRenderer()
 	// Shared sign-in with Lumi.app (SPEC-LIVROS §8).
 	acctSync := startAccountSync(ctx, mgr, accounts)
 	defer acctSync.stop()
@@ -248,7 +252,9 @@ func main() {
 
 		p := tea.NewProgram(model, ui.ProgramOptions(nil, nil)...)
 		acctSync.setSend(p.Send)
+		ui.SetProgramSend(p.Send)
 		final, err := p.Run()
+		ui.SetProgramSend(nil)
 		acctSync.setSend(nil)
 		// the built-in editor may have changed the cursor shape (DECSCUSR)
 		fmt.Fprint(os.Stdout, vim.ResetCursorShape)

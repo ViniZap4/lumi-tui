@@ -217,6 +217,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case cloneDoneMsg:
 		return m.onCloneDone(msg)
 
+	case imageReadyMsg:
+		return m, nil // the frame that follows draws it (buildDoc)
+
 	case signOutDoneMsg:
 		return m, nil
 

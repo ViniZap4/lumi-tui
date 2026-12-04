@@ -8,7 +8,6 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/mattn/go-runewidth"
-	"github.com/vinizap/lumi/tui-client/image"
 	"github.com/vinizap/lumi/tui-client/theme"
 	"github.com/vinizap/lumi/tui-client/vim"
 )
@@ -56,6 +55,10 @@ type readerDoc struct {
 	eng     *vim.Engine
 	// deps are the notes its transclusions read (rebuilt when one changes)
 	deps []transDep
+	// imgs: drawn with images; imgGen is imageGen when it was laid out
+	// (a background image render landing since re-lays it out)
+	imgs   bool
+	imgGen uint64
 }
 
 // readerDoc is the reader view's document at the pane's current size,
@@ -64,7 +67,7 @@ type readerDoc struct {
 func (m Model) readerDoc(p *notePane) (*readerDoc, int) {
 	_, w, h := m.paneRect(p)
 	p.rd = m.buildDoc(p, p.rd, readerWidth(w), true)
-	m.applyAnchor(p, p.rd, readerWidth(w), image.TextRenderer())
+	m.applyAnchor(p, p.rd, readerWidth(w), imagesAsText())
 	return p.rd, max(1, h-1)
 }
 
@@ -104,16 +107,19 @@ func renderBodyT(c *proseCache, body, notePath string, width int, renderImages b
 func (m Model) buildDoc(p *notePane, old *readerDoc, width int, images bool) *readerDoc {
 	t := theme.Current
 	key := fmt.Sprintf("%s|%d|%d|%v|%s|%s", p.buf.path, p.buf.eng.Gen(), width, images, t.Background, t.Text)
-	if old != nil && old.key == key && m.transFresh(old.deps) {
+	gen := imageGen.Load() // before rendering: a render landing meanwhile re-lays out
+	if old != nil && old.key == key && m.transFresh(old.deps) && (!old.imgs || old.imgGen == gen) {
 		return old
 	}
 	body := p.buf.eng.Text()
+	images = images && imagesAsText()
 	var tr *transcluder
 	if strings.Contains(body, "![[") {
-		tr = m.newTranscluder(p.buf.path, body, images && image.TextRenderer())
+		tr = m.newTranscluder(p.buf.path, body, images)
 	}
-	lines := renderBodyT(m.prose, body, p.buf.path, width, images && image.TextRenderer(), tr)
-	d := &readerDoc{key: key, lines: lines, plain: make([][]rune, len(lines))}
+	lines := renderBodyT(m.prose, body, p.buf.path, width, images, tr)
+	d := &readerDoc{key: key, lines: lines, plain: make([][]rune, len(lines)),
+		imgs: images && strings.Contains(body, "!["), imgGen: gen}
 	if tr != nil {
 		d.deps = *tr.deps
 	}

@@ -32,6 +32,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 // Note is one server note.
@@ -76,6 +77,9 @@ type Server struct {
 	// DiffOmitState makes POST /diff leave out `state` (servers before
 	// the /diff reply carried the merged doc).
 	DiffOmitState bool
+	// Latency delays every REST answer (not the SSE feed): a slow or
+	// distant server, for tests that the UI never waits on the network.
+	Latency time.Duration
 	// Events, when set, serves GET /api/events (the SSE feed).
 	Events http.HandlerFunc
 	// NoEpochs omits `crdt_epoch` everywhere (pre-0008 server).
@@ -88,6 +92,13 @@ type Server struct {
 
 	files   map[string][]byte // attachments (files.go)
 	uploads []string
+}
+
+// SetLatency sets Latency (lock-protected: safe while serving).
+func (s *Server) SetLatency(d time.Duration) {
+	s.mu.Lock()
+	s.Latency = d
+	s.mu.Unlock()
 }
 
 // Head returns the vault's current change seq.
@@ -277,6 +288,16 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == "/api/events" && s.Events != nil {
 		s.Events(w, r)
 		return
+	}
+	s.mu.Lock()
+	lat := s.Latency
+	s.mu.Unlock()
+	if lat > 0 {
+		select {
+		case <-time.After(lat):
+		case <-r.Context().Done():
+			return
+		}
 	}
 	if r.Header.Get("X-Lumi-Token") == "" {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})

@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/charmbracelet/lipgloss"
@@ -783,8 +782,6 @@ func mediaPlaceholders(body, notePath string, renderImages bool) (string, []medi
 	return strings.Join(lines, "\n"), blocks
 }
 
-var imageRenders sync.Map // "path@width" → rendered lines
-
 func expandImages(lines []string, blocks []mediaBlock, w int) []string {
 	t := theme.Current
 	var out []string
@@ -802,6 +799,7 @@ func expandImages(lines []string, blocks []mediaBlock, w int) []string {
 		margin := len(plain) - len(strings.TrimLeft(plain, " "))
 		measure := max(1, w-margin)
 		var rows []string
+		loading := false
 		if b.path != "" {
 			cw, ch := measure, 0
 			if s := b.embed.Size; s != nil {
@@ -812,22 +810,16 @@ func expandImages(lines []string, blocks []mediaBlock, w int) []string {
 					ch = s.Height.Rows(measure)
 				}
 			}
-			key := fmt.Sprintf("%s@%dx%d", b.path, cw, ch)
-			v, ok := imageRenders.Load(key)
-			if !ok {
-				var r string
-				if b.embed.Size == nil {
-					r = image.Render(b.path, cw)
-				} else {
-					r = image.RenderSize(b.path, cw, ch)
-				}
-				v = strings.Split(strings.TrimRight(r, "\n"), "\n")
-				imageRenders.Store(key, v)
+			// drawn in the background on a miss (imageasync.go)
+			rows, _ = imageRows(b.path, cw, ch, b.embed.Size != nil)
+			loading = rows == nil
+		}
+		if rows == nil {
+			caption := b.embed.Caption()
+			if loading {
+				caption += " …"
 			}
-			rows = v.([]string)
-		} else {
-			caption := truncate(b.embed.Caption(), measure)
-			rows = []string{lipgloss.NewStyle().Foreground(t.TextDim).Render(caption)}
+			rows = []string{lipgloss.NewStyle().Foreground(t.TextDim).Render(truncate(caption, measure))}
 		}
 		width := 0
 		for _, r := range rows {
