@@ -17,7 +17,6 @@ package main
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/vinizap/lumi/tui-client/i18n"
 	"io"
 	"net/http"
 	"os"
@@ -33,6 +32,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/vinizap/lumi/tui-client/books"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"github.com/vinizap/lumi/tui-client/internal/opsreg"
 )
 
@@ -85,7 +85,7 @@ func runOp(name string, args map[string]any, tgt *opTarget) (any, *opResponse, *
 		return nil, resp, cerr
 	}
 	if resp == nil || len(resp.Results) == 0 {
-		return nil, resp, newCliErr("internal", "resposta vazia", nil)
+		return nil, resp, newCliErrK("internal", i18n.CliEmptyResponse, nil)
 	}
 	return resp.Results[0].Result, resp, nil
 }
@@ -182,7 +182,7 @@ func parseAgendaFlags(args []string, allowWatch bool) (*agendaFlags, []string, *
 				return val, nil
 			}
 			if i+1 >= len(args) {
-				return "", usageErr("--%s precisa de um valor", name)
+				return "", usageErrK(i18n.CliErrDashFlagNeedsValue, name)
 			}
 			i++
 			return args[i], nil
@@ -196,7 +196,7 @@ func parseAgendaFlags(args []string, allowWatch bool) (*agendaFlags, []string, *
 			f.undated = true
 		case "watch":
 			if !allowWatch {
-				return nil, nil, usageErr("opção desconhecida --watch")
+				return nil, nil, usageErrK(i18n.CliErrUnknownWatch)
 			}
 			f.watch = true
 		case "days", "from", "book", "account":
@@ -208,7 +208,7 @@ func parseAgendaFlags(args []string, allowWatch bool) (*agendaFlags, []string, *
 			case "days":
 				n, perr := strconv.Atoi(v)
 				if perr != nil || n < 1 || n > 366 {
-					return nil, nil, usageErr("--days vai de 1 a 366")
+					return nil, nil, usageErrK(i18n.CliErrDaysRange)
 				}
 				f.days = n
 			case "from":
@@ -219,7 +219,7 @@ func parseAgendaFlags(args []string, allowWatch bool) (*agendaFlags, []string, *
 				f.account = v
 			}
 		default:
-			return nil, nil, usageErr("opção desconhecida --%s", name)
+			return nil, nil, usageErrK(i18n.CliErrUnknownDashOpt, name)
 		}
 	}
 	return f, rest, nil
@@ -241,7 +241,7 @@ func agendaTargets(names []string) ([]*opTarget, *cliErr) {
 	}
 	st, err := books.Open()
 	if err != nil {
-		return nil, newCliErr("internal", "books.yaml: "+err.Error(), nil)
+		return nil, newCliErrK("internal", i18n.CliBooksYamlErr, nil, err.Error())
 	}
 	var out []*opTarget
 	for i := range st.Registry.Books {
@@ -253,7 +253,7 @@ func agendaTargets(names []string) ([]*opTarget, *cliErr) {
 		out = append(out, &opTarget{book: &bb, root: bb.AbsPath()})
 	}
 	if len(out) == 0 {
-		return nil, newCliErr("not_found", "nenhum livro neste terminal (lumi books list)", nil)
+		return nil, newCliErrK("not_found", i18n.CliDatesNoBook, nil)
 	}
 	return out, nil
 }
@@ -267,7 +267,7 @@ func collectAgenda(tgts []*opTarget, args map[string]any, stderr io.Writer) ([]a
 	for _, t := range tgts {
 		res, _, cerr := runOp("agenda.read", args, t)
 		if cerr != nil {
-			fmt.Fprintf(stderr, "aviso: %s: %s\n", t.bookName(), cerr.MessagePT)
+			fmt.Fprintln(stderr, i18n.T(i18n.CliDatesWarnBook, t.bookName(), cerr.Human()))
 			if firstErr == nil {
 				firstErr = cerr
 			}
@@ -355,11 +355,26 @@ func agendaSpanEnd(it agendaItem) string {
 	return it.Due
 }
 
+// agendaSectionLabels are the sections' labels in the interface language
+// (the section ids stay pt-BR, SPEC-DATES §7).
+var agendaSectionLabels = map[string]i18n.Key{
+	"Anteriores": i18n.CliAgendaEarlier, "Atrasadas": i18n.CliAgendaOverdue, "Hoje": i18n.CliAgendaToday,
+	"Em andamento": i18n.CliAgendaInProgress, "Amanhã": i18n.CliAgendaTomorrow, "Próximos 7 dias": i18n.CliAgendaNext7,
+	"Mais tarde": i18n.CliAgendaLater, "Sem data": i18n.CliAgendaUndated,
+}
+
+func agendaSectionLabel(s string) string {
+	if k, ok := agendaSectionLabels[s]; ok {
+		return i18n.T(k)
+	}
+	return s
+}
+
 var sectionOrder = []string{"Anteriores", "Atrasadas", "Hoje", "Em andamento", "Amanhã", "Próximos 7 dias", "Mais tarde", "Sem data"}
 
 func writeAgenda(w io.Writer, items []agendaItem, today string) {
 	if len(items) == 0 {
-		fmt.Fprintln(w, "Nada na agenda.")
+		fmt.Fprintln(w, i18n.T(i18n.CliAgendaEmpty))
 		return
 	}
 	groups := map[string][]agendaItem{}
@@ -377,7 +392,7 @@ func writeAgenda(w io.Writer, items []agendaItem, today string) {
 			fmt.Fprintln(w)
 		}
 		first = false
-		fmt.Fprintf(w, "%s\n", s)
+		fmt.Fprintln(w, agendaSectionLabel(s))
 		for _, it := range g {
 			fmt.Fprintln(w, "  "+agendaLine(it, s))
 		}
@@ -408,7 +423,7 @@ func agendaLine(it agendaItem, section string) string {
 	b.WriteString(it.Title)
 	var chips []string
 	if it.Status != nil && it.Status.Type == ops.StatusInProgress {
-		chips = append(chips, "em andamento")
+		chips = append(chips, i18n.T(i18n.CliAgendaChipInProgress))
 	}
 	if it.Priority != "" {
 		chips = append(chips, it.Priority)
@@ -444,7 +459,7 @@ func runAgendaCmd(args []string, stdout, stderr io.Writer) int {
 	f, rest, cerr := parseAgendaFlags(args, true)
 	jsonOut := hasFlag(args, "--json")
 	if cerr == nil && len(rest) > 0 {
-		cerr = usageErr("argumentos sobrando: %s", strings.Join(rest, " "))
+		cerr = usageErrK(i18n.CliErrLeftoverArgs, strings.Join(rest, " "))
 	}
 	if cerr != nil {
 		return emit(stdout, stderr, jsonOut, nil, cerr, nil)
@@ -462,7 +477,7 @@ func runAgendaCmd(args []string, stdout, stderr io.Writer) int {
 	if f.from != "" {
 		v, ok := parseDateWord(f.from, now)
 		if !ok {
-			return emit(stdout, stderr, f.json, nil, usageErr("--from: data inválida %q", f.from), nil)
+			return emit(stdout, stderr, f.json, nil, usageErrK(i18n.CliErrFromBadDate, f.from), nil)
 		}
 		from = v
 	}
@@ -520,7 +535,7 @@ func runRemindCmd(args []string, stdout, stderr io.Writer) int {
 	f, rest, cerr := parseAgendaFlags(args[1:], false)
 	jsonOut := hasFlag(args, "--json")
 	if cerr == nil && len(rest) > 0 {
-		cerr = usageErr("argumentos sobrando: %s", strings.Join(rest, " "))
+		cerr = usageErrK(i18n.CliErrLeftoverArgs, strings.Join(rest, " "))
 	}
 	if cerr != nil {
 		return emit(stdout, stderr, jsonOut, nil, cerr, nil)
@@ -549,7 +564,7 @@ func runRemindCmd(args []string, stdout, stderr io.Writer) int {
 	}
 	return emit(stdout, stderr, f.json, map[string]any{"reminders": rs}, cerr, func(w io.Writer) {
 		if len(rs) == 0 {
-			fmt.Fprintln(w, "Nenhum lembrete.")
+			fmt.Fprintln(w, i18n.T(i18n.CliRemindNone))
 			return
 		}
 		for _, it := range rs {
@@ -566,7 +581,7 @@ func watchReminders(tgts []*opTarget, f *agendaFlags, stdout, stderr io.Writer) 
 	signal.Notify(stop, os.Interrupt)
 	defer signal.Stop(stop)
 	if !f.json {
-		fmt.Fprintln(stderr, "lumi: vigiando lembretes (Ctrl-C para sair)…")
+		fmt.Fprintln(stderr, i18n.T(i18n.CliRemindWatching))
 	}
 	last := datesNow().Add(-time.Minute)
 	seen := map[string]bool{}
@@ -618,7 +633,7 @@ func runDailyCmd(args []string, stdout, stderr io.Writer) int {
 		case a == "--json":
 		case a == "--book" || a == "--template":
 			if i+1 >= len(args) {
-				return emit(stdout, stderr, jsonOut, nil, usageErr("%s precisa de um valor", a), nil)
+				return emit(stdout, stderr, jsonOut, nil, usageErrK(i18n.CliErrFlagNeedsValuePT, a), nil)
 			}
 			i++
 			if a == "--book" {
@@ -627,11 +642,11 @@ func runDailyCmd(args []string, stdout, stderr io.Writer) int {
 				template = args[i]
 			}
 		case strings.HasPrefix(a, "--"):
-			return emit(stdout, stderr, jsonOut, nil, usageErr("opção desconhecida %s", a), nil)
+			return emit(stdout, stderr, jsonOut, nil, usageErrK(i18n.CliErrUnknownOptS, a), nil)
 		case dateWord == "":
 			dateWord = a
 		default:
-			return emit(stdout, stderr, jsonOut, nil, usageErr("argumentos sobrando: %s", a), nil)
+			return emit(stdout, stderr, jsonOut, nil, usageErrK(i18n.CliErrLeftoverArgs, a), nil)
 		}
 	}
 	now := datesNow()
@@ -639,7 +654,7 @@ func runDailyCmd(args []string, stdout, stderr io.Writer) int {
 	if dateWord != "" {
 		v, ok := parseDateWord(dateWord, now)
 		if !ok {
-			return emit(stdout, stderr, jsonOut, nil, usageErr("data inválida %q (hoje, amanhã, ontem, +3d, 25/12, 2026-12-25)", dateWord), nil)
+			return emit(stdout, stderr, jsonOut, nil, usageErrK(i18n.CliErrBadDateDaily, dateWord), nil)
 		}
 		date = v
 	}
@@ -680,15 +695,15 @@ func runDailyCmd(args []string, stdout, stderr io.Writer) int {
 		if out.Path == "" {
 			return
 		}
-		verb := "nota do dia"
+		verb := i18n.T(i18n.CliDailyNote)
 		if out.Created {
-			verb = "nota do dia criada"
+			verb = i18n.T(i18n.CliDailyNoteCreated)
 		}
 		fmt.Fprintf(w, "%s: %s/%s\n", verb, t.bookName(), out.Path)
 		if f, ok := data["file"].(string); ok {
 			fmt.Fprintln(w, f)
 		} else if t.remote() {
-			line := "no servidor (abrir: lumi open " + quote(t.bookName()+"/"+strings.TrimSuffix(out.Path, ".md")) + ")"
+			line := i18n.T(i18n.CliDailyOnServer, quote(t.bookName()+"/"+strings.TrimSuffix(out.Path, ".md")))
 			if id, ok := data["note_id"].(string); ok {
 				line += " · id " + id
 			}
@@ -734,13 +749,13 @@ func runDateCmd(args []string, stdout, stderr io.Writer) int {
 		case "--line", "--match", "--node":
 			v, ok := val()
 			if !ok {
-				return emit(stdout, stderr, jsonOut, nil, usageErr("%s precisa de um valor", a), nil)
+				return emit(stdout, stderr, jsonOut, nil, usageErrK(i18n.CliErrFlagNeedsValuePT, a), nil)
 			}
 			switch a {
 			case "--line":
 				n, err := strconv.Atoi(v)
 				if err != nil || n < 1 {
-					return emit(stdout, stderr, jsonOut, nil, usageErr("--line é um número de linha (1, 2, …)"), nil)
+					return emit(stdout, stderr, jsonOut, nil, usageErrK(i18n.CliErrLineNumber), nil)
 				}
 				line = n
 			case "--match":
@@ -750,17 +765,17 @@ func runDateCmd(args []string, stdout, stderr io.Writer) int {
 			}
 		default:
 			if strings.HasPrefix(a, "--") {
-				return emit(stdout, stderr, jsonOut, nil, usageErr("opção desconhecida %s", a), nil)
+				return emit(stdout, stderr, jsonOut, nil, usageErrK(i18n.CliErrUnknownOptS, a), nil)
 			}
 			pos = append(pos, a)
 		}
 	}
 	if len(pos) < 3 {
-		return emit(stdout, stderr, jsonOut, nil, usageErr("uso: lumi date set <livro>/<nota> <campo> <valor|nenhum> [--line N | --match TEXTO | --node ID | --note]"), nil)
+		return emit(stdout, stderr, jsonOut, nil, usageErrK(i18n.CliDateSetUsage), nil)
 	}
 	field, ok := dateFieldsPT[strings.ToLower(pos[1])]
 	if !ok {
-		return emit(stdout, stderr, jsonOut, nil, usageErr("campo %q: due, scheduled, start, end, date, time, remind ou recurrence", pos[1]), nil)
+		return emit(stdout, stderr, jsonOut, nil, usageErrK(i18n.CliDateBadField, pos[1]), nil)
 	}
 	raw := strings.Join(pos[2:], " ")
 	var value any
@@ -774,13 +789,13 @@ func runDateCmd(args []string, stdout, stderr io.Writer) int {
 		d, rest, _ := strings.Cut(raw, " ")
 		v, ok := parseDateWord(d, now)
 		if !ok {
-			return emit(stdout, stderr, jsonOut, nil, usageErr("lembrete: data inválida %q", d), nil)
+			return emit(stdout, stderr, jsonOut, nil, usageErrK(i18n.CliDateBadRemind, d), nil)
 		}
 		value = strings.TrimSpace(v + " " + rest)
 	default:
 		v, ok := parseDateWord(raw, now)
 		if !ok {
-			return emit(stdout, stderr, jsonOut, nil, usageErr("data inválida %q (hoje, amanhã, +3d, 25/12, 2026-12-25)", raw), nil)
+			return emit(stdout, stderr, jsonOut, nil, usageErrK(i18n.CliErrBadDate, raw), nil)
 		}
 		value = v
 	}
@@ -818,7 +833,7 @@ func dateTarget(t *opTarget, line int, match, node string, note bool) (map[strin
 	case node != "":
 		return map[string]any{"node": node}, nil
 	case line == 0 && match == "":
-		return nil, usageErr("diga qual item: --line N, --match TEXTO, --node ID (canvas) ou --note")
+		return nil, usageErrK(i18n.CliDateWhichItem)
 	}
 	res, _, cerr := runOp("note.read", map[string]any{}, t)
 	if cerr != nil {
@@ -831,7 +846,7 @@ func dateTarget(t *opTarget, line int, match, node string, note bool) (map[strin
 	low := strings.ToLower(match)
 	if nr.Kind == "board" {
 		if line > 0 {
-			return nil, usageErr("em quadros use --match TEXTO")
+			return nil, usageErrK(i18n.CliDateBoardsMatch)
 		}
 		res, _, cerr := runOp("board.read", map[string]any{}, t)
 		if cerr != nil {
@@ -857,7 +872,7 @@ func dateTarget(t *opTarget, line int, match, node string, note bool) (map[strin
 		return pickOne(hits, match)
 	}
 	if nr.Kind == "canvas" {
-		return nil, usageErr("em canvas use --node ID (lumi op canvas.read)")
+		return nil, usageErrK(i18n.CliDateCanvasNode)
 	}
 	res, _, cerr = runOp("note.outline", map[string]any{}, t)
 	if cerr != nil {
@@ -879,7 +894,7 @@ func dateTarget(t *opTarget, line int, match, node string, note bool) (map[strin
 	}
 	what := match
 	if line > 0 {
-		what = "linha " + strconv.Itoa(line)
+		what = i18n.T(i18n.CliDatesLineN, line)
 	}
 	return pickOne(hits, what)
 }
@@ -887,7 +902,7 @@ func dateTarget(t *opTarget, line int, match, node string, note bool) (map[strin
 func pickOne(hits []map[string]any, what string) (map[string]any, *cliErr) {
 	switch len(hits) {
 	case 0:
-		return nil, newCliErr("stale_address", "nenhuma tarefa ou cartão em "+quote(what), nil)
+		return nil, newCliErrK("stale_address", i18n.CliDatesNoItemAt, nil, quote(what))
 	case 1:
 		a := hits[0]
 		if id, _ := a["id"].(string); id == "" {
@@ -895,7 +910,7 @@ func pickOne(hits []map[string]any, what string) (map[string]any, *cliErr) {
 		}
 		return a, nil
 	}
-	return nil, newCliErr("ambiguous", fmt.Sprintf("%d itens correspondem a %s; seja mais específico", len(hits), quote(what)), nil)
+	return nil, newCliErrK("ambiguous", i18n.CliDatesAmbiguous, nil, len(hits), quote(what))
 }
 
 // ---- calendar tokens ---------------------------------------------------------------
@@ -926,7 +941,7 @@ func runCalendarCmd(args []string, stdout, stderr io.Writer) int {
 		case "--json":
 		case "--book", "--name", "--server", "--account":
 			if i+1 >= len(args) {
-				return emit(stdout, stderr, jsonOut, nil, usageErr("%s precisa de um valor", a), nil)
+				return emit(stdout, stderr, jsonOut, nil, usageErrK(i18n.CliErrFlagNeedsValuePT, a), nil)
 			}
 			i++
 			switch a {
@@ -941,7 +956,7 @@ func runCalendarCmd(args []string, stdout, stderr io.Writer) int {
 			}
 		default:
 			if strings.HasPrefix(a, "--") {
-				return emit(stdout, stderr, jsonOut, nil, usageErr("opção desconhecida %s", a), nil)
+				return emit(stdout, stderr, jsonOut, nil, usageErrK(i18n.CliErrUnknownOptS, a), nil)
 			}
 			rest = append(rest, a)
 		}
@@ -951,7 +966,7 @@ func runCalendarCmd(args []string, stdout, stderr io.Writer) int {
 		b, cerr := aiBook(r)
 		if cerr != nil {
 			if cerr.Code == "usage" {
-				cerr = usageErr("o livro %s é local: o calendário ICS é servido pelo servidor do livro", quote(r))
+				cerr = usageErrK(i18n.CliCalLocalBook, quote(r))
 			}
 			return emit(stdout, stderr, jsonOut, nil, cerr, nil)
 		}
@@ -965,7 +980,7 @@ func runCalendarCmd(args []string, stdout, stderr io.Writer) int {
 	switch verb {
 	case "create":
 		if len(bs) == 0 {
-			return emit(stdout, stderr, jsonOut, nil, usageErr("diga os livros: --book B [--book B2]"), nil)
+			return emit(stdout, stderr, jsonOut, nil, usageErrK(i18n.CliCalWhichBooks), nil)
 		}
 		ids := make([]string, len(bs))
 		for i, b := range bs {
@@ -982,8 +997,8 @@ func runCalendarCmd(args []string, stdout, stderr io.Writer) int {
 		feed := strings.TrimRight(s.server, "/") + out.Path
 		data := map[string]any{"url": feed, "webcal": webcalURL(feed), "calendar": out.Calendar}
 		return emit(stdout, stderr, jsonOut, data, nil, func(w io.Writer) {
-			fmt.Fprintf(w, "calendário %q criado (%s)\n", out.Calendar.Name, out.Calendar.Prefix+"…")
-			fmt.Fprintln(w, "assine esta URL no Calendário da Apple, Google ou Outlook (ela não aparece de novo):")
+			fmt.Fprintf(w, i18n.T(i18n.CliCalCreated), out.Calendar.Name, out.Calendar.Prefix+"…")
+			fmt.Fprintln(w, i18n.T(i18n.CliCalSubscribe))
 			fmt.Fprintln(w, "  "+feed)
 			fmt.Fprintln(w, "  "+webcalURL(feed))
 		})
@@ -996,13 +1011,13 @@ func runCalendarCmd(args []string, stdout, stderr io.Writer) int {
 		}
 		return emit(stdout, stderr, jsonOut, map[string]any{"calendars": out.Calendars}, nil, func(w io.Writer) {
 			if len(out.Calendars) == 0 {
-				fmt.Fprintln(w, "Nenhum calendário.")
+				fmt.Fprintln(w, i18n.T(i18n.CliCalNone))
 				return
 			}
 			for _, c := range out.Calendars {
-				state := "ativo"
+				state := i18n.T(i18n.CliCalActive)
 				if c.RevokedAt != nil {
-					state = "revogado"
+					state = i18n.T(i18n.CliCalRevoked)
 				}
 				var bn []string
 				for _, id := range c.Books {
@@ -1013,13 +1028,13 @@ func runCalendarCmd(args []string, stdout, stderr io.Writer) int {
 		})
 	case "revoke":
 		if len(rest) != 1 {
-			return emit(stdout, stderr, jsonOut, nil, usageErr("uso: lumi calendar token revoke <id>"), nil)
+			return emit(stdout, stderr, jsonOut, nil, usageErrK(i18n.CliCalRevokeUsage), nil)
 		}
 		if cerr := aiCall(s, http.MethodDelete, "/api/calendars/"+rest[0], nil, nil); cerr != nil {
 			return emit(stdout, stderr, jsonOut, nil, cerr, nil)
 		}
 		return emit(stdout, stderr, jsonOut, map[string]any{"revoked": rest[0]}, nil, func(w io.Writer) {
-			fmt.Fprintln(w, "calendário revogado: a URL parou de funcionar")
+			fmt.Fprintln(w, i18n.T(i18n.CliCalRevokedDone))
 		})
 	}
 	return emit(stdout, stderr, jsonOut, nil, usageErr("lumi calendar token create|list|revoke"), nil)

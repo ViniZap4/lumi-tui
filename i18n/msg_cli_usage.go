@@ -276,7 +276,7 @@ Behaviour:
   lumi daily [date] [--book B] [--template T] [--json]
   lumi date set <book>/<note> <field> <value|nenhum> [--line N | --match TEXT | --node ID | --note] [--json]
       fields: due, scheduled, start, end, date, time, remind, recurrence
-      dates: today, tomorrow, yesterday, +3d, 12/25, 2026-12-25
+      dates: today, tomorrow, yesterday, +3d, 25/12 (day/month), 2026-12-25
   lumi calendar token create --book B [--book B2] [--name N] [--json]
   lumi calendar token list [--server URL] [--json]
   lumi calendar token revoke <id> [--server URL]
