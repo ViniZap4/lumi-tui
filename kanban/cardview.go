@@ -9,6 +9,7 @@ package kanban
 // note text keeps the tokens.
 
 import (
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"sort"
 	"strconv"
 	"strings"
@@ -57,8 +58,6 @@ type CardView struct {
 var hidden = map[string]bool{"due": true, "time": true, "priority": true, "tag": true, "assignee": true,
 	"est": true, "created": true, "done": true, "id": true, "cancelled": true}
 
-var months = [...]string{"jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"}
-
 func parseDay(s string) (time.Time, bool) {
 	t, err := time.Parse("2006-01-02", s)
 	return t, err == nil
@@ -76,27 +75,24 @@ func DayDiff(today, date string) int {
 }
 
 // DueLabel is "hoje", "amanhã", "ontem" or "12 dez" (with the year when
-// it differs from today's).
+// it differs from today's), in the UI language ("today", "Dec 12").
 func DueLabel(today, date string) string {
 	switch DayDiff(today, date) {
 	case 0:
 		if _, ok := parseDay(date); ok {
-			return "hoje"
+			return i18n.DayLabel(0)
 		}
-	case 1:
-		return "amanhã"
-	case -1:
-		return "ontem"
+	case 1, -1:
+		return i18n.DayLabel(DayDiff(today, date))
 	}
 	d, ok := parseDay(date)
 	if !ok {
 		return date
 	}
-	s := strconv.Itoa(d.Day()) + " " + months[d.Month()-1]
 	if len(today) >= 4 && date[:4] != today[:4] {
-		s += " " + date[:4]
+		return i18n.DayMonthYear(d)
 	}
-	return s
+	return i18n.DayMonth(d)
 }
 
 // DueTone is overdue when past and not done, soon within 2 days.
@@ -125,21 +121,20 @@ func Initials(user string) string {
 
 func pts(n float64) string {
 	s := strconv.FormatFloat(n, 'f', -1, 64)
-	s = strings.Replace(s, ".", ",", 1)
+	s = strings.Replace(s, ".", i18n.T(i18n.KbDecimalSep), 1)
 	if n == 1 {
-		return s + " pt"
+		return i18n.N(i18n.KbPoints, 1, s)
 	}
-	return s + " pts"
+	return i18n.N(i18n.KbPoints, 2, s)
 }
 
-// RecurLabel is a recurrence rule in pt-BR ("toda semana", "a cada 2
-// dias", "seg, sex"); the rule as written when it does not parse.
+// RecurLabel is a recurrence rule in the UI language ("toda semana",
+// "a cada 2 dias", "seg, sex"); the rule as written when it does not parse.
 func RecurLabel(rule string) string {
 	r, ok := ops.ParseRecurrence(rule)
 	if !ok {
 		return rule
 	}
-	wd := [...]string{"dom", "seg", "ter", "qua", "qui", "sex", "sáb"}
 	var s string
 	if len(r.Weekdays) > 0 {
 		weekend := false
@@ -149,25 +144,25 @@ func RecurLabel(rule string) string {
 			}
 		}
 		if len(r.Weekdays) == 5 && !weekend {
-			s = "dias úteis"
+			s = i18n.T(i18n.KbWeekdays)
 		} else {
 			names := make([]string, len(r.Weekdays))
 			for i, w := range r.Weekdays {
-				names[i] = wd[w]
+				names[i] = i18n.WeekdayShort(w)
 			}
 			s = strings.Join(names, ", ")
 		}
 	} else {
-		one := map[string]string{"day": "todo dia", "week": "toda semana", "month": "todo mês", "year": "todo ano"}
-		many := map[string]string{"day": "dias", "week": "semanas", "month": "meses", "year": "anos"}
+		one := map[string]i18n.Key{"day": i18n.KbEveryDay, "week": i18n.KbEveryWeek, "month": i18n.KbEveryMonth, "year": i18n.KbEveryYear}
+		many := map[string]i18n.Key{"day": i18n.KbEveryNDays, "week": i18n.KbEveryNWeeks, "month": i18n.KbEveryNMonths, "year": i18n.KbEveryNYears}
 		if r.Every == 1 {
-			s = one[r.Unit]
+			s = i18n.T(one[r.Unit])
 		} else {
-			s = "a cada " + strconv.Itoa(r.Every) + " " + many[r.Unit]
+			s = i18n.T(many[r.Unit], r.Every)
 		}
 	}
 	if r.WhenDone {
-		s += ", ao concluir"
+		s += i18n.T(i18n.KbWhenDone)
 	}
 	return s
 }
@@ -256,13 +251,13 @@ func View(text string, done bool, today string) CardView {
 			label += " · " + tm
 		}
 		v.Chips = append(v.Chips, Chip{Kind: ChipDue, Label: label, Value: due, Tone: DueTone(today, due, done),
-			Title: strings.TrimSpace("Prazo: " + due + " " + tm)})
+			Title: strings.TrimSpace(i18n.T(i18n.KbTitleDue, due+" "+tm))})
 	}
 	if dl.Scheduled != "" {
-		v.Chips = append(v.Chips, Chip{Kind: ChipScheduled, Label: DueLabel(today, dl.Scheduled), Value: dl.Scheduled, Title: "Agendado: " + dl.Scheduled})
+		v.Chips = append(v.Chips, Chip{Kind: ChipScheduled, Label: DueLabel(today, dl.Scheduled), Value: dl.Scheduled, Title: i18n.T(i18n.KbTitleScheduled, dl.Scheduled)})
 	}
 	if dl.Start != "" {
-		v.Chips = append(v.Chips, Chip{Kind: ChipStart, Label: DueLabel(today, dl.Start), Value: dl.Start, Title: "Início: " + dl.Start})
+		v.Chips = append(v.Chips, Chip{Kind: ChipStart, Label: DueLabel(today, dl.Start), Value: dl.Start, Title: i18n.T(i18n.KbTitleStart, dl.Start)})
 	}
 	if r := dl.Remind; r != "" {
 		at := "09:00"
@@ -274,20 +269,20 @@ func View(text string, done bool, today string) CardView {
 		if d == due {
 			label = at
 		}
-		v.Chips = append(v.Chips, Chip{Kind: ChipRemind, Label: label, Value: r, Title: "Lembrete: " + r})
+		v.Chips = append(v.Chips, Chip{Kind: ChipRemind, Label: label, Value: r, Title: i18n.T(i18n.KbTitleRemind, r)})
 	}
 	if dl.Recurrence != "" {
-		v.Chips = append(v.Chips, Chip{Kind: ChipRecur, Label: RecurLabel(dl.Recurrence), Value: dl.Recurrence, Title: "Repete: " + dl.Recurrence})
+		v.Chips = append(v.Chips, Chip{Kind: ChipRecur, Label: RecurLabel(dl.Recurrence), Value: dl.Recurrence, Title: i18n.T(i18n.KbTitleRepeats, dl.Recurrence)})
 	}
 	if prio != "" {
 		n := strings.TrimPrefix(prio, "p")
-		v.Chips = append(v.Chips, Chip{Kind: ChipPriority, Label: "P" + n, Value: prio, Title: "Prioridade " + n})
+		v.Chips = append(v.Chips, Chip{Kind: ChipPriority, Label: "P" + n, Value: prio, Title: i18n.T(i18n.KbTitlePriority, n)})
 	}
 	for _, t := range tags {
 		v.Chips = append(v.Chips, Chip{Kind: ChipTag, Label: t, Value: t, Title: "#" + t})
 	}
 	if est != nil {
-		v.Chips = append(v.Chips, Chip{Kind: ChipEst, Label: pts(*est), Value: strconv.FormatFloat(*est, 'f', -1, 64), Title: "Estimativa: " + pts(*est)})
+		v.Chips = append(v.Chips, Chip{Kind: ChipEst, Label: pts(*est), Value: strconv.FormatFloat(*est, 'f', -1, 64), Title: i18n.T(i18n.KbTitleEstimate, pts(*est))})
 	}
 	for _, u := range users {
 		v.Chips = append(v.Chips, Chip{Kind: ChipAssignee, Label: Initials(u), Value: u, Title: "@" + u})

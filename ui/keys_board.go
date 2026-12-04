@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"path/filepath"
 	"strings"
 
@@ -115,10 +116,10 @@ func (m Model) boardFold(p *notePane, b *kanban.Board) (tea.Model, tea.Cmd) {
 	}
 	if p.bv.collapsed[t] {
 		delete(p.bv.collapsed, t)
-		m.statusMsg = "coluna aberta"
+		m.statusMsg = i18n.T(i18n.BoardLaneUnfolded)
 	} else {
 		p.bv.collapsed[t] = true
-		m.statusMsg = "coluna dobrada · za abre"
+		m.statusMsg = i18n.T(i18n.BoardLaneFolded)
 	}
 	return m, nil
 }
@@ -135,7 +136,7 @@ func (m Model) boardPeek(p *notePane, b *kanban.Board, follow bool) (tea.Model, 
 	if mm, ok := m.openCardDetail(p, b); ok {
 		return mm, nil
 	}
-	m.statusMsg = "nenhum cartão em foco"
+	m.statusMsg = i18n.T(i18n.BoardNoCardFocus)
 	return m, nil
 }
 
@@ -256,7 +257,7 @@ func (m Model) updateBoard(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				return m, cmd
 			}
 		}
-		m.statusMsg = "cancelado"
+		m.statusMsg = i18n.T(i18n.BoardCancelled)
 		return m, nil
 	}
 	if p.bpending == "d" {
@@ -299,7 +300,7 @@ func (m Model) updateBoard(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m.boardMove(p, b, "up")
 	case "a", "o", "O":
 		if ncol == 0 {
-			m.statusMsg = "crie uma coluna com A"
+			m.statusMsg = i18n.T(i18n.BoardCreateLaneFirst)
 			return m, nil
 		}
 		p.binput, p.bvalue = map[string]string{"a": "card", "o": "cardafter", "O": "cardbefore"}[key], ""
@@ -347,17 +348,17 @@ func (m Model) updateBoard(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		// Esc / q with nothing pending: back to Reading
 		p.bedit = false
-		m.statusMsg = "vista: " + p.modeLabel()
+		m.statusMsg = i18n.T(i18n.BoardViewIs, p.modeLabel())
 		return m, nil
 	case "u", "ctrl+r":
 		// undo / redo the last board change (the buffer keeps the history)
 		before := p.buf.eng.Gen()
 		p.buf.eng.Feed(key)
 		if p.buf.eng.Gen() != before {
-			m.statusMsg = map[string]string{"u": "desfeito", "ctrl+r": "refeito"}[key]
+			m.statusMsg = i18n.T(map[string]i18n.Key{"u": i18n.BoardUndone, "ctrl+r": i18n.BoardRedone}[key])
 			return m, m.saveBuffer(p.buf)
 		}
-		m.statusMsg = map[string]string{"u": "nada a desfazer", "ctrl+r": "nada a refazer"}[key]
+		m.statusMsg = i18n.T(map[string]i18n.Key{"u": i18n.BoardNothingUndo, "ctrl+r": i18n.BoardNothingRedo}[key])
 		return m, nil
 	}
 	if mm, cmd, ok := m.commonNoteKey(key); ok {
@@ -374,11 +375,11 @@ func (p *notePane) modeLabel() string {
 	switch p.view {
 	case viewBoard:
 		if p.bedit {
-			return "quadro · edição"
+			return i18n.T(i18n.BoardModeEdit)
 		}
-		return "quadro · leitura"
+		return i18n.T(i18n.BoardModeRead)
 	case viewCanvas:
-		return "canvas · leitura"
+		return i18n.T(i18n.CanvasModeRead)
 	}
 	return p.view.String()
 }
@@ -395,7 +396,7 @@ func (p *notePane) cardLinks(b *kanban.Board) []noteLink {
 
 // readOnlyHint is shown when a key would change a board's text in
 // Reading (moves and done are explicit gestures and work there).
-const readOnlyHint = "leitura: texto, cartões novos e exclusões ficam na edição — i edita"
+var readOnlyHint = i18n.BoardReadOnlyHint
 
 // updateBoardReading: the board in Reading — navigate, filter, follow
 // links, K cards, and the explicit gestures (owner 2026-12-02): move a
@@ -406,7 +407,7 @@ func (m Model) updateBoardReading(p *notePane, b *kanban.Board, key string) (tea
 		m.notePrefix = ""
 		ls := p.cardLinks(b)
 		if len(ls) == 0 {
-			m.statusMsg = "nenhum link neste cartão"
+			m.statusMsg = i18n.T(i18n.BoardNoLinkInCard)
 			return m, nil
 		}
 		if key == "x" {
@@ -486,7 +487,7 @@ func (m Model) updateBoardReading(p *notePane, b *kanban.Board, key string) (tea
 		return m.boardMove(p, b, "down")
 	case "i", "e":
 		p.bedit = true
-		m.statusMsg = "vista: " + p.modeLabel() + " (Esc volta à leitura)"
+		m.statusMsg = i18n.T(i18n.BoardViewEscBack, p.modeLabel())
 		return m, nil
 	case "/":
 		p.binput, p.bvalue = "filter", p.bfilter
@@ -501,11 +502,11 @@ func (m Model) updateBoardReading(p *notePane, b *kanban.Board, key string) (tea
 		return m.openCardLink(p, b, "vsplit")
 	case "u":
 		// E8: u is not undo in Reading; say where undo lives
-		m.statusMsg = "desfazer fica na edição: i e depois u"
+		m.statusMsg = i18n.T(i18n.BoardUndoInEdit)
 		return m, nil
 	case "a", "A", "d", "D", "O", "r", "<", ">":
 		// Space is the leader in Reading too (SPEC-KEYMAP §3.1)
-		m.statusMsg = readOnlyHint
+		m.statusMsg = i18n.T(readOnlyHint)
 		return m, nil
 	}
 	if mm, cmd, ok := m.commonNoteKey(key); ok {
@@ -569,7 +570,7 @@ func (m Model) updateCanvas(key string) (tea.Model, tea.Cmd) {
 		case "O":
 			m.notePrefix = ""
 			cs.outline = !cs.outline
-			m.statusMsg = map[bool]string{true: "canvas: contorno (gO desenha)", false: "canvas: desenho (gO contorno)"}[cs.outline]
+			m.statusMsg = i18n.T(map[bool]i18n.Key{true: i18n.CanvasOutlineOn, false: i18n.CanvasDrawingOn}[cs.outline])
 			return m, nil
 		}
 	}
@@ -632,7 +633,7 @@ func (m Model) updateCanvas(key string) (tea.Model, tea.Cmd) {
 		if n := canvas.Nearest(c.Nodes, cur, key[0]); n >= 0 {
 			p.focusNode(n)
 		} else {
-			m.statusMsg = "nenhum nó " + map[string]string{"h": "à esquerda", "l": "à direita", "j": "abaixo", "k": "acima"}[key]
+			m.statusMsg = i18n.T(map[string]i18n.Key{"h": i18n.CanvasNoNodeLeft, "l": i18n.CanvasNoNodeRight, "j": i18n.CanvasNoNodeBelow, "k": i18n.CanvasNoNodeAbove}[key])
 		}
 		return m, nil
 	case "left":
@@ -676,12 +677,12 @@ func (m Model) updateCanvas(key string) (tea.Model, tea.Cmd) {
 	case "esc":
 		if !cs.nosel && p.canvasFocus() >= 0 {
 			cs.nosel = true
-			m.statusMsg = "sem seleção · hjkl movem a vista · Tab seleciona"
+			m.statusMsg = i18n.T(i18n.CanvasNoSelection)
 			return m, nil
 		}
 	case "i", "e":
 		// Edit is the app / web canvas; the TUI has Reading and Source
-		m.statusMsg = "editar o canvas: no app ou na web · zv / :source mostra o JSON"
+		m.statusMsg = i18n.T(i18n.CanvasEditElsewhere)
 		return m, nil
 	}
 	if mm, cmd, ok := m.commonNoteKey(key); ok {
@@ -696,7 +697,7 @@ func (m Model) canvasActivate(p *notePane) (tea.Model, tea.Cmd) {
 	c, _, _ := p.canvasDoc()
 	i := p.canvasFocus()
 	if i < 0 {
-		m.statusMsg = "nada selecionado · Tab seleciona um nó"
+		m.statusMsg = i18n.T(i18n.CanvasNothingSelected)
 		return m, nil
 	}
 	n := c.Nodes[i]
@@ -706,7 +707,7 @@ func (m Model) canvasActivate(p *notePane) (tea.Model, tea.Cmd) {
 	case "group":
 		p.cv.placed = true
 		p.cv.fit(n.Rect(), canvasZoomMax)
-		m.statusMsg = "grupo: " + p.canvasNodeTitle(n) + " · 0 enquadra tudo"
+		m.statusMsg = i18n.T(i18n.CanvasGroupFit, p.canvasNodeTitle(n))
 		return m, nil
 	}
 	return m.canvasPeek(p)
@@ -718,7 +719,7 @@ func (m Model) canvasPeek(p *notePane) (tea.Model, tea.Cmd) {
 	c, _, _ := p.canvasDoc()
 	i := p.canvasFocus()
 	if i < 0 {
-		m.statusMsg = "nada selecionado · Tab seleciona um nó"
+		m.statusMsg = i18n.T(i18n.CanvasNothingSelected)
 		return m, nil
 	}
 	n := c.Nodes[i]
@@ -731,7 +732,7 @@ func (m Model) canvasPeek(p *notePane) (tea.Model, tea.Cmd) {
 				return m, nil
 			}
 		}
-		m.statusMsg = "arquivo não encontrado: " + n.File
+		m.statusMsg = i18n.T(i18n.CanvasFileNotFound, n.File)
 		return m, nil
 	case "link":
 		return m.openHover(p, noteLink{target: n.URL, external: true})
@@ -752,12 +753,12 @@ func (m Model) openCanvasNode(p *notePane, how string) (Model, tea.Cmd) {
 	case n.Type == "file" && n.File != "":
 		abs := filepath.Join(m.rootDir, filepath.FromSlash(n.File))
 		if !pathIsInsideVault(m.rootDir, abs) {
-			m.statusMsg = "arquivo fora do livro: " + n.File
+			m.statusMsg = i18n.T(i18n.CanvasFileOutside, n.File)
 			return m, nil
 		}
 		note, err := filesystem.ReadNote(abs)
 		if err != nil {
-			m.statusMsg = "arquivo não encontrado: " + n.File
+			m.statusMsg = i18n.T(i18n.CanvasFileNotFound, n.File)
 			return m, nil
 		}
 		m.syncFocusOut()
@@ -768,9 +769,9 @@ func (m Model) openCanvasNode(p *notePane, how string) (Model, tea.Cmd) {
 		return m, cmd
 	case n.URL != "":
 		openURLFn(n.URL)
-		m.statusMsg = "aberto no navegador"
+		m.statusMsg = i18n.T(i18n.CanvasOpenedBrowser)
 	default:
-		m.statusMsg = "⏎ abre nós de arquivo"
+		m.statusMsg = i18n.T(i18n.CanvasEnterOpensFiles)
 	}
 	return m, nil
 }

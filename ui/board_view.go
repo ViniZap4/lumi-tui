@@ -11,6 +11,7 @@ package ui
 
 import (
 	"fmt"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"path"
 	"regexp"
 	"strings"
@@ -184,11 +185,11 @@ func (m Model) renderBoard(p *notePane, w, h int) []string {
 	dim := lipgloss.NewStyle().Foreground(t.TextDim)
 	p.bv.hits = p.bv.hits[:0]
 	if len(b.Columns) == 0 {
-		msg := "Quadro vazio — i e depois A cria uma coluna."
+		msg := i18n.T(i18n.BoardEmptyHintRead)
 		if p.bedit {
-			msg = "Quadro vazio — A cria uma coluna."
+			msg = i18n.T(i18n.BoardEmptyHintEdit)
 		}
-		out := []string{"", "  " + lipgloss.NewStyle().Bold(true).Render("Quadro vazio"), "  " + dim.Render(strings.TrimPrefix(msg, "Quadro vazio — "))}
+		out := []string{"", "  " + lipgloss.NewStyle().Bold(true).Render(i18n.T(i18n.BoardEmpty)), "  " + dim.Render(msg)}
 		if p.binput != "" {
 			out = append(fitBlock(out, w, max(0, h-1)), m.boardFooter(p, b, w, 0, 0))
 		}
@@ -289,7 +290,7 @@ func (m Model) laneHeader(p *notePane, b *kanban.Board, c, cw int) []string {
 	}
 	title := col.Title
 	if title == "" {
-		title = "(sem título)"
+		title = i18n.T(i18n.BoardUntitled)
 	}
 	if col.Complete {
 		title = "✓ " + title
@@ -553,12 +554,12 @@ func (m Model) renderLane(p *notePane, b *kanban.Board, c, x, cw, h int) []strin
 		spans = append(spans, span{y0, len(lines)})
 	}
 	if len(vis) == 0 {
-		hint := "vazio"
+		hint := i18n.T(i18n.BoardLaneEmptyShort)
 		switch {
 		case p.bfilter != "" && len(col.Cards) > 0:
-			hint = "nada com «" + truncate(p.bfilter, cw-12) + "»"
+			hint = i18n.T(i18n.BoardNoMatch, truncate(p.bfilter, cw-12))
 		case p.bedit:
-			hint = "vazio · a cria um cartão"
+			hint = i18n.T(i18n.BoardLaneEmpty)
 		}
 		lines = append(lines, dim.Render(" "+strings.Repeat(pick(asciiOnly(), "-", "╌"), max(1, cw-2))), dim.Render(truncate("  "+hint, cw)))
 	}
@@ -589,10 +590,10 @@ func (m Model) renderLane(p *notePane, b *kanban.Board, c, x, cw, h int) []strin
 		}
 		pre, post := "", ""
 		if scroll > 0 {
-			pre = dim.Render(truncate(fmt.Sprintf("  %s %d acima", pick(asciiOnly(), "^", "▴"), above), cw))
+			pre = dim.Render(truncate(i18n.T(i18n.BoardAbove, pick(asciiOnly(), "^", "▴"), above), cw))
 		}
 		if scroll+inner < len(lines) {
-			post = dim.Render(truncate(fmt.Sprintf("  %s %d abaixo", pick(asciiOnly(), "v", "▾"), below), cw))
+			post = dim.Render(truncate(i18n.T(i18n.BoardBelow, pick(asciiOnly(), "v", "▾"), below), cw))
 		}
 		win := lines[scroll:min(len(lines), scroll+inner)]
 		lines = append(append([]string{pre}, win...), post)
@@ -619,19 +620,19 @@ func (m Model) boardFooter(p *notePane, b *kanban.Board, w, start, end int) stri
 	left := ""
 	switch {
 	case p.binput != "":
-		label := map[string]string{"card": "novo cartão", "cardafter": "novo cartão", "cardbefore": "novo cartão", "edit": "editar", "column": "nova coluna", "rename": "renomear coluna", "filter": "filtro"}[p.binput]
+		label := i18n.T(map[string]i18n.Key{"card": i18n.BoardInNewCard, "cardafter": i18n.BoardInNewCard, "cardbefore": i18n.BoardInNewCard, "edit": i18n.BoardInEdit, "column": i18n.BoardInNewLane, "rename": i18n.BoardInRenameLane, "filter": i18n.BoardInFilter}[p.binput])
 		left = lipgloss.NewStyle().Foreground(t.Primary).Bold(true).Render(" "+label+" › ") + p.bvalue + lipgloss.NewStyle().Foreground(t.Accent).Render("▏")
 		return padVisual(left, w)
 	case p.bconfirm:
-		left = lipgloss.NewStyle().Foreground(t.Warning).Bold(true).Render(" apagar este cartão? y/n")
+		left = lipgloss.NewStyle().Foreground(t.Warning).Bold(true).Render(i18n.T(i18n.BoardConfirmDelete))
 	case p.bfilter != "":
-		left = lipgloss.NewStyle().Foreground(t.Accent).Render(" filtro: " + p.bfilter + "  (Esc limpa)")
+		left = lipgloss.NewStyle().Foreground(t.Accent).Render(i18n.T(i18n.BoardFilterOn, p.bfilter))
 	case p.bv.drag != nil:
-		left = lipgloss.NewStyle().Foreground(t.Accent).Render(" solte o cartão na coluna de destino")
+		left = lipgloss.NewStyle().Foreground(t.Accent).Render(i18n.T(i18n.BoardDropHint))
 	case !p.bedit:
-		left = dim.Render(" leitura · ⏎ K detalhes · H L J move · x conclui · i edita")
+		left = dim.Render(i18n.T(i18n.BoardFootRead))
 	default:
-		left = dim.Render(" edição · a o O novo · ⏎ i edita · dd apaga · r renomeia · Esc leitura")
+		left = dim.Render(i18n.T(i18n.BoardFootEdit))
 	}
 	var right []string
 	if len(b.Columns) > 0 && p.bcol < len(b.Columns) {
@@ -640,11 +641,11 @@ func (m Model) boardFooter(p *notePane, b *kanban.Board, w, start, end int) stri
 			right = append(right, fmt.Sprintf("%d/%d", min(p.bcard+1, len(vis)), len(vis)))
 		}
 		if end-start < len(b.Columns) {
-			right = append(right, fmt.Sprintf("colunas %d–%d de %d", start+1, end, len(b.Columns)))
+			right = append(right, i18n.T(i18n.BoardLanesOf, start+1, end, len(b.Columns)))
 		}
 	}
 	if b.Archived > 0 {
-		right = append(right, fmt.Sprintf("arquivo %d", b.Archived))
+		right = append(right, i18n.T(i18n.BoardArchived, b.Archived))
 	}
 	r := dim.Render(strings.Join(right, " · ") + " ")
 	gap := w - lipgloss.Width(left) - lipgloss.Width(r)

@@ -30,6 +30,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/vinizap/lumi/tui-client/filesystem"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"github.com/vinizap/lumi/tui-client/theme"
 )
 
@@ -103,7 +104,7 @@ func (m Model) openCalendar(id string, split bool) (Model, tea.Cmd) {
 	}
 	m.showPalette, m.showHelp, m.showSearch = false, false, false
 	if Services.Agenda == nil {
-		return m, m.showToast("agenda indisponível", ToastInfo, 2*time.Second)
+		return m, m.showToast(i18n.T(i18n.CalUnavailable), ToastInfo, 2*time.Second)
 	}
 	if m.viewMode == ViewSolo && m.solo != nil {
 		m.solo.mode = mode
@@ -154,7 +155,7 @@ func (m Model) closeCal(cv *calView) (Model, tea.Cmd) {
 	}
 	if p := m.calPane(cv); p != nil {
 		p.cal = nil
-		m.statusMsg = "vista: " + p.modeLabel()
+		m.statusMsg = i18n.T(i18n.CalViewIs, p.modeLabel())
 	}
 	return m, m.shapeCmd()
 }
@@ -515,9 +516,9 @@ func (m Model) calKey(cv *calView, key string) (Model, tea.Cmd, bool) {
 		cv.allBooks = !cv.allBooks
 		cv.sel, cv.agCur = -1, 0
 		if cv.allBooks {
-			m.statusMsg = "todos os livros"
+			m.statusMsg = i18n.T(i18n.CalAllBooks)
 		} else {
-			m.statusMsg = "só " + cv.book
+			m.statusMsg = i18n.T(i18n.CalOnlyBook, cv.book)
 		}
 		return m, nil, true
 	case "tab", "shift+tab":
@@ -533,7 +534,7 @@ func (m Model) calKey(cv *calView, key string) (Model, tea.Cmd, bool) {
 		}
 		list := cv.dayItems(dayStr(cv.anchor))
 		if len(list) == 0 {
-			m.statusMsg = "nenhum item neste dia"
+			m.statusMsg = i18n.T(i18n.CalNoItemDay)
 			return m, nil, true
 		}
 		if key == "tab" {
@@ -558,7 +559,7 @@ func (m Model) calKey(cv *calView, key string) (Model, tea.Cmd, bool) {
 		return m, m.calDaily(cv, split), true
 	case "a":
 		if Services.AddTask == nil {
-			return m, m.showToast("indisponível neste terminal", ToastInfo, 2*time.Second), true
+			return m, m.showToast(i18n.T(i18n.CalUnavailableTerminal), ToastInfo, 2*time.Second), true
 		}
 		m.showInput, m.inputMode, m.inputValue = true, "caladd", ""
 		return m, nil, true
@@ -566,16 +567,16 @@ func (m Model) calKey(cv *calView, key string) (Model, tea.Cmd, bool) {
 		if it, ok := cv.selItem(); ok {
 			return m, m.toggleCmd(it), true
 		}
-		m.statusMsg = "Tab escolhe um item"
+		m.statusMsg = i18n.T(i18n.CalTabPicks)
 		return m, nil, true
 	case ">", "<":
 		it, ok := cv.selItem()
 		if !ok {
-			m.statusMsg = "Tab escolhe um item"
+			m.statusMsg = i18n.T(i18n.CalTabPicks)
 			return m, nil, true
 		}
 		if it.End != "" || it.Date == "" {
-			m.statusMsg = "itens de vários dias mudam na nota"
+			m.statusMsg = i18n.T(i18n.CalMultiDayInNote)
 			return m, nil, true
 		}
 		d := n
@@ -591,11 +592,11 @@ func (m Model) calKey(cv *calView, key string) (Model, tea.Cmd, bool) {
 	case "+", "=", "-":
 		it, ok := cv.selItem()
 		if !ok {
-			m.statusMsg = "Tab escolhe um item"
+			m.statusMsg = i18n.T(i18n.CalTabPicks)
 			return m, nil, true
 		}
 		if it.Kind == "note" || it.Kind == "daily" {
-			m.statusMsg = "o horário de uma nota muda na nota"
+			m.statusMsg = i18n.T(i18n.CalNoteTimeInNote)
 			return m, nil, true
 		}
 		m0, ok := minutesOf(it.Time)
@@ -608,7 +609,7 @@ func (m Model) calKey(cv *calView, key string) (Model, tea.Cmd, bool) {
 		}
 		v := clamp(m0+step, 0, 24*60-15)
 		target := it.Addr
-		return m, m.itemOpCmd(it, "date.set", map[string]any{"target": target, "field": "time", "value": hhmm(v)}, "Horário: "+hhmm(v)), true
+		return m, m.itemOpCmd(it, "date.set", map[string]any{"target": target, "field": "time", "value": hhmm(v)}, i18n.T(i18n.CalTimeSet, hhmm(v))), true
 	case "/":
 		m.showInput, m.inputMode, m.inputValue = true, "calfilter", cv.filter
 		return m, nil, true
@@ -625,7 +626,7 @@ func (m Model) calKey(cv *calView, key string) (Model, tea.Cmd, bool) {
 		return mm, cmd, true
 	case "f", "F":
 		if len(cv.hintTargets()) == 0 {
-			m.statusMsg = "nada para abrir aqui"
+			m.statusMsg = i18n.T(i18n.CalNothingToOpen)
 			return m, nil, true
 		}
 		cv.hints.start(key == "F")
@@ -669,10 +670,10 @@ func (m Model) calSubmit(mode, value string) (tea.Model, tea.Cmd) {
 	}
 	fn, root := Services.AddTask, cv.root
 	if fn == nil || root == "" {
-		return m, m.showToast("abra um livro primeiro (gb)", ToastInfo, 2*time.Second)
+		return m, m.showToast(i18n.T(i18n.CalOpenBookFirst), ToastInfo, 2*time.Second)
 	}
 	return m, func() tea.Msg {
-		return itemOpMsg{ok: "Tarefa criada", err: fn(root, date, text)}
+		return itemOpMsg{ok: i18n.T(i18n.CalTaskCreated), err: fn(root, date, text)}
 	}
 }
 
@@ -706,7 +707,7 @@ func (m Model) openRelSplit(root, rel string) (Model, tea.Cmd) {
 	}
 	note, err := filesystem.ReadNote(abs)
 	if err != nil || note == nil {
-		return m, m.showToast("nota não encontrada: "+rel, ToastError, 3*time.Second)
+		return m, m.showToast(i18n.T(i18n.CalNoteNotFound, rel), ToastError, 3*time.Second)
 	}
 	m.syncFocusOut()
 	var cmd tea.Cmd
@@ -722,7 +723,7 @@ func (m Model) openRelSplit(root, rel string) (Model, tea.Cmd) {
 // calDaily opens the cursor day's daily note (daily.open).
 func (m Model) calDaily(cv *calView, split bool) tea.Cmd {
 	if Services.DailyAt == nil || cv.root == "" {
-		return m.showToast("nota do dia indisponível", ToastInfo, 2*time.Second)
+		return m.showToast(i18n.T(i18n.CalDailyUnavailable), ToastInfo, 2*time.Second)
 	}
 	fn, root, date := Services.DailyAt, cv.root, dayStr(cv.anchor)
 	return func() tea.Msg {
@@ -742,9 +743,6 @@ func (m Model) onCalDaily(msg calDailyMsg) (tea.Model, tea.Cmd) {
 
 // --- render ---------------------------------------------------------------------------
 
-var weekdaysShort = []string{"dom", "seg", "ter", "qua", "qui", "sex", "sáb"}
-var monthsShort = []string{"jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"}
-
 // renderSolo is the calendar with no note pane.
 func (m Model) renderSolo() string {
 	if m.solo == nil {
@@ -758,15 +756,15 @@ func (cv *calView) calTitle() string {
 	a := cv.anchor
 	switch cv.mode {
 	case calMonth:
-		return "Calendário · " + monthsPT[a.Month()-1] + " de " + itoa(a.Year())
+		return i18n.T(i18n.CalTitleMonth, i18n.MonthYear(a))
 	case calWeek:
 		f := weekStart(a)
 		l := f.AddDate(0, 0, 6)
-		return fmt.Sprintf("Semana · %d %s – %d %s %d", f.Day(), monthsShort[f.Month()-1], l.Day(), monthsShort[l.Month()-1], l.Year())
+		return i18n.T(i18n.CalTitleWeek, i18n.DayMonth(f), i18n.DayMonthYear(l))
 	case calDay:
-		return "Dia · " + weekdaysPT[a.Weekday()] + ", " + itoa(a.Day()) + " de " + monthsPT[a.Month()-1]
+		return i18n.T(i18n.CalTitleDay, i18n.WeekdayDayMonth(a))
 	}
-	return "Agenda · a partir de " + a.Format("02/01")
+	return i18n.T(i18n.CalTitleAgenda, i18n.NumericDayMonth(a))
 }
 
 // renderCal paints cv in w×h.
@@ -774,9 +772,9 @@ func (m Model) renderCal(cv *calView, w, h int, focused bool) []string {
 	t := theme.Current
 	dim := lipgloss.NewStyle().Foreground(t.TextDim)
 	head := lipgloss.NewStyle().Foreground(primaryColor).Bold(true)
-	scope := "livro " + cv.book
+	scope := i18n.T(i18n.CalScopeBook, cv.book)
 	if cv.allBooks || cv.book == "" {
-		scope = "todos os livros"
+		scope = i18n.T(i18n.CalAllBooks)
 	}
 	right := scope
 	if cv.filter != "" {
@@ -786,13 +784,13 @@ func (m Model) renderCal(cv *calView, w, h int, focused bool) []string {
 		right = "24 h · " + right
 	}
 	if cv.loading && !cv.loaded {
-		right = "carregando… · " + right
+		right = i18n.T(i18n.CalLoading) + " · " + right
 	}
 	left := head.Render(" " + cv.calTitle())
 	gap := max(1, w-lipgloss.Width(left)-lipgloss.Width(right)-1)
 	lines := []string{left + strings.Repeat(" ", gap) + dim.Render(truncate(right, max(4, w-lipgloss.Width(left)-2)))}
 	if cv.err != "" {
-		lines = append(lines, lipgloss.NewStyle().Foreground(t.Warning).Render(" agenda indisponível: "+truncate(cv.err, w-24)))
+		lines = append(lines, lipgloss.NewStyle().Foreground(t.Warning).Render(" "+i18n.T(i18n.CalUnavailableErr, truncate(cv.err, w-24))))
 	}
 	body := h - len(lines)
 	switch cv.mode {
@@ -845,7 +843,7 @@ func (m Model) dayList(cv *calView, w, h int) []string {
 	dim := lipgloss.NewStyle().Foreground(t.TextDim)
 	d := dayStr(cv.anchor)
 	list := cv.dayItems(d)
-	out := []string{dim.Render(" " + weekdaysPT[cv.anchor.Weekday()] + ", " + cv.anchor.Format("02/01") + " · " + itemsLabel(len(list)) + "   Tab item · ⏎ abrir · a nova")}
+	out := []string{dim.Render(" " + i18n.WeekdayLong(cv.anchor.Weekday()) + ", " + i18n.NumericDayMonth(cv.anchor) + " · " + itemsLabel(len(list)) + i18n.T(i18n.CalDayListKeys))}
 	for i, it := range list {
 		if len(out) >= h {
 			break
@@ -856,13 +854,10 @@ func (m Model) dayList(cv *calView, w, h int) []string {
 }
 
 func itemsLabel(n int) string {
-	switch n {
-	case 0:
-		return "nada"
-	case 1:
-		return "1 item"
+	if n == 0 {
+		return i18n.T(i18n.CalNothing)
 	}
-	return itoa(n) + " itens"
+	return i18n.N(i18n.CalItemsN, n)
 }
 
 // calItemLine is one item row ("  ☐ 10:00 Título   Livro").
@@ -916,8 +911,8 @@ func (m Model) renderCalMonth(cv *calView, w, h int) []string {
 	today := dayStr(startNow())
 	var out []string
 	hdr := ""
-	for _, wd := range weekdaysShort {
-		hdr += padRight(wd, cellW)
+	for wd := time.Sunday; wd <= time.Saturday; wd++ {
+		hdr += padRight(i18n.WeekdayShort(wd), cellW)
 	}
 	out = append(out, dim.Render(hdr))
 	for wk := 0; wk < weeks; wk++ {
@@ -993,7 +988,7 @@ func (m Model) renderCalWeek(cv *calView, w, h int) []string {
 	hdr := strings.Repeat(" ", gut)
 	for i, d := range days {
 		day := f.AddDate(0, 0, i)
-		lab := padRight(fmt.Sprintf(" %s %d", weekdaysShort[i], day.Day()), colW)
+		lab := padRight(fmt.Sprintf(" %s %d", i18n.WeekdayShort(day.Weekday()), day.Day()), colW)
 		switch {
 		case d == cur:
 			lab = lipgloss.NewStyle().Foreground(t.Background).Background(accentColor).Reverse(mono).Bold(true).Render(lab)
@@ -1046,7 +1041,7 @@ func (m Model) renderCalWeek(cv *calView, w, h int) []string {
 		}
 		return line
 	}
-	out = append(out, row(" dia", -1))
+	out = append(out, row(" "+i18n.T(i18n.CalAllDay), -1))
 	gridH := max(1, h-len(out)-footer)
 	top := lo
 	if cv.hour >= top+gridH {
@@ -1081,10 +1076,10 @@ func (m Model) renderCalDay(cv *calView, w, h int) []string {
 		if i == cv.sel {
 			cursorLine = len(out)
 		}
-		out = append(out, dim.Render(" dia  ")+m.calItemLine(cv, it, i == cv.sel, w-6, false, cv.hintTag(d, i)))
+		out = append(out, dim.Render(" "+padRight(i18n.T(i18n.CalAllDay), 5))+m.calItemLine(cv, it, i == cv.sel, w-6, false, cv.hintTag(d, i)))
 	}
 	if untimed == 0 {
-		out = append(out, dim.Render(" dia   —"))
+		out = append(out, dim.Render(" "+padRight(i18n.T(i18n.CalAllDay), 5)+" —"))
 	}
 	for hr := lo; hr < hi; hr++ {
 		label := fmt.Sprintf(" %02d   ", hr)
@@ -1128,24 +1123,24 @@ func (m Model) renderCalAgenda(cv *calView, w, h int) []string {
 	var out []string
 	if len(rows) == 0 {
 		if cv.loading {
-			return []string{dim.Render("  carregando…")}
+			return []string{dim.Render("  " + i18n.T(i18n.CalLoading))}
 		}
-		return []string{dim.Render("  nada na agenda a partir deste dia")}
+		return []string{dim.Render("  " + i18n.T(i18n.CalAgendaEmpty))}
 	}
 	today := dayStr(startNow())
 	cursorLine, group := 0, ""
 	for i, it := range rows {
 		g := it.Date
 		if it.Overdue && !it.Done && it.Date < today {
-			g = "Atrasadas"
+			g = i18n.T(i18n.CalOverdue)
 		}
 		if g != group {
 			group = g
 			label := g
 			if dd, ok := parseDayLocal(g); ok {
-				label = weekdaysPT[dd.Weekday()] + ", " + dd.Format("02/01")
+				label = i18n.WeekdayLong(dd.Weekday()) + ", " + i18n.NumericDayMonth(dd)
 				if g == today {
-					label = "Hoje · " + label
+					label = i18n.T(i18n.CalTodayPrefix, label)
 				}
 			}
 			if len(out) > 0 {

@@ -1,0 +1,30 @@
+ ◫ 001  este aparelho ▫ ▾
+ ≡ notas  ▥ Sprint                                                                  board · editing
+  Backlog                      5 │ Fazendo                  3/2 ! │ Revisão                      0 ›
+ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━│────────────────────────────────│────────────────────────────────
+ ▌ • Revisar o fluxo de login com│  ◐ Canvas no terminal          │ ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ ▌   contas em vários servidores │    P2 @VI                      │  empty · a creates a card
+ ▌   ◷ yesterday P1 #auth @AS    │                                │
+                                 │  • Quadro legível em 80 colunas│
+   • Escrever a documentação do  │                                │
+     protocolo de sincronização  │  ! Bug urgente do servidor     │
+     offline e dos vetores       │    P1                          │
+     #docs 3 pts                 │                                │
+                                 │                                │
+   • Corrigir o atalho two no    │                                │
+     explorador                  │                                │
+     ◷ tomorrow                  │                                │
+     ☑ 1/3                       │                                │
+                                 │                                │
+   • Ideia solta                 │                                │
+                                 │                                │
+   • Pesquisar temas de terminal │                                │
+     ↻ every week #design        │                                │
+                                 │                                │
+                                 │                                │
+                                 │                                │
+                                 │                                │
+                                 │                                │
+ editing · a o O new · ⏎ i edit · dd delete · r rename · Esc reading
+ h l lane   j k card   H L move ←→   J K move ↑↓   a o O new card   ⏎ i edit card   x done   …
+ EDIT  ▥ ~/sprint.md · view: board · editing (Esc goes back to Reading)                       local

@@ -17,6 +17,7 @@ package ui
 
 import (
 	"fmt"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"math"
 	"path"
 	"path/filepath"
@@ -99,7 +100,7 @@ func (p *notePane) canvasDoc() (*canvas.Canvas, []int, string) {
 	case err == nil:
 		p.buf.lastCanvas = c
 	case p.buf.lastCanvas != nil:
-		c, cs.warn = p.buf.lastCanvas, "JSON inválido — mostrando a última versão boa"
+		c, cs.warn = p.buf.lastCanvas, i18n.T(i18n.CanvasInvalidShowingLast)
 	default:
 		c, cs.warn = nil, err.Error()
 	}
@@ -863,13 +864,13 @@ func nodeGlyph(n canvas.Node) string {
 func nodeKindName(n canvas.Node) string {
 	switch n.Type {
 	case "file":
-		return "nota"
+		return i18n.T(i18n.CanvasKindNote)
 	case "link":
-		return "link"
+		return i18n.T(i18n.CanvasKindLink)
 	case "group":
-		return "grupo"
+		return i18n.T(i18n.CanvasKindGroup)
 	}
-	return "texto"
+	return i18n.T(i18n.CanvasKindText)
 }
 
 // canvasNodeTitle is a node's one-line name (file nodes: the note's
@@ -902,10 +903,10 @@ func (m Model) renderCanvas(p *notePane, w, h int) []string {
 	}
 	if c == nil || len(c.Nodes) == 0 {
 		cs.hits = nil
-		msg := "Canvas vazio"
-		sub := "a edição fica no app ou na web · zv mostra o JSON"
+		msg := i18n.T(i18n.CanvasEmpty)
+		sub := i18n.T(i18n.CanvasEditInAppWeb)
 		if c == nil {
-			msg = "Canvas ilegível"
+			msg = i18n.T(i18n.CanvasUnreadable)
 		}
 		return append(head, "", "  "+lipgloss.NewStyle().Bold(true).Render(msg), "  "+dim.Render(sub))
 	}
@@ -1056,7 +1057,7 @@ func (m Model) drawGroup(p *notePane, g *cgrid, n canvas.Node, r [4]int, focused
 	g.box(r[0], r[1], r[2], r[3], b, st, false)
 	label := n.Label
 	if label == "" {
-		label = "grupo"
+		label = i18n.T(i18n.CanvasKindGroup)
 	}
 	lst := g.style("grouplabel/"+n.Color, func() lipgloss.Style {
 		return lipgloss.NewStyle().Foreground(colorOr(n.Color, t.Secondary)).Bold(true)
@@ -1125,7 +1126,7 @@ func (m Model) drawNode(p *notePane, g *cgrid, n canvas.Node, r [4]int, focused 
 		g.text(x, y, nodeGlyph(n)+" "+p.canvasNodeTitle(n), titleSt, iw)
 		switch {
 		case ok && f.missing && ih > 1:
-			g.text(x, y+1, "arquivo não encontrado", errSt, iw)
+			g.text(x, y+1, i18n.T(i18n.CanvasFileMissing), errSt, iw)
 		case ok && f.body != "" && ih > 1:
 			snip(p.cv.snippet(f.body, iw, ih-1), y+1, dimSt)
 		case ih > 1 && path.Dir(n.File) != ".":
@@ -1144,7 +1145,7 @@ func (m Model) drawNode(p *notePane, g *cgrid, n canvas.Node, r [4]int, focused 
 	default:
 		lines := p.cv.snippet(n.Text, iw, ih)
 		if len(lines) == 0 {
-			g.text(x, y, "(texto vazio)", dimSt, iw)
+			g.text(x, y, i18n.T(i18n.CanvasEmptyText), dimSt, iw)
 		}
 		snip(lines, y, textSt)
 	}
@@ -1163,20 +1164,20 @@ func (m Model) canvasInfo(p *notePane, c *canvas.Canvas, order []int, focus, w, 
 		left = " " + lipgloss.NewStyle().Foreground(t.Accent).Bold(true).Render(nodeGlyph(n)+" "+truncate(p.canvasNodeTitle(n), max(8, w/3))) +
 			dim.Render(" · "+nodeKindName(n))
 		if d := c.Degree(n.ID); d > 0 {
-			left += dim.Render(fmt.Sprintf(" · %d %s", d, map[bool]string{true: "ligação", false: "ligações"}[d == 1]))
+			left += dim.Render(" · " + i18n.N(i18n.CanvasEdgesN, d))
 		}
 		switch n.Type {
 		case "file":
-			left += dim.Render(" · ⏎ abre · K prévia")
+			left += dim.Render(i18n.T(i18n.CanvasFootFile))
 		case "link":
-			left += dim.Render(" · ⏎ navegador")
+			left += dim.Render(i18n.T(i18n.CanvasFootLink))
 		case "group":
-			left += dim.Render(" · ⏎ enquadra")
+			left += dim.Render(i18n.T(i18n.CanvasFootGroup))
 		default:
-			left += dim.Render(" · K lê")
+			left += dim.Render(i18n.T(i18n.CanvasFootText))
 		}
 	} else {
-		left = dim.Render(" sem seleção · hjkl movem a vista · Tab seleciona")
+		left = dim.Render(" " + i18n.T(i18n.CanvasNoSelection))
 	}
 	// off-screen counts
 	var l, r, u, d int

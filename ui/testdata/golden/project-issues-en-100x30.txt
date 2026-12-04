@@ -1,0 +1,30 @@
+ ◫ 001  este aparelho ▫ ▾
+ ≡ notas  ▤ App                                                                    projeto · issues
+ 1 Project  2 Backlog  3 Sprint  4 Roadmap  5 Issues  6 Reports
+ key       title        status       assignee   est  due    prio sprint     epic
+ APP-1     Login        Ideias                  1
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ h l column   ⏎ e edit cell   s S sort   gr group   x done   a new issue   1–6 tabs   ⏎ o open   …
+ PROJETO  ▤ ~/project.md                                                                      local

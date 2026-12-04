@@ -1,0 +1,30 @@
+ ◫ 001  este aparelho ▫ ▾
+ ≡ notas  ▥ Sprint                                                                  board · reading
+  Backlog                      5 │ Fazendo                  3/2 ! │ Revisão                      0 ›
+ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━│────────────────────────────────│────────────────────────────────
+ ▌ • Revisar o fluxo de login com│  ◐ Canvas no terminal          │ ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ ▌   contas em vários servidores │    P2 @VI                      │  empty
+ ▌   ◷ yesterday P1 #auth @AS    │                                │
+                                 │  • Quadro legível em 80 colunas│
+   • Escrever a documentação do  │                                │
+     protocolo de sincronização  │  ! Bug urgente do servidor     │
+     offline e dos vetores       │    P1                          │
+     #docs 3 pts                 │                                │
+                                 │                                │
+   • Corrigir o atalho two no    │                                │
+     explorador                  │                                │
+     ◷ tomorrow                  │                                │
+     ☑ 1/3                       │                                │
+                                 │                                │
+   • Ideia solta                 │                                │
+                                 │                                │
+   • Pesquisar temas de terminal │                                │
+     ↻ every week #design        │                                │
+                                 │                                │
+                                 │                                │
+                                 │                                │
+                                 │                                │
+                                 │                                │
+ reading · ⏎ K details · H L J move · x done · i edit              1/5 · lanes 1–3 of 4 · archive 2
+ h l lane   j k Tab card   ⏎ K details / link   H L J move card   x done   i e edit board   …
+ READ  ▥ ~/sprint.md                                                                          local

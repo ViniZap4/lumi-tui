@@ -23,6 +23,7 @@ import (
 	"github.com/ViniZap4/lumi-spec/go/ops"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/vinizap/lumi/tui-client/filesystem"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"github.com/vinizap/lumi/tui-client/kanban"
 )
 
@@ -138,7 +139,7 @@ func (m *Model) runProjectOp(proj, op string, args map[string]any) (map[string]a
 		}
 		abs := m.absOf(s.Note)
 		if !filepath.IsLocal(filepath.FromSlash(s.Note)) {
-			return nil, fmt.Errorf("caminho fora do livro: %s", s.Note)
+			return nil, fmt.Errorf(i18n.T(i18n.ProjPathOutside), s.Note)
 		}
 		if s.Create {
 			// a new folder (sprints/, milestones/…) first: the guard
@@ -148,7 +149,7 @@ func (m *Model) runProjectOp(proj, op string, args map[string]any) (map[string]a
 			}
 		}
 		if !pathIsInsideVault(m.rootDir, abs) {
-			return nil, fmt.Errorf("caminho fora do livro: %s", s.Note)
+			return nil, fmt.Errorf(i18n.T(i18n.ProjPathOutside), s.Note)
 		}
 		m.recordChange(abs, next)
 		if s.Create {
@@ -214,11 +215,11 @@ func (m Model) projectAddCard(p *notePane, proj, rel string, b *kanban.Board, c,
 	res, err := m.runProjectOp(proj, "issue.create", map[string]any{
 		"project": proj, "title": title, "board": rel, "lane": b.Columns[c].Title, "index": at})
 	if err != nil {
-		return m, m.showToast("nova issue: "+err.Error(), ToastError, 4*time.Second)
+		return m, m.showToast(i18n.T(i18n.ProjNewIssueErr, err.Error()), ToastError, 4*time.Second)
 	}
 	p.bfilter = ""
 	p.bcol, p.bcard = c, at
-	m.statusMsg = fmt.Sprintf("issue %v criada", res["key"])
+	m.statusMsg = i18n.T(i18n.ProjIssueKeyCreated, res["key"])
 	return m, nil
 }
 
@@ -232,12 +233,12 @@ func (m Model) projectMoveCard(p *notePane, proj, rel string, b *kanban.Board, c
 	res, err := m.runProjectOp(proj, "issue.move", map[string]any{
 		"card": addr, "from": rel, "to_lane": map[string]any{"title": b.Columns[tc].Title, "i": tc}, "to_index": ti})
 	if err != nil {
-		return m, m.showToast("mover: "+err.Error(), ToastError, 4*time.Second), true
+		return m, m.showToast(i18n.T(i18n.ProjMoveErr, err.Error()), ToastError, 4*time.Second), true
 	}
 	p.bfilter = ""
 	p.bcol, p.bcard = tc, ti
 	if s, ok := res["status"].(string); ok {
-		m.statusMsg = "status: " + s
+		m.statusMsg = i18n.T(i18n.ProjStatusIs, s)
 	}
 	return m, nil, true
 }
@@ -246,12 +247,12 @@ func (m Model) projectMoveCard(p *notePane, proj, rel string, b *kanban.Board, c
 func (m Model) openProjectNote(p *notePane) (tea.Model, tea.Cmd) {
 	proj, _, ok := m.projectOfBuffer(p.buf)
 	if !ok {
-		m.statusMsg = "este quadro não é de um projeto"
+		m.statusMsg = i18n.T(i18n.ProjBoardNotProject)
 		return m, nil
 	}
 	n, err := filesystem.ReadNote(m.absOf(path.Join(proj, "project.md")))
 	if err != nil {
-		m.statusMsg = "project.md não encontrado"
+		m.statusMsg = i18n.T(i18n.ProjMdNotFound)
 		return m, nil
 	}
 	m.syncFocusOut()
@@ -264,6 +265,6 @@ func (m Model) openCardLink(p *notePane, b *kanban.Board, how string) (tea.Model
 	if ls := p.cardLinks(b); len(ls) > 0 {
 		return m.followLink(p, ls[0], how)
 	}
-	m.statusMsg = "nenhum link neste cartão"
+	m.statusMsg = i18n.T(i18n.ProjNoLinkInCard)
 	return m, nil
 }
