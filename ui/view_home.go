@@ -54,10 +54,11 @@ func (m Model) syncGlyph(st books.State) string {
 	return style.Render(st.Glyph())
 }
 
-// renderHome paints the empty book view (HOME2, owner 2026-12-03: the
-// per-book home is no longer a destination — the book's recents live
-// in Início). A quiet backdrop for the floating explorer: one faint
-// line with the book and the two ways out.
+// renderHome paints the bare backdrop of a book with no note in view
+// (HOME2, SPEC-PARTE2 §2 "No dead ends"): reached only by Esc on the
+// explorer, every other path opens the explorer instead. Centred and
+// quiet: the book's name, its sync state and note count, and the ways
+// out (an empty book also says how to start).
 func (m Model) renderHome() string {
 	t := theme.Current
 	h := m.contentHeight()
@@ -67,21 +68,55 @@ func (m Model) renderHome() string {
 	top := m.renderNotesButton()
 	brand := lipgloss.NewStyle().Foreground(primaryColor).Bold(true).Render("lumi ")
 	top = padVisual(top, m.width-lipgloss.Width(brand)) + brand
+	if m.floatExp {
+		return top // under the explorer the backdrop stays quiet
+	}
 
-	name := m.bookName()
+	st := books.StateLocal
 	if m.bookMgr != nil {
 		if v, ok := m.bookMgr.View(m.activeBookID); ok {
-			name = m.syncGlyph(v.Status.State) + " " + faint.Render(name)
+			st = v.Status.State
 		}
 	}
-	line := name + faint.Render(" · ") + key.Render("-") + faint.Render(" explorador · ") +
-		key.Render("Esc") + faint.Render(" início")
-	w := lipgloss.Width(line)
-	left := max(0, (m.width-w)/2)
+	state := m.syncGlyph(st) + " " + lipgloss.NewStyle().Foreground(stateColor(st)).Render(st.Label())
+	n := bookNoteCount(m.rootDir)
+	if n >= 0 {
+		state += faint.Render(" · " + plural(n, "nota", "notas"))
+	}
+	type way struct{ k, label string }
+	ways := []way{{"-", "explorador"}, {"Esc", "início"}, {"gb", "livros"}, {"Space", "comandos"}, {"?", "atalhos"}}
+	if n == 0 {
+		ways = append([]way{{"a", "cria uma nota"}}, ways...)
+	}
+	// the ways out, wrapped on " · " to the width (80×24 and narrower)
+	var outs []string
+	cur, curW := "", 0
+	for _, w := range ways {
+		item := key.Render(w.k) + faint.Render(" "+w.label)
+		iw := lipgloss.Width(item)
+		if curW > 0 && curW+3+iw > min(m.width-4, 72) {
+			outs, cur, curW = append(outs, cur), "", 0
+		}
+		if curW > 0 {
+			cur += faint.Render(" · ")
+			curW += 3
+		}
+		cur, curW = cur+item, curW+iw
+	}
+	outs = append(outs, cur)
+
+	block := append([]string{
+		lipgloss.NewStyle().Foreground(primaryColor).Bold(true).Render(truncate(m.bookName(), max(4, m.width-4))),
+		state,
+		"",
+	}, outs...)
 	out := []string{top}
-	for i := 1; i < max(1, h/2); i++ {
+	for i := 1; i < max(1, (h-len(block))/2); i++ {
 		out = append(out, "")
 	}
-	out = append(out, strings.Repeat(" ", left)+cutVisual(line, 0, m.width))
+	for _, l := range block {
+		l = cutVisual(l, 0, m.width)
+		out = append(out, strings.Repeat(" ", max(0, (m.width-lipgloss.Width(l))/2))+l)
+	}
 	return strings.Join(out, "\n")
 }

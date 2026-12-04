@@ -28,6 +28,9 @@ func (m Model) updateHome(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if pre == "g" && len(key) == 1 && key[0] >= '1' && key[0] <= '9' {
 			return m.switchToBook(int(key[0] - '1'))
 		}
+		if pre+key == "gg" {
+			return m.openFloatExplorer() // a motion opens the list
+		}
 		if key == "esc" {
 			return m, nil
 		}
@@ -37,7 +40,7 @@ func (m Model) updateHome(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, tea.Quit
 	case "esc", "q", "h", "left":
 		return m.goStart()
-	case "-", "enter", "l", "right", "j", "k", "down", "up":
+	case "-", "enter", "l", "right", "j", "k", "down", "up", "G", "ctrl+d", "ctrl+u":
 		return m.openFloatExplorer()
 	case "g", `\`:
 		m.notePrefix = key

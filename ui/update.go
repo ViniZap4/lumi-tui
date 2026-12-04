@@ -22,7 +22,7 @@ func (m Model) Init() tea.Cmd {
 		cmds = append(cmds, m.loadStartAgenda(0))
 	}
 	m.afterUpdate()
-	cmds = append(cmds, m.mo.kick())
+	cmds = append(cmds, m.settleEmptyBook(), m.mo.kick())
 	return tea.Batch(cmds...)
 }
 
@@ -40,6 +40,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmd = tea.Batch(cmd, s.checkAll())
 	}
 	nm.afterUpdate()
+	if c := nm.settleEmptyBook(); c != nil {
+		cmd = tea.Batch(cmd, c)
+	}
 	if k := nm.mo.kick(); k != nil {
 		cmd = tea.Batch(cmd, k)
 	}
@@ -128,7 +131,8 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.cursor = 0
 			}
 		}
-		return m, nil
+		// a listing is the moment to notice an open note gone from disk
+		return m, m.goneNoteCheck()
 
 	case navItemsLoadedMsg:
 		m.navItems = msg.items
@@ -175,6 +179,11 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case booksChangedMsg:
 		return m.onBooksChanged()
+
+	case tea.FocusMsg:
+		// back from another window: what changed on disk meanwhile
+		// (a note deleted outside closes, the listing refreshes)
+		return m, m.loadItems
 
 	case tea.MouseMsg:
 		return m.updateMouse(msg)

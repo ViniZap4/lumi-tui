@@ -210,6 +210,8 @@ type Model struct {
 	prose *proseCache
 	// vc caches listings and marks the explorer draws (dircache.go).
 	vc *viewCache
+	// empty opens the explorer when the book shows nothing (emptybook.go).
+	empty *emptyBookGuard
 	// trans caches note transclusions' link resolutions and renders.
 	trans *transCache
 
@@ -317,6 +319,7 @@ func newBaseModel(rootDir string) Model {
 		mouseOn:       cfg.Mouse,
 		prose:         newProseCache(),
 		vc:            newViewCache(),
+		empty:         &emptyBookGuard{},
 		trans:         newTransCache(),
 		mo:            newMotion(cfg.ReduceMotion),
 	}

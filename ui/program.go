@@ -20,7 +20,7 @@ func ProgramOptions(in io.Reader, out *os.File) []tea.ProgramOption {
 // exactly as it is written to a terminal output (tests measure frames
 // there instead of timing reads from the pseudo-terminal).
 func ProgramOptionsTap(in io.Reader, out *os.File, tap func([]byte)) []tea.ProgramOption {
-	opts := []tea.ProgramOption{tea.WithAltScreen()}
+	opts := []tea.ProgramOption{tea.WithAltScreen(), tea.WithReportFocus()}
 	if in != nil {
 		opts = append(opts, tea.WithInput(in))
 	}
