@@ -32,18 +32,36 @@ type ConfigItemKind int
 
 const (
 	ConfigHeader ConfigItemKind = iota // section label, not selectable
-	ConfigCycle                        // h/l cycles options
-	ConfigAction                       // enter triggers action
-	ConfigInput                        // enter opens input modal to edit value
+	ConfigCycle                        // h/l (and ⏎ space) cycle Options
+	ConfigAction                       // ⏎ runs the action
+	ConfigInput                        // ⏎ edits the value inline (validated)
+	ConfigToggle                       // space / ⏎ / h l switch on ↔ off
+	ConfigNumber                       // h/l step by Step in Min..Max; ⏎ types a number
+	ConfigInfo                         // read-only: what is, where to change it
 )
 
-// ConfigItem represents a single row in the config view.
+// ConfigItem is one row of the settings screen.
 type ConfigItem struct {
 	Label   string
 	Kind    ConfigItemKind
-	Key     string // config field key
+	Key     string // config field key (the config.yaml key where one exists)
 	Value   string
 	Options []string // for Cycle kind
+	// Section is the settings section the row lives in (settingsSections).
+	Section string
+	// Desc is the one-line pt-BR explanation shown under the list.
+	Desc string
+	// Default is the value `r` restores (Cycle, Toggle, Number and Input
+	// rows; "" can be a real default, as for the escape sequences).
+	Default string
+	// Labels maps a stored value to what the screen shows ("dark" →
+	// "escuro"); values without an entry show as they are.
+	Labels map[string]string
+	// Keywords widen the `/` filter (English names, config keys).
+	Keywords string
+	// Min, Max and Step bound a ConfigNumber; Unit follows its value.
+	Min, Max, Step int
+	Unit           string
 }
 
 // Item represents a folder or note in listings.
@@ -168,6 +186,9 @@ type Model struct {
 	configCursor int
 	configItems  []ConfigItem
 	configCfg    *config.Config
+	// set is the settings screen's own state (filter, inline edit, the
+	// "salvo" line, scroll and the facts it shows).
+	set settingsState
 
 	// --- Explorer v2 (web/Apple parity) ---
 

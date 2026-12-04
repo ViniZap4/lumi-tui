@@ -27,10 +27,14 @@ const (
 	CtxPalette  LegendContext = "palette"
 	CtxBooks    LegendContext = "books"
 	CtxSettings LegendContext = "settings"
-	CtxHelp     LegendContext = "help"
-	CtxDetails  LegendContext = "details"
-	CtxHome     LegendContext = "home"
-	CtxStart    LegendContext = "start" // Início
+	// CtxSettingsEdit / CtxSettingsFind: typing a value / the `/` filter
+	// on the settings screen.
+	CtxSettingsEdit LegendContext = "settingsedit"
+	CtxSettingsFind LegendContext = "settingsfind"
+	CtxHelp         LegendContext = "help"
+	CtxDetails      LegendContext = "details"
+	CtxHome         LegendContext = "home"
+	CtxStart        LegendContext = "start" // Início
 	// Part 2 (notes workspace)
 	CtxEditor  LegendContext = "editor" // built-in editor, normal mode
 	CtxInsert  LegendContext = "insert"
@@ -205,7 +209,14 @@ func legendFor(ctx LegendContext, pending string) []LegendItem {
 			{"s", "detalhes"}, {"a", "contas"},
 		}
 	case CtxSettings:
-		return []LegendItem{{"j k", "move"}, {"h l", "change"}, {"⏎", "edit"}, {"Esc ,", "back"}}
+		return []LegendItem{
+			{"j k", "mover"}, {"h l", "mudar"}, {"⏎", "alternar"}, {"/", "filtrar"},
+			{"r", "padrão"}, {"q", "fechar"}, {"Tab", "seção"},
+		}
+	case CtxSettingsEdit:
+		return []LegendItem{{"⏎", "salvar"}, {"Esc", "cancelar"}, {"⌃u", "apagar tudo"}, {"⌃w", "apagar palavra"}}
+	case CtxSettingsFind:
+		return []LegendItem{{"⏎", "manter filtro"}, {"↑ ↓", "mover"}, {"Esc", "limpar"}}
 	case CtxHelp:
 		return []LegendItem{{"j k", "scroll"}, {"q Esc ?", "close"}}
 	case CtxDetails:

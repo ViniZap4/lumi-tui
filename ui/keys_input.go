@@ -185,18 +185,6 @@ func (m Model) submitInput(mode, value string) (tea.Model, tea.Cmd) {
 		}
 		m.pendingSelect = to
 		return m, m.loadItems
-	case "config_escape":
-		m.applyConfigChange("escape", value)
-		m.configItems = m.buildConfigItems(m.configCfg)
-		return m, nil
-	case "config_editor":
-		v := strings.TrimSpace(value)
-		if v == "" {
-			return m, nil
-		}
-		m.applyConfigChange("editor", v)
-		m.configItems = m.buildConfigItems(m.configCfg)
-		return m, nil
 	}
 	return m, nil
 }

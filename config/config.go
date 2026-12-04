@@ -103,8 +103,10 @@ func VimrcPath() string {
 	return filepath.Join(home, ".config", "lumi", "vimrc")
 }
 
-func Load() *Config {
-	cfg := &Config{
+// Defaults is the configuration with nothing set: what Load returns
+// without a config.yaml, and what the settings screen resets to.
+func Defaults() *Config {
+	return &Config{
 		Editor:          "nvim",
 		EditorArgs:      []string{},
 		ThemeMode:       "dark",
@@ -132,6 +134,19 @@ func Load() *Config {
 		OnLaunch:        OnLaunchHome,
 		OnBookOpen:      OnBookOpenRoot,
 	}
+}
+
+// Path is ~/.config/lumi/config.yaml ("" without a home directory).
+func Path() string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(home, ".config", "lumi", "config.yaml")
+}
+
+func Load() *Config {
+	cfg := Defaults()
 
 	// UserHomeDir falls back to $HOME on Unix and the registry on
 	// Windows. Older code used os.Getenv("HOME") directly, which

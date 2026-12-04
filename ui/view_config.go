@@ -5,285 +5,360 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
+	"github.com/mattn/go-runewidth"
 	"github.com/vinizap/lumi/tui-client/theme"
 )
 
+// The settings screen draws from the model only: every fact it shows
+// (vimrc summary, book settings, sync state) was read when it opened or
+// after a change, never here.
+//
+//	 Ajustes                                        / filtrar
+//	 ──────────────────────────────────────────────────────────
+//	 1 Geral          │ Aparência
+//	▌2 Aparência      │ ▸ Tema               ‹ escuro ›
+//	 3 Editor         │   Tema escuro          tokyo-night
+//	 …                │   …
+//	                  │ ──────────────────────────────────────
+//	                  │ Automático segue o fundo do terminal…
+//	                  │ padrão: escuro
+//	                  │ ✓ salvo · Tema: escuro
+
+const settingsDetailRows = 6 // rule + 3 description + default + "salvo"
+
 func (m Model) renderConfig() string {
 	t := theme.Current
+	h := m.contentHeight()
+	w := m.width
 
-	sepWidth := 3 // " │ "
-	leftWidth := m.width * 38 / 100
-	rightWidth := m.width - leftWidth - sepWidth
-	colHeight := m.contentHeight()
-
-	leftCol := m.renderConfigLeft(leftWidth, colHeight)
-	rightCol := m.renderConfigPreview(rightWidth, colHeight)
-
-	// Build the separator column as a fixed-height block
-	sepChar := lipgloss.NewStyle().Foreground(t.Separator).Render(" │ ")
-	sepLines := make([]string, colHeight)
-	for i := range sepLines {
-		sepLines[i] = sepChar
+	// header: title on the left, the filter (or its hint) on the right
+	title := lipgloss.NewStyle().Bold(true).Foreground(t.Primary).Render(" Ajustes")
+	var right string
+	switch {
+	case m.set.filtering:
+		right = lipgloss.NewStyle().Foreground(t.Accent).Render("/ ") +
+			lipgloss.NewStyle().Foreground(t.Text).Render(m.set.filter) +
+			lipgloss.NewStyle().Foreground(t.Accent).Render("▏")
+	case m.set.filter != "":
+		right = lipgloss.NewStyle().Foreground(t.Muted).Render("filtro: ") +
+			lipgloss.NewStyle().Foreground(t.Text).Render(m.set.filter) +
+			lipgloss.NewStyle().Foreground(t.Muted).Render("  Esc limpa")
+	default:
+		right = lipgloss.NewStyle().Foreground(t.Muted).Render("/ filtrar")
 	}
-	sep := strings.Join(sepLines, "\n")
+	gap := max(1, w-lipgloss.Width(title)-lipgloss.Width(right)-1)
+	header := title + strings.Repeat(" ", gap) + right + " "
+	rule := lipgloss.NewStyle().Foreground(t.Separator).Render(strings.Repeat("─", w))
 
-	return lipgloss.JoinHorizontal(lipgloss.Top, leftCol, sep, rightCol)
+	bodyH := max(1, h-2)
+	leftW := 20
+	if w >= 120 {
+		leftW = 24
+	}
+	if w < 64 {
+		leftW = 0 // narrow: the section name heads the pane instead
+	}
+	var body string
+	if leftW == 0 {
+		body = m.renderSettingsPane(w-2, bodyH)
+		body = indentBlock(body, "  ")
+	} else {
+		left := m.renderSettingsSections(leftW, bodyH)
+		sepLines := make([]string, bodyH)
+		bar := lipgloss.NewStyle().Foreground(t.Separator).Render("│")
+		for i := range sepLines {
+			sepLines[i] = bar + " "
+		}
+		paneW := w - leftW - 2
+		body = lipgloss.JoinHorizontal(lipgloss.Top, left, strings.Join(sepLines, "\n"), m.renderSettingsPane(paneW, bodyH))
+	}
+	return header + "\n" + rule + "\n" + body
 }
 
-// renderConfigLeft renders the left column: title, config items, swatches, help.
-func (m Model) renderConfigLeft(width, height int) string {
-	var s strings.Builder
-	t := theme.Current
-
-	// Title
-	title := lipgloss.NewStyle().
-		Bold(true).
-		Foreground(t.Primary).
-		Width(width).
-		Align(lipgloss.Center).
-		Render("Lumi Settings")
-	s.WriteString(title)
-	s.WriteString("\n\n")
-
-	// Build the item list
-	maxLabelWidth := 0
-	for _, item := range m.configItems {
-		if item.Kind != ConfigHeader && len(item.Label) > maxLabelWidth {
-			maxLabelWidth = len(item.Label)
-		}
+func indentBlock(s, pad string) string {
+	lines := strings.Split(s, "\n")
+	for i := range lines {
+		lines[i] = pad + lines[i]
 	}
-
-	for i, item := range m.configItems {
-		var line string
-
-		switch item.Kind {
-		case ConfigHeader:
-			line = lipgloss.NewStyle().
-				Bold(true).
-				Foreground(t.Primary).
-				Render("  " + item.Label)
-			if i > 0 {
-				s.WriteString("\n")
-			}
-
-		case ConfigCycle:
-			label := fmt.Sprintf("    %-*s", maxLabelWidth+2, item.Label)
-			value := fmt.Sprintf("< %s >", item.Value)
-
-			if i == m.configCursor {
-				line = lipgloss.NewStyle().
-					Foreground(t.Accent).
-					Background(t.SelectedBg).Reverse(mono).
-					Render(label) +
-					lipgloss.NewStyle().
-						Foreground(t.Secondary).
-						Background(t.SelectedBg).Reverse(mono).
-						Bold(true).
-						Render(value)
-			} else {
-				line = lipgloss.NewStyle().
-					Foreground(t.Text).
-					Render(label) +
-					lipgloss.NewStyle().
-						Foreground(t.Muted).
-						Render(value)
-			}
-
-		case ConfigAction:
-			label := fmt.Sprintf("    %-*s", maxLabelWidth+2, item.Label)
-			arrow := "->"
-
-			if i == m.configCursor {
-				line = lipgloss.NewStyle().
-					Foreground(t.Accent).
-					Background(t.SelectedBg).Reverse(mono).
-					Render(label) +
-					lipgloss.NewStyle().
-						Foreground(t.Secondary).
-						Background(t.SelectedBg).Reverse(mono).
-						Bold(true).
-						Render(arrow)
-			} else {
-				line = lipgloss.NewStyle().
-					Foreground(t.Text).
-					Render(label) +
-					lipgloss.NewStyle().
-						Foreground(t.Muted).
-						Render(arrow)
-			}
-
-		case ConfigInput:
-			label := fmt.Sprintf("    %-*s", maxLabelWidth+2, item.Label)
-			value := fmt.Sprintf("[%s]", item.Value)
-
-			if i == m.configCursor {
-				line = lipgloss.NewStyle().
-					Foreground(t.Accent).
-					Background(t.SelectedBg).Reverse(mono).
-					Render(label) +
-					lipgloss.NewStyle().
-						Foreground(t.Secondary).
-						Background(t.SelectedBg).Reverse(mono).
-						Render(value)
-			} else {
-				line = lipgloss.NewStyle().
-					Foreground(t.Text).
-					Render(label) +
-					lipgloss.NewStyle().
-						Foreground(t.Muted).
-						Render(value)
-			}
-		}
-
-		s.WriteString(line)
-		s.WriteString("\n")
-	}
-
-	// Color swatches
-	s.WriteString("\n")
-	swatchColors := []lipgloss.Color{t.Primary, t.Secondary, t.Accent, t.Muted, t.Text, t.Error, t.Warning, t.Info}
-	var swatches strings.Builder
-	for i, c := range swatchColors {
-		swatches.WriteString(lipgloss.NewStyle().Foreground(c).Render("██"))
-		if i < len(swatchColors)-1 {
-			swatches.WriteString(" ")
-		}
-	}
-	swatchLine := lipgloss.NewStyle().
-		Width(width).
-		Align(lipgloss.Center).
-		Render(swatches.String())
-	s.WriteString(swatchLine)
-	s.WriteString("\n\n")
-
-	// Help bar
-	helpParts := []struct{ key, desc string }{
-		{"j/k", "move"},
-		{"h/l", "change"},
-		{"enter", "select"},
-		{"esc", "back"},
-	}
-	var parts []string
-	for _, h := range helpParts {
-		key := lipgloss.NewStyle().Foreground(secondaryColor).Bold(true).Render(h.key)
-		desc := lipgloss.NewStyle().Foreground(mutedColor).Render(" " + h.desc)
-		parts = append(parts, key+desc)
-	}
-	helpLine := lipgloss.NewStyle().
-		Width(width).
-		Align(lipgloss.Center).
-		Render(strings.Join(parts, "  "))
-	s.WriteString(helpLine)
-
-	return lipgloss.NewStyle().
-		Width(width).
-		Height(height).
-		Render(s.String())
+	return strings.Join(lines, "\n")
 }
 
-// renderConfigPreview renders the right column: a full sample note preview.
-func (m Model) renderConfigPreview(width, height int) string {
-	var s strings.Builder
+// renderSettingsSections is the left column: the numbered sections, the
+// current one marked; under a filter the sections without a match dim.
+func (m Model) renderSettingsSections(w, h int) string {
 	t := theme.Current
-
-	// --- Header: title + tags (left) + date (right) ---
-	titleStyled := lipgloss.NewStyle().
-		Bold(true).
-		Foreground(t.Primary).
-		Render(" Sample Note")
-
-	tagStr := "  " + lipgloss.NewStyle().
-		Foreground(t.Accent).
-		Render("#demo") +
-		" " + lipgloss.NewStyle().
-		Foreground(t.Accent).
-		Render("#theme")
-
-	dateStyled := lipgloss.NewStyle().
-		Foreground(t.Muted).
-		Render("Jan 1, 2026 ")
-
-	tw := lipgloss.Width(titleStyled) + lipgloss.Width(tagStr)
-	dw := lipgloss.Width(dateStyled)
-	gap := width - tw - dw
-	if gap < 1 {
-		gap = 1
-	}
-	s.WriteString(titleStyled + tagStr + strings.Repeat(" ", gap) + dateStyled)
-	s.WriteString("\n")
-
-	// Header separator
-	s.WriteString(lipgloss.NewStyle().
-		Foreground(t.Separator).
-		Render(strings.Repeat("─", width)))
-	s.WriteString("\n")
-
-	// --- Sample markdown content ---
-	previewSamples := []string{
-		"# Heading 1",
-		"## Heading 2",
-		"### Heading 3",
-		"",
-		"Normal text with **bold** and *italic*.",
-		"A `code span` and a [link](url).",
-		"",
-		"- List item one",
-		"- Another with [[wikilink]]",
-		"",
-		"> Blockquote text here",
-		"",
-		"```go",
-		"func main() {",
-		"    fmt.Println(\"hello\")",
-		"}",
-		"```",
-		"",
-		"| Column A | Column B |",
-		"| -------- | -------- |",
-		"| Cell 1   | Cell 2   |",
-		"| Cell 3   | Cell 4   |",
-		"",
-		"---",
-	}
-	codeLines := codeBlockLines(previewSamples)
-
-	for i, line := range previewSamples {
-		inCode := codeLines[i]
-		style := mdLineStyle(line, inCode)
-		var inlineCls []int
-		if shouldClassifyInline(line, inCode) {
-			inlineCls = classifyInline(line)
+	cur := m.settingsSection()
+	hits := map[string]bool{}
+	if m.set.filter != "" {
+		for _, i := range m.settingsVisible() {
+			hits[m.configItems[i].Section] = true
 		}
-		rendered := m.renderContentLine(line, style, inlineCls, visualRange{}, lipgloss.Color(""), false)
-		// Pad code block lines with background
-		if inCode {
-			visWidth := lipgloss.Width(rendered)
-			pad := width - 4 - visWidth
-			if pad > 0 {
-				rendered += lipgloss.NewStyle().Background(t.SelectedBg).Reverse(mono).Render(strings.Repeat(" ", pad))
+	}
+	lines := make([]string, 0, h)
+	for i, s := range settingsSections {
+		num := fmt.Sprintf("%d ", i+1)
+		label := truncate(s.label, w-4)
+		switch {
+		case s.id == cur && (m.set.filter == "" || hits[s.id]):
+			line := padRight("▌"+num+label, w-1)
+			lines = append(lines, lipgloss.NewStyle().Bold(true).Foreground(t.Primary).
+				Background(t.SelectedBg).Reverse(mono).Render(line)+" ")
+		case m.set.filter != "" && !hits[s.id]:
+			lines = append(lines, lipgloss.NewStyle().Foreground(t.Separator).Faint(mono).Render(padRight(" "+num+label, w)))
+		default:
+			lines = append(lines, lipgloss.NewStyle().Foreground(t.Muted).Render(" "+num)+
+				lipgloss.NewStyle().Foreground(t.Text).Render(padRight(label, w-3)))
+		}
+	}
+	for len(lines) < h {
+		lines = append(lines, strings.Repeat(" ", w))
+	}
+	return strings.Join(lines[:h], "\n")
+}
+
+// renderSettingsPane is the right side: the rows, the theme sample in
+// Aparência, and the focused row's explanation.
+func (m Model) renderSettingsPane(paneW, h int) string {
+	t := theme.Current
+	w := min(paneW, 96) // a calm measure on wide terminals
+	vis := m.settingsVisible()
+	var out []string
+
+	// heading
+	head := sectionLabel(m.settingsSection())
+	if m.set.filter != "" {
+		head = fmt.Sprintf("%d resultado(s) para “%s”", len(vis), m.set.filter)
+		if len(vis) == 1 {
+			head = fmt.Sprintf("1 resultado para “%s”", m.set.filter)
+		}
+	}
+	out = append(out, lipgloss.NewStyle().Bold(true).Foreground(t.Text).Render(truncate(head, w)), "")
+
+	// rows: section groups under a filter; label column sized to content
+	labelW := 0
+	for _, i := range vis {
+		labelW = max(labelW, runewidth.StringWidth(m.configItems[i].Label))
+	}
+	labelW = min(labelW, max(12, w*11/20))
+	var rows []settingsLine
+	lastSec := ""
+	for _, i := range vis {
+		it := m.configItems[i]
+		if m.set.filter != "" && it.Section != lastSec {
+			rows = append(rows, settingsLine{lipgloss.NewStyle().Foreground(t.Muted).Render(sectionLabel(it.Section)), -1})
+			lastSec = it.Section
+		}
+		rows = append(rows, settingsLine{m.renderSettingRow(it, i == m.configCursor, labelW, w), i})
+	}
+	if len(vis) == 0 {
+		rows = append(rows, settingsLine{lipgloss.NewStyle().Foreground(t.Muted).Render("Nenhum ajuste com esse nome. Esc limpa o filtro."), -1})
+	}
+
+	// what fits: the rows, the focused row's detail right under them,
+	// then (Aparência) the theme sample in what is left
+	avail := max(1, h-len(out)-1-settingsDetailRows)
+	start := 0
+	if pos := indexOfRow(rows, m.configCursor); pos >= avail {
+		start = pos - avail + 1
+	}
+	end := min(len(rows), start+avail)
+	for _, r := range rows[start:end] {
+		out = append(out, r.s)
+	}
+	out = append(out, "")
+	out = append(out, m.renderSettingDetail(w)...)
+	if free := h - len(out) - 1; m.set.filter == "" && m.settingsSection() == "aparencia" && free >= 3 {
+		out = append(out, "")
+		out = append(out, m.renderThemeSample(w, free)...)
+	}
+	for i := range out {
+		out[i] = padVisual(out[i], paneW)
+	}
+	if len(out) > h {
+		out = out[:h]
+	}
+	return strings.Join(out, "\n")
+}
+
+// settingsLine is a drawn row of the pane (row -1: a group heading).
+type settingsLine struct {
+	s   string
+	row int
+}
+
+func indexOfRow(rows []settingsLine, cur int) int {
+	for i, r := range rows {
+		if r.row == cur {
+			return i
+		}
+	}
+	return 0
+}
+
+// renderSettingRow is one row: marker, label, value.
+func (m Model) renderSettingRow(it ConfigItem, focused bool, labelW, w int) string {
+	t := theme.Current
+	label := padRight(it.Label, labelW)
+	valW := max(4, w-labelW-5)
+
+	var val string
+	valStyle := lipgloss.NewStyle().Foreground(t.Muted)
+	switch it.Kind {
+	case ConfigToggle:
+		if it.Value == "on" {
+			val = "● ligado"
+			valStyle = lipgloss.NewStyle().Foreground(t.Secondary)
+		} else {
+			val = "○ desligado"
+		}
+	case ConfigCycle:
+		val = it.display()
+		if focused {
+			val = "‹ " + truncate(val, valW-4) + " ›"
+		}
+		valStyle = lipgloss.NewStyle().Foreground(t.Secondary)
+	case ConfigNumber:
+		val = it.display()
+		if focused && !m.set.editing {
+			val = "‹ " + val + " ›"
+		}
+		valStyle = lipgloss.NewStyle().Foreground(t.Secondary)
+	case ConfigInput:
+		val = it.display()
+		valStyle = lipgloss.NewStyle().Foreground(t.Text)
+	case ConfigAction:
+		val = "abrir ›"
+		if it.Value != "" {
+			val = it.Value + " ›"
+		}
+		valStyle = lipgloss.NewStyle().Foreground(t.Accent)
+	case ConfigInfo:
+		val = it.Value
+		valStyle = lipgloss.NewStyle().Foreground(t.Text)
+	}
+	if focused && m.set.editing {
+		// the field being typed: the buffer and a caret, framed
+		buf := m.set.edit
+		if bw := runewidth.StringWidth(buf); bw > valW-3 {
+			buf = "…" + runewidth.TruncateLeft(buf, bw-(valW-4), "")
+		}
+		val = "[" + buf + "▏]"
+		valStyle = lipgloss.NewStyle().Foreground(t.Text).Underline(true)
+	}
+	val = truncate(val, valW)
+	mod := " "
+	if it.modified() {
+		mod = "•"
+	}
+	if focused {
+		sel := lipgloss.NewStyle().Background(t.SelectedBg).Reverse(mono)
+		s := sel.Foreground(t.Accent).Bold(true).Render("▸ "+label) +
+			sel.Render("  ") + sel.Inherit(valStyle).Bold(true).Render(val) +
+			sel.Foreground(t.Muted).Render(" "+mod)
+		return s
+	}
+	return "  " + lipgloss.NewStyle().Foreground(t.Text).Render(label) + "  " +
+		valStyle.Render(val) + lipgloss.NewStyle().Foreground(t.Muted).Render(" "+mod)
+}
+
+// renderSettingDetail is the explanation block of the focused row: a
+// rule, up to three lines of description, the default and the "salvo"
+// line (at most settingsDetailRows).
+func (m Model) renderSettingDetail(w int) []string {
+	t := theme.Current
+	out := []string{lipgloss.NewStyle().Foreground(t.Separator).Render(strings.Repeat("─", w))}
+	var it ConfigItem
+	ok := m.configCursor >= 0 && m.configCursor < len(m.configItems) &&
+		(m.set.filter == "" || indexOf(m.settingsVisible(), m.configCursor) >= 0)
+	if ok {
+		it = m.configItems[m.configCursor]
+	}
+	desc := wrapWords(it.Desc, w)
+	if len(desc) > 3 {
+		desc = desc[:3]
+		desc[2] = truncate(desc[2]+" …", w)
+	}
+	inKey := false
+	for _, l := range desc {
+		var s string
+		s, inKey = renderKeyed(l, inKey)
+		out = append(out, s)
+	}
+
+	// default (and where the value lives)
+	var def string
+	if ok {
+		switch it.Kind {
+		case ConfigCycle, ConfigToggle, ConfigNumber, ConfigInput:
+			def = "padrão: " + it.displayOf(it.Default)
+			if it.Kind == ConfigToggle {
+				def = "padrão: " + onOffLabel[it.Default]
 			}
+			if it.modified() {
+				def += " · • alterado, r restaura"
+			}
+		case ConfigInfo:
+			def = "só leitura"
 		}
-		s.WriteString("  ")
-		s.WriteString(rendered)
-		s.WriteString("\n")
+	}
+	if def != "" {
+		out = append(out, lipgloss.NewStyle().Foreground(t.Muted).Render(truncate(def, w)))
 	}
 
-	// --- Footer: separator + status bar ---
-	// Fill remaining space before footer
-	usedLines := 2 + len(previewSamples) + 2 // header(2) + content + footer(2)
-	remaining := height - usedLines
-	for i := 0; i < remaining; i++ {
-		s.WriteString("\n")
+	// the confirmation / error line
+	var msg string
+	switch {
+	case m.set.editing && m.set.editErr != "":
+		msg = lipgloss.NewStyle().Foreground(t.Error).Render(truncate("✗ "+m.set.editErr, w))
+	case m.set.editing:
+		msg = lipgloss.NewStyle().Foreground(t.Muted).Render(truncate("⏎ salva · Esc cancela", w))
+	case m.set.flashErr:
+		msg = lipgloss.NewStyle().Foreground(t.Error).Render(truncate("✗ "+m.set.flash, w))
+	case m.set.flash != "":
+		msg = lipgloss.NewStyle().Foreground(t.Secondary).Render(truncate("✓ "+m.set.flash, w))
 	}
+	if msg != "" {
+		out = append(out, msg)
+	}
+	return out
+}
 
-	s.WriteString(lipgloss.NewStyle().
-		Foreground(t.Separator).
-		Render(strings.Repeat("─", width)))
-	s.WriteString("\n")
-	s.WriteString(StatusBarStyle.Width(width).Render("Ln 1  Col 1"))
+// renderKeyed draws `key` spans of a description line as keys (accent,
+// bold); inKey carries an open span across wrapped lines.
+func renderKeyed(l string, inKey bool) (string, bool) {
+	t := theme.Current
+	text := lipgloss.NewStyle().Foreground(t.TextDim)
+	key := lipgloss.NewStyle().Foreground(t.Accent).Bold(true)
+	var b strings.Builder
+	for i, part := range strings.Split(l, "`") {
+		if i > 0 {
+			inKey = !inKey
+		}
+		if part == "" {
+			continue
+		}
+		if inKey {
+			b.WriteString(key.Render(part))
+		} else {
+			b.WriteString(text.Render(part))
+		}
+	}
+	return b.String(), inKey
+}
 
-	return lipgloss.NewStyle().
-		Width(width).
-		Height(height).
-		Render(s.String())
+// settingsSample is the prose the theme preview draws.
+const settingsSample = "## Amostra\n\nTexto com **negrito**, *itálico*, `código` e um [[link]].\n\n- [ ] uma tarefa\n- [x] uma feita\n\n> [!note] Nota\n> Um destaque."
+
+// renderThemeSample draws the sample with the prose renderer, cut to n
+// lines (pure: no I/O).
+func (m Model) renderThemeSample(w, n int) []string {
+	s, _, _ := renderMarkdown(settingsSample, max(10, w-2), proseOpts{})
+	lines := strings.Split(strings.TrimRight(s, "\n"), "\n")
+	for len(lines) > 0 && strings.TrimSpace(stripAnsi(lines[0])) == "" {
+		lines = lines[1:]
+	}
+	if len(lines) > n {
+		lines = lines[:n]
+	}
+	return lines
 }

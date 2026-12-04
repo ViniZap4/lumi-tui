@@ -227,6 +227,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case AccountsChangedMsg:
 		return m.onAccountsChanged(msg)
 
+	case settingsReloadMsg:
+		return m.onSettingsReload(msg)
+
 	case tea.KeyMsg:
 		if m.acct != nil {
 			return m.updateAccounts(msg)

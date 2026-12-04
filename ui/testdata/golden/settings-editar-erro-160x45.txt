@@ -1,0 +1,45 @@
+ Ajustes                                                                                                                                              / filtrar
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ 1 Geral                │ Teclado e Vim
+ 2 Aparência            │
+ 3 Editor               │ ▸ Sair do modo inserção com   [jk,x▏]
+ 4 Leitura              │   Tempo da sequência          300 ms
+▌5 Teclado e Vim        │   Usar o vimrc                ● ligado
+ 6 Livros e contas      │   Editar o vimrc              abrir ›
+ 7 Sincronização        │   Ctrl-h/j/k/l entre painéis  ● ligado
+ 8 IA                   │   Mouse                       ● ligado
+ 9 Sobre                │   Todas as teclas             abrir ›
+                        │
+                        │ ────────────────────────────────────────────────────────────────────────────────────────────────
+                        │ Duas a quatro letras digitadas rápido no modo inserção valem Esc. Separe com vírgula: jj,jk.
+                        │ padrão: nenhuma
+                        │ ✗ “x”: use de 2 a 4 letras, como jk
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+ ⏎ salvar   Esc cancelar   ⌃u apagar tudo   ⌃w apagar palavra
+ AJUSTES                                                                                                                                                  local

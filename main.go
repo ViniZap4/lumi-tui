@@ -242,6 +242,7 @@ func main() {
 
 		// Opens the note, or the book's last note, or the empty home
 		// with the floating explorer open (ui/lastnote.go).
+		ui.AppVersion = Version
 		var model ui.Model
 		if startHome {
 			model = ui.NewStartModel(rootDir).WithBooks(mgr, activeID)

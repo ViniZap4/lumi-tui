@@ -1,0 +1,24 @@
+ Ajustes                                                                 / vim▏
+────────────────────────────────────────────────────────────────────────────────
+ 1 Geral            │ 12 resultado(s) para “vim”
+▌2 Aparência        │
+ 3 Editor           │ Aparência
+ 4 Leitura          │ ▸ Movimento                   ‹ completo ›
+ 5 Teclado e Vim    │ Editor
+ 6 Livros e contas  │   Editor padrão               interno (vim)
+ 7 Sincronização    │   Editor externo              nvim
+ 8 IA               │   Números de linha            ○ desligado
+ 9 Sobre            │   Cursor                      bloco
+                    │ Teclado e Vim
+                    │   Sair do modo inserção com   nenhuma
+                    │   Tempo da sequência          300 ms
+                    │   Usar o vimrc                ● ligado
+                    │
+                    │ ──────────────────────────────────────────────────────────
+                    │ Reduzido tira as molas e as animações. --reduce-motion e
+                    │ REDUCE_MOTION também reduzem.
+                    │ padrão: completo
+                    │
+                    │
+ ⏎ manter filtro   ↑ ↓ mover   Esc limpar
+ AJUSTES                                                                  local

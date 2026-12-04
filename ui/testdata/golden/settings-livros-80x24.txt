@@ -1,0 +1,24 @@
+ Ajustes                                                              / filtrar
+────────────────────────────────────────────────────────────────────────────────
+ 1 Geral            │ Livros e contas
+ 2 Aparência        │
+ 3 Editor           │ ▸ Contas e servidores     abrir ›
+ 4 Leitura          │   Pasta dos livros        ~/lumi
+ 5 Teclado e Vim    │   Este livro              002
+▌6 Livros e contas  │   Pasta de modelos        Modelos
+ 7 Sincronização    │   Regras de pasta         nenhuma
+ 8 IA               │   Marcações de tarefa     16 marcações
+ 9 Sobre            │   Editar .lumi/book.yaml  abrir ›
+                    │
+                    │ ──────────────────────────────────────────────────────────
+                    │ Entrar, sair e ver o estado de cada servidor. O mesmo de
+                    │ ga.
+                    │
+                    │
+                    │
+                    │
+                    │
+                    │
+                    │
+ j k mover   h l mudar   ⏎ alternar   / filtrar   r padrão   q fechar   …
+ AJUSTES                                                                  local

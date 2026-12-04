@@ -82,6 +82,10 @@ func (m Model) legendContext() LegendContext {
 	case m.filterTyping, m.floatExp && m.bk != nil && m.bk.typing,
 		!m.floatExp && m.viewMode == ViewStart && m.start != nil && m.start.typing:
 		return CtxFilter
+	case m.viewMode == ViewConfig && m.set.editing:
+		return CtxSettingsEdit
+	case m.viewMode == ViewConfig && m.set.filtering:
+		return CtxSettingsFind
 	case m.viewMode == ViewConfig:
 		return CtxSettings
 	case m.floatExp && m.bk != nil:
@@ -150,12 +154,8 @@ func promptLabel(mode string) string {
 		return "rename"
 	case "rename_folder":
 		return "rename folder"
-	case "config_editor":
-		return "editor command"
 	case "find":
 		return "find"
-	case "config_escape":
-		return "escape sequences (jj,jk)"
 	case "caladd":
 		return "nova tarefa"
 	case "calfilter", "projfilter":
@@ -245,8 +245,8 @@ func (m Model) modeName() string {
 		return "HELP"
 	case CtxBooks, CtxDetails:
 		return "BOOKS"
-	case CtxSettings:
-		return "SETTINGS"
+	case CtxSettings, CtxSettingsEdit, CtxSettingsFind:
+		return "AJUSTES"
 	case CtxReader:
 		return "READ"
 	case CtxHome:
