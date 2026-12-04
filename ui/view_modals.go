@@ -178,7 +178,7 @@ func (m Model) navCenterCol(width, height int) string {
 	}
 
 	if len(m.navItems) == 0 {
-		s.WriteString(DimItemStyle.Render("   (empty)"))
+		s.WriteString(DimItemStyle.Render("   " + i18n.T(i18n.CoreEmptyParen)))
 	}
 
 	return lipgloss.NewStyle().

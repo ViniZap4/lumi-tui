@@ -35,7 +35,7 @@ const (
 var (
 	kindGlyphs  = [...]string{"▤", "▥", "◈"}
 	asciiGlyphs = [...]string{"-", "#", "%"}
-	kindNames   = [...]string{"nota", "quadro", "canvas"}
+	kindNames   = [...]i18n.Key{i18n.CoreKindNote, i18n.CoreKindBoard, i18n.CoreKindCanvas}
 )
 
 var asciiOnly = sync.OnceValue(func() bool {
@@ -62,7 +62,7 @@ func (k noteKind) glyph() string {
 	return kindGlyphs[k]
 }
 
-func (k noteKind) String() string { return kindNames[k] }
+func (k noteKind) String() string { return i18n.T(kindNames[k]) }
 
 type kindEntry struct {
 	mod     time.Time

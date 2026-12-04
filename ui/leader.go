@@ -186,7 +186,7 @@ func safeFolder(s string) string {
 	r := strings.NewReplacer("/", " ", "\\", " ", ":", " ", "*", " ", "?", " ", "\"", " ", "<", " ", ">", " ", "|", " ")
 	out := strings.Join(strings.Fields(r.Replace(s)), " ")
 	if out == "" || strings.HasPrefix(out, ".") {
-		out = "Projeto"
+		out = i18n.T(i18n.CoreDefaultProject)
 	}
 	return out
 }

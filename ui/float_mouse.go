@@ -21,12 +21,24 @@ import (
 //     item count right-aligned.
 
 // rowAction is one inline / context-menu action.
-type rowAction struct{ label, short, menu, keys, how string }
+type rowAction struct {
+	label, short, menu i18n.Key
+	shortGlyph         string // short form when it is a glyph (no copy)
+	keys, how          string
+}
 
 var rowActions = []rowAction{
-	{"open", "open", "Open", "⏎", "replace"},
-	{"⇥ right", "⇥", "Open right", "⌃v", "vsplit"},
-	{"⇩ below", "⇩", "Open below", "⌃s", "hsplit"},
+	{label: i18n.CoreRowOpen, short: i18n.CoreRowShortOpen, menu: i18n.CoreMenuOpen, keys: "⏎", how: "replace"},
+	{label: i18n.CoreRowRight, shortGlyph: "⇥", menu: i18n.CoreMenuOpenRight, keys: "⌃v", how: "vsplit"},
+	{label: i18n.CoreRowBelow, shortGlyph: "⇩", menu: i18n.CoreMenuOpenBelow, keys: "⌃s", how: "hsplit"},
+}
+
+// shortText is the narrow inline form.
+func (a rowAction) shortText() string {
+	if a.shortGlyph != "" {
+		return a.shortGlyph
+	}
+	return i18n.T(a.short)
 }
 
 // rowNameRoom is the room a row keeps for the name next to its actions.
@@ -47,9 +59,9 @@ func rowActionsText(innerWidth int) (string, [][2]int) {
 				b.WriteString(rowActionSep)
 				x += runewidth.StringWidth(rowActionSep)
 			}
-			l := a.label
+			l := i18n.T(a.label)
 			if short {
-				l = a.short
+				l = a.shortText()
 			}
 			w := runewidth.StringWidth(l)
 			spans = append(spans, [2]int{x, x + w})
@@ -122,12 +134,12 @@ func (m Model) ctxMenuBox() (string, rect) {
 	t := theme.Current
 	w := 0
 	for _, a := range rowActions {
-		w = max(w, runewidth.StringWidth(a.menu)+runewidth.StringWidth(a.keys)+4)
+		w = max(w, runewidth.StringWidth(i18n.T(a.menu))+runewidth.StringWidth(a.keys)+4)
 	}
 	var lines []string
 	for i, a := range rowActions {
-		gap := w - runewidth.StringWidth(a.menu) - runewidth.StringWidth(a.keys) - 2
-		l := " " + a.menu + strings.Repeat(" ", gap) + lipgloss.NewStyle().Foreground(t.TextDim).Render(a.keys) + " "
+		gap := w - runewidth.StringWidth(i18n.T(a.menu)) - runewidth.StringWidth(a.keys) - 2
+		l := " " + i18n.T(a.menu) + strings.Repeat(" ", gap) + lipgloss.NewStyle().Foreground(t.TextDim).Render(a.keys) + " "
 		if i == m.ctxMenu.cursor {
 			l = lipgloss.NewStyle().Background(t.SelectedBg).Reverse(mono).Foreground(t.Text).Bold(true).Render(stripAnsi(l))
 		}

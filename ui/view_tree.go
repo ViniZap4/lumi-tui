@@ -174,7 +174,7 @@ func (m Model) renderTreeHeader() string {
 
 	vaultName := filepath.Base(m.rootDir)
 	if vaultName == "" || vaultName == "." || vaultName == "/" {
-		vaultName = "(root)"
+		vaultName = i18n.T(i18n.CoreRootParen)
 	}
 	vault := lipgloss.NewStyle().
 		Foreground(accentColor).
@@ -337,7 +337,7 @@ func (m Model) renderCenterCol(width, height int) string {
 	}
 
 	if len(m.items) == 0 {
-		s.WriteString(DimItemStyle.Render("  (empty)"))
+		s.WriteString(DimItemStyle.Render("  " + i18n.T(i18n.CoreEmptyParen)))
 		s.WriteByte('\n')
 	}
 
@@ -469,17 +469,13 @@ func (m Model) renderFolderPreview(item Item, width, height, innerWidth int) str
 	total := len(subFolders) + len(folderNotes)
 
 	if total == 0 {
-		s.WriteString(DimItemStyle.Render("  (empty)"))
+		s.WriteString(DimItemStyle.Render("  " + i18n.T(i18n.CoreEmptyParen)))
 		return lipgloss.NewStyle().Width(width).Height(height).Render(s.String())
 	}
 
-	noun := "items"
-	if total == 1 {
-		noun = "item"
-	}
 	s.WriteString(lipgloss.NewStyle().
 		Foreground(mutedColor).
-		Render(fmt.Sprintf(" %d %s", total, noun)))
+		Render(" " + i18n.N(i18n.CoreNItems, total)))
 	s.WriteString("\n\n")
 
 	maxPreview := height - 5

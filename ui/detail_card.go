@@ -37,7 +37,7 @@ func (m Model) detailCard(b *kanban.Board, c, i int) *inlineCard {
 	col := b.Columns[c]
 	cd := col.Cards[i]
 	title := cardTitleText(m, cd)
-	status := "aberto"
+	status := i18n.T(i18n.CoreOpenStatus)
 	if cd.Status != "" && cd.Status != " " && cd.Status != "x" && cd.Status != "X" {
 		if st := statusSet.Of(cd.Status); st.Name != "" {
 			status = st.Name

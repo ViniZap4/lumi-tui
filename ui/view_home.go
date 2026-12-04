@@ -39,7 +39,7 @@ func (m Model) bookName() string {
 	}
 	n := filepath.Base(m.rootDir)
 	if n == "" || n == "." || n == "/" {
-		return "(root)"
+		return i18n.T(i18n.CoreRootParen)
 	}
 	return n
 }
