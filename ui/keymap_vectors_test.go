@@ -231,6 +231,9 @@ func kmBook(t *testing.T) string {
 	mustWrite(t, filepath.Join(dir, "proj", "notas", "APP-2 Sair.md"), "---\nlumi: issue\nkey: APP-2\ntitle: Sair\nstatus: Ideias\n---\n# Sair\n")
 	mustWrite(t, filepath.Join(dir, "board.md"), "---\ntitle: Board\nkanban-plugin: board\n---\n\n## Todo\n\n- [ ] alpha [[two]]\n- [ ] beta\n\n## Done\n\n- [x] gamma\n\n%% kanban:settings\n```\n{}\n```\n%%\n")
 	mustWrite(t, filepath.Join(dir, "proj", "backlog.md"), "---\ntitle: Backlog\nkanban-plugin: board\n---\n\n## Ideias\n\n- [ ] [APP-1 Login](<notas/APP-1 Login.md>) ^l1\n- [ ] [APP-2 Sair](<notas/APP-2 Sair.md>) ^l2\n\n## Pronto\n\n- [ ] [APP-3 Fim](<notas/APP-3 Fim.md>) ^l3\n")
+	// the canvas: a file node, a text node under it and one beside it
+	// (spatial focus has somewhere to go every way)
+	mustWrite(t, filepath.Join(dir, "map.canvas"), `{"nodes":[{"id":"g","type":"group","x":0,"y":0,"width":600,"height":400,"label":"Plano"},{"id":"f","type":"file","x":10,"y":10,"width":200,"height":80,"file":"two.md"},{"id":"t","type":"text","x":10,"y":200,"width":200,"height":80,"text":"ideia"},{"id":"u","type":"text","x":340,"y":10,"width":200,"height":80,"text":"outra"}],"edges":[{"id":"e","fromNode":"t","toNode":"f","label":"usa"}]}`)
 	os.MkdirAll(filepath.Join(dir, "Modelos"), 0o755)
 	mustWrite(t, filepath.Join(dir, "Modelos", "Reunião.md"), "# {{title}}\n\n{{cursor}}\n")
 	mustWrite(t, filepath.Join(dir, "proj", "notas", "APP-3 Fim.md"), "---\nlumi: issue\nkey: APP-3\ntitle: Fim\nstatus: Pronto\n---\n# Fim\n")
@@ -328,6 +331,9 @@ func kmSetup(t *testing.T, ctx string, state map[string]any) kmFix {
 		}
 	case "canvas.read", "canvas.edit":
 		open("map")
+		if v, ok := state["selection"].(bool); ok && !v {
+			m = kmKeys(m, "esc") // nothing selected
+		}
 	case "project":
 		into("proj")
 		open("App")
@@ -464,6 +470,7 @@ type kmSnap struct {
 	bedit                     bool
 	bcol, bcard               int
 	crow                      int
+	czoom, cvx, cvy           float64
 	rdLine, rdTop, edLine     int
 	pvLine                    int
 	hover                     bool
@@ -512,6 +519,7 @@ func kmSnapshot(m Model) kmSnap {
 		p := m.ws.focus
 		s.panes, s.focus, s.zoom, s.view = len(m.ws.leaves()), p, m.ws.zoom, p.view
 		s.bedit, s.bcol, s.bcard, s.crow = p.bedit, p.bcol, p.bcard, p.crow
+		s.czoom, s.cvx, s.cvy = p.cv.zoom, p.cv.vx, p.cv.vy
 		if p.buf != nil {
 			s.note = p.buf.path
 			s.text = p.buf.eng.Text()
@@ -907,6 +915,32 @@ var kmChecks = map[string]kmCheckFn{
 	"canvas.cycle": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
 		return want((a.crow > b.crow) == (argN(c.expect.Args, 0) > 0 || c.expect.Args["dir"] == float64(1)) && a.crow != b.crow, "row %d → %d", b.crow, a.crow)
 	},
+	"canvas.zoom": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		if argS(c.expect.Args, "dir") == "out" {
+			return want(a.czoom < b.czoom, "zoom %g → %g", b.czoom, a.czoom)
+		}
+		return want(a.czoom > b.czoom, "zoom %g → %g", b.czoom, a.czoom)
+	},
+	"canvas.fit": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		return want(a.czoom != b.czoom, "zoom %g → %g", b.czoom, a.czoom)
+	},
+	"canvas.pan": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		ok := map[string]bool{"left": a.cvx < b.cvx, "right": a.cvx > b.cvx, "up": a.cvy < b.cvy, "down": a.cvy > b.cvy}[argS(c.expect.Args, "dir")]
+		return want(ok && a.crow == b.crow, "view (%g,%g) → (%g,%g)", b.cvx, b.cvy, a.cvx, a.cvy)
+	},
+	"canvas.focus": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		return want(a.crow != b.crow && a.czoom == b.czoom, "node %d → %d", b.crow, a.crow)
+	},
+	"canvas.center": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		return want((a.cvx != b.cvx || a.cvy != b.cvy) && a.crow == b.crow, "view did not move")
+	},
+	"canvas.outline": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		return want(m.ws.focus.cv.outline, "no outline")
+	},
+	"board.lane.fold": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		p := m.ws.focus
+		return want(p.laneCollapsed(p.board(), p.bcol) && a.text == b.text, "lane not folded")
+	},
 	"canvas.file.open": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string { return want(a.note != b.note, "no file opened") },
 	// project view
 	"project.tab": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
@@ -1233,6 +1267,16 @@ func kmPrep(t *testing.T, c kmCase, m Model) Model {
 		case "canvas.read":
 			m = kmKeys(m, "j")
 		}
+	case "canvas.focus":
+		// start where the move has a node to go to
+		switch argS(args, "dir") {
+		case "left":
+			m = kmKeys(m, "l")
+		case "up":
+			m = kmKeys(m, "j")
+		}
+	case "canvas.fit":
+		m = kmKeys(m, "+", "+")
 	case "canvas.file.open":
 		// select a file node (Tab walks the reading order)
 		for i := 0; i < 8; i++ {
