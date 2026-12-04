@@ -1,14 +1,12 @@
-            Agenda · próximos 7 dias
+ Agenda · a partir de 02/12                                                         todos os livros
+ Atrasadas
+ ☐ Revisar plano                                                                               Beta
 
-            Atrasadas
-             [ ] 30/11 Revisar plano                                               Beta
+ Hoje · quarta-feira, 02/12
+ ☐ 10:00 Pagar conta                                                                          Alpha
 
-            Hoje
-             [ ] 10:00 Pagar conta                                                Alpha
-
-            Amanhã
-             [ ] Card amanhã                                                      Alpha
-
+ quinta-feira, 03/12
+ ☐ Card amanhã                                                                                Alpha
 
 
 
@@ -26,5 +24,7 @@
 
 
 
- j k mover   Tab seção   ⏎ l abrir   x marcar   / filtrar   b recentes do livro   gb livros   …
- INÍCIO  Início                                                                 ▫ não ligado  Alpha
+
+
+ h l dia   j k semana / hora   H L mês / semana   t hoje   m w d mês · semana · dia   Tab item   …
+ AGENDA  Agenda · a partir de 02/12                                             ▫ não ligado  Alpha

@@ -1,0 +1,281 @@
+package ui
+
+// Início keyboard pass (owner 2026-12-03, "controle só com o keyboard";
+// SPEC-KEYMAP Início): hint mode (`f` / `F` label every row: typing a
+// label opens it, `F` beside), the row menu (`m`, one letter per action),
+// the status picker of a Hoje task or card (`g S`), and the reschedule
+// writes the menu and the calendar share (date.set on the field the item
+// is filed under).
+
+import (
+	"strings"
+	"time"
+
+	tea "github.com/charmbracelet/bubbletea"
+)
+
+// hintAlphabet labels hint targets (home row first).
+const hintAlphabet = "asdfghjklqwertyuiopzxcvbnm"
+
+// hintLabels returns n labels: single letters, two letters past 26.
+func hintLabels(n int) []string {
+	a := []rune(hintAlphabet)
+	out := make([]string, 0, n)
+	if n <= len(a) {
+		for i := 0; i < n; i++ {
+			out = append(out, string(a[i]))
+		}
+		return out
+	}
+	for i := 0; len(out) < n && i < len(a); i++ {
+		for j := 0; len(out) < n && j < len(a); j++ {
+			out = append(out, string(a[i])+string(a[j]))
+		}
+	}
+	return out
+}
+
+// startHintTargets is every row of Início in screen order.
+func (m Model) startHintTargets() [][2]int {
+	var out [][2]int
+	counts := m.startCounts()
+	for sec := 0; sec < secCount; sec++ {
+		for i := 0; i < counts[sec]; i++ {
+			out = append(out, [2]int{sec, i})
+		}
+	}
+	return out
+}
+
+// startHintLabel is row (sec, i)'s label while hint mode is on ("" off).
+func (m Model) startHintLabel(sec, i int) string {
+	if m.start == nil || !m.start.hints {
+		return ""
+	}
+	ts := m.startHintTargets()
+	labels := hintLabels(len(ts))
+	for k, t := range ts {
+		if t[0] == sec && t[1] == i {
+			return labels[k]
+		}
+	}
+	return ""
+}
+
+// updateStartHints: typed letters pick a label; Esc cancels.
+func (m Model) updateStartHints(key string) (tea.Model, tea.Cmd) {
+	s := m.start
+	if key == "esc" || key == "ctrl+c" {
+		s.hints, s.hintKeys = false, ""
+		return m, nil
+	}
+	if key == "backspace" {
+		if s.hintKeys != "" {
+			s.hintKeys = s.hintKeys[:len(s.hintKeys)-1]
+		}
+		return m, nil
+	}
+	if len(key) != 1 || !strings.Contains(hintAlphabet, key) {
+		return m, nil
+	}
+	typed := s.hintKeys + key
+	ts := m.startHintTargets()
+	labels := hintLabels(len(ts))
+	prefix := false
+	for k, l := range labels {
+		if l == typed {
+			s.hints, s.hintKeys = false, ""
+			s.sec, s.cur[ts[k][0]] = ts[k][0], ts[k][1]
+			if s.hintSplit {
+				return m.startOpenSplit()
+			}
+			return m.startOpen()
+		}
+		if strings.HasPrefix(l, typed) {
+			prefix = true
+		}
+	}
+	if prefix {
+		s.hintKeys = typed
+	}
+	return m, nil
+}
+
+// startCurrentToday is the Hoje item under the cursor.
+func (m Model) startCurrentToday() (StartItem, bool) {
+	s := m.start
+	if s == nil || s.sec != secToday {
+		return StartItem{}, false
+	}
+	today, _ := m.startTodayItems()
+	if s.cur[secToday] >= len(today) {
+		return StartItem{}, false
+	}
+	return today[s.cur[secToday]], true
+}
+
+// startStatusPick is `g S` on a Hoje task or card: the status picker.
+func (m Model) startStatusPick() (tea.Model, tea.Cmd) {
+	it, ok := m.startCurrentToday()
+	if !ok || (it.Kind != "task" && it.Kind != "card") {
+		return m, m.showToast("g S: só tarefas e cartões de Hoje têm status", ToastInfo, 2*time.Second)
+	}
+	m.openPopup(itemStatusPopup(it))
+	return m, nil
+}
+
+// itemStatusPopup is the status picker of an agenda item (one
+// task.setStatus / card.setStatus through the item's book).
+func itemStatusPopup(it StartItem) *popup {
+	cur := it.Marker
+	if cur == "" {
+		cur = " "
+		if it.Done {
+			cur = "x"
+		}
+	}
+	return statusPopup("Status · "+truncate(it.Title, 30), cur, func(m Model, sym, mod string) (tea.Model, tea.Cmd) {
+		op, key := "task.setStatus", "task"
+		if it.Kind == "card" {
+			op, key = "card.setStatus", "card"
+		}
+		return m, m.itemOpCmd(it, op, map[string]any{key: it.Addr, "symbol": sym, "modifier": mod}, "Status: "+statusSet.Of(sym).Name)
+	})
+}
+
+// itemOpMsg reports an agenda item write (status, reschedule, quick add).
+type itemOpMsg struct {
+	ok  string
+	err error
+}
+
+// itemOpCmd runs one op on an item's note off the UI thread.
+func (m Model) itemOpCmd(it StartItem, op string, args map[string]any, ok string) tea.Cmd {
+	if Services.ItemOp == nil {
+		return m.showToast("indisponível neste terminal", ToastInfo, 2*time.Second)
+	}
+	fn := Services.ItemOp
+	return func() tea.Msg {
+		return itemOpMsg{ok: ok, err: fn(it, op, args)}
+	}
+}
+
+func (m Model) onItemOp(msg itemOpMsg) (tea.Model, tea.Cmd) {
+	if msg.err != nil {
+		return m, m.showToast("não foi possível: "+msg.err.Error(), ToastError, 4*time.Second)
+	}
+	m.localEdit()
+	var reload tea.Cmd
+	if m.start != nil {
+		reload = m.loadStartAgenda(0)
+	}
+	return m, tea.Batch(m.showToast(msg.ok, ToastSuccess, 2*time.Second), reload, m.reloadCalendars())
+}
+
+// rescheduleArgs is date.set moving it to date (the field it is filed
+// under: due, else scheduled, start, a note's date or its reminder); ""
+// op when the item cannot move (a daily note).
+func rescheduleArgs(it StartItem, date string) (string, map[string]any) {
+	if it.Kind == "daily" {
+		return "", nil
+	}
+	target := it.Addr
+	if it.Kind == "note" || target == nil {
+		target = map[string]any{"note": true}
+	}
+	field := "due"
+	value := date
+	if it.Due == "" {
+		switch {
+		case it.Scheduled != "":
+			field = "scheduled"
+		case it.Start != "":
+			field = "start"
+		case it.Kind == "note" && it.Date != "" && it.Remind == "":
+			field = "date"
+		case it.Remind != "":
+			field = "remind"
+			if len(it.Remind) >= 16 {
+				value = date + it.Remind[10:]
+			}
+		}
+	}
+	if it.Kind == "note" && it.Time != "" && field == "due" {
+		value = date + "T" + it.Time
+	}
+	return "date.set", map[string]any{"target": target, "field": field, "value": value}
+}
+
+// rescheduleCmd moves it to date (date.set).
+func (m Model) rescheduleCmd(it StartItem, date string) tea.Cmd {
+	op, args := rescheduleArgs(it, date)
+	if op == "" {
+		return m.showToast("a nota diária fica no dia dela", ToastInfo, 2*time.Second)
+	}
+	return m.itemOpCmd(it, op, args, "Reagendado para "+date[8:10]+"/"+date[5:7])
+}
+
+// startMenu is `m`: the cursor row's actions, one letter each.
+func (m Model) startMenu() (tea.Model, tea.Cmd) {
+	s := m.start
+	counts := m.startCounts()
+	if counts[s.sec] == 0 {
+		return m, nil
+	}
+	p := &popup{}
+	switch s.sec {
+	case secToday:
+		it, ok := m.startCurrentToday()
+		if !ok {
+			return m, nil
+		}
+		p.title = truncate(it.Title, 36)
+		p.items = []popItem{{key: "enter", label: "abrir", value: "open"}, {key: "o", label: "abrir ao lado", value: "split"}}
+		if it.Kind == "task" || it.Kind == "card" {
+			done := "concluir"
+			if it.Done {
+				done = "reabrir"
+			}
+			p.items = append(p.items, popItem{key: "x", label: done, value: "toggle"}, popItem{key: "s", label: "mudar status", value: "status"})
+		}
+		if it.Kind != "daily" {
+			today := dayStr(startNow())
+			if it.Date < today {
+				p.items = append(p.items, popItem{key: "h", label: "reagendar para hoje", value: "d0"})
+			}
+			p.items = append(p.items, popItem{key: "a", label: "amanhã", value: "d1"}, popItem{key: "w", label: "próxima semana", value: "d7"})
+		}
+	case secRecent, secBooks:
+		p.title = map[int]string{secRecent: "Recentes", secBooks: "Livros"}[s.sec]
+		p.items = []popItem{{key: "enter", label: "abrir", value: "open"}, {key: "o", label: "abrir ao lado", value: "split"},
+			{key: "b", label: "recentes do livro", value: "book"}}
+	case secActions:
+		a := startActions[s.cur[secActions]]
+		p.title = a.label
+		p.items = []popItem{{key: "enter", label: "executar", value: "open"}}
+	}
+	p.run = func(m Model, it popItem, _ string) (tea.Model, tea.Cmd) {
+		switch it.value {
+		case "open":
+			return m.startOpen()
+		case "split":
+			return m.startOpenSplit()
+		case "toggle":
+			return m.startToggle()
+		case "status":
+			return m.startStatusPick()
+		case "book":
+			return m.updateStart(keyRunes("b"))
+		case "d0", "d1", "d7":
+			cur, ok := m.startCurrentToday()
+			if !ok {
+				return m, nil
+			}
+			n := map[string]int{"d0": 0, "d1": 1, "d7": 7}[it.value]
+			return m, m.rescheduleCmd(cur, dayStr(startNow().AddDate(0, 0, n)))
+		}
+		return m, nil
+	}
+	m.openPopup(p)
+	return m, nil
+}

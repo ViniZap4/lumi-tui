@@ -191,6 +191,15 @@ func (m Model) renderPane(p *notePane, w, h int, origin bool) []string {
 	if p.view == viewSplit && p.previewFocus {
 		view += " (prévia)"
 	}
+	switch {
+	case p.cal != nil:
+		view = map[string]string{calMonth: "calendário", calWeek: "calendário · semana", calDay: "calendário · dia", calAgenda: "agenda"}[p.cal.mode]
+	case p.proj != nil:
+		view = "projeto"
+		if p.proj.tab != tabHome {
+			view += " · " + strings.ToLower(projTabLabels[p.proj.tab])
+		}
+	}
 	right := lipgloss.NewStyle().Foreground(t.TextDim).Render(view + " ")
 	if p.buf.note.HadFrontmatter && !p.buf.note.UpdatedAt.IsZero() && w > 60 {
 		right = lipgloss.NewStyle().Foreground(t.TextDim).Render(noteDate(p.buf.note.UpdatedAt)+" · ") + right
@@ -230,6 +239,12 @@ func (m Model) renderPane(p *notePane, w, h int, origin bool) []string {
 	header = btn + header
 	bodyH := max(1, h-1)
 	var body []string
+	switch {
+	case p.cal != nil:
+		return fitBlock(append([]string{header}, m.renderCal(p.cal, w, bodyH, focused)...), w, h)
+	case p.proj != nil:
+		return fitBlock(append([]string{header}, m.renderProj(p.proj, w, bodyH)...), w, h)
+	}
 	switch p.view {
 	case viewReader:
 		body = m.renderReader(p, w, bodyH)

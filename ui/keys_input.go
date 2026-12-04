@@ -82,6 +82,14 @@ func (m Model) inputErr(err string) (tea.Model, tea.Cmd) {
 // submitInput runs a prompt (a / r / settings) through the plans in
 // fileops.go; errors keep everything as it was and show a toast.
 func (m Model) submitInput(mode, value string) (tea.Model, tea.Cmd) {
+	switch {
+	case mode == "caladd" || mode == "calfilter":
+		return m.calSubmit(mode, value)
+	case strings.HasPrefix(mode, "proj"):
+		return m.projSubmit(mode, value)
+	case strings.HasPrefix(mode, "new:"):
+		return m.newSubmit(strings.TrimPrefix(mode, "new:"), value)
+	}
 	switch mode {
 	case "find":
 		if m.ws != nil && m.ws.focus != nil {

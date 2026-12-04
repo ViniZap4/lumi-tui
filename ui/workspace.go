@@ -88,6 +88,13 @@ type notePane struct {
 	// anchor is a heading/block link's source line + 1 the reader moves
 	// to on its next render (0: none)
 	anchor int
+	// pane views shown instead of the note (the note stays: q shows it
+	// again): the calendar / agenda (calendar.go) and the project view
+	// of a project.md (project_view.go); projOff: the project view was
+	// closed here (it does not come back on its own).
+	cal     *calView
+	proj    *projView
+	projOff bool
 }
 
 type layoutNode struct {
@@ -191,7 +198,10 @@ func (m Model) engineOptions() vim.Options {
 	}
 	// `Space ;` / `<leader>;`: lumi's command line (":" stays vim's ex,
 	// owner 2026-12-01). Space with any other key still moves right.
-	o.HostMaps = map[string]string{"<leader>e": "explorer", "<leader>z": "zen", "<leader>;": "cmdline", "<Space>;": "cmdline", "<Space>gh": "inicio"}
+	o.HostMaps = map[string]string{"<leader>e": "explorer", "<leader>z": "zen", "<leader>;": "cmdline", "<Space>;": "cmdline"}
+	for k, v := range editorHostMaps() {
+		o.HostMaps[k] = v
+	}
 	return o
 }
 
@@ -275,6 +285,7 @@ func (m *Model) openNoteIn(note *domain.Note, how string) tea.Cmd {
 	m.focusIn(p)
 	m.viewMode = ViewFullNote
 	m.fullNote = note
+	m.attachProject(p)
 	m.saveLayout()
 	return cmd
 }
@@ -725,6 +736,9 @@ func (m *Model) restoreLayout(focusPath string) bool {
 	if m.ws.root == nil {
 		m.ws = nil
 		return false
+	}
+	for _, p := range m.ws.leaves() {
+		m.attachProject(p)
 	}
 	if m.ws.focus == nil {
 		m.ws.focus = m.ws.leaves()[0]

@@ -319,16 +319,18 @@ func TestStartBooksAndActions(t *testing.T) {
 	if g := keys(t, m, "shift+tab", "g", "b"); g.floatExp || g.start.sec != secBooks || g.start.cur[secBooks] != 0 {
 		t.Fatalf("gb: float %v sec %d", g.floatExp, g.start.sec)
 	}
-	// Agenda quick action: the 7-day list (a fresh model: copies share
-	// the motion state of the overlay opened above)
+	// Agenda quick action: the Agenda pane on its own (no note open; a
+	// fresh model: copies share the motion state of the overlay opened
+	// above), every book like Hoje
 	m, _, _, _ = newStartModel(t)
 	ag := keys(t, m, "shift+tab", "j", "enter")
-	if ag.start.agendaDays != 7 || !strings.Contains(stripAnsi(ag.View()), "Agenda · próximos 7 dias") {
-		t.Fatalf("agenda: %d", ag.start.agendaDays)
+	if ag.viewMode != ViewSolo || ag.solo == nil || ag.solo.mode != calAgenda || !ag.solo.allBooks ||
+		!strings.Contains(stripAnsi(ag.View()), "Agenda · a partir de 02/12") || ag.legendContext() != CtxCalendar {
+		t.Fatalf("agenda: %v %+v", ag.viewMode, ag.solo)
 	}
 	golden(t, "start-agenda-100x30", ag.View())
-	if back := keys(t, ag, "esc"); back.start.agendaDays != 0 || back.viewMode != ViewStart {
-		t.Fatal("Esc closes the agenda list")
+	if back := keys(t, ag, "q"); back.solo != nil || back.viewMode != ViewStart {
+		t.Fatal("q closes the agenda and comes back to Início")
 	}
 	// a: Nova nota → the explorer's create prompt in this book
 	if n := keys(t, m, "a"); !n.showInput || n.inputMode != "create" {

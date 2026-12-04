@@ -23,6 +23,7 @@ const (
 	ViewFullNote                 // the notes workspace (panes)
 	ViewConfig                   // in-app settings
 	ViewStart                    // Início: books, recents, today (HOME.md)
+	ViewSolo                     // a pane view (calendar) with no note pane
 )
 
 // ConfigItemKind represents the kind of config item.
@@ -238,6 +239,16 @@ type Model struct {
 	// switchNote is the note to open with switchTo (Início's Recentes
 	// and Hoje across books).
 	switchNote string
+	// popup is the row menu / status picker / quick picker (popup.go).
+	popup *popup
+	// solo is the calendar shown without any note pane (calendar.go);
+	// soloBack the view it returns to.
+	solo     *calView
+	soloBack ViewMode
+	// opRec collects the files the project ops write (undo, project_view.go).
+	opRec *[]fileChange
+	// newProj is the project a `Space n …` prompt creates in.
+	newProj string
 }
 
 // NewModelWithInitialNote builds the model for the book at rootDir.

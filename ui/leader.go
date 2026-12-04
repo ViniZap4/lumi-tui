@@ -1,0 +1,177 @@
+package ui
+
+// The Space leader tree in the TUI (docs/SPEC-KEYMAP.md §3.1): Space opens
+// the palette and a fresh query that is exactly a sequence runs it, so
+// `Space d a` is Space, then "da". The editor reaches the same commands
+// through its <Space> host maps (workspace.go).
+//
+//	Space g h            Início
+//	Space d a / d c / d h, n d   Agenda / Calendário / today's daily note
+//	Space P p b l s r i g        the project at Projeto / Backlog / Planejar
+//	                             sprint / Sprint / Roadmap / Issues / Relatórios
+//	Space P o + p…g              the same beside (a vsplit)
+//	Space n p / n s / n m / n e / n i   new project / sprint / milestone /
+//	                             epic / issue (a one-line prompt)
+
+import (
+	"strings"
+	"time"
+
+	tea "github.com/charmbracelet/bubbletea"
+)
+
+// projectLeaderViews maps `Space P x` to a project view.
+var projectLeaderViews = map[string]string{
+	"p": "home", "b": "backlog", "l": "plan", "s": "sprint", "r": "roadmap", "i": "issues", "g": "reports",
+}
+
+// leaderSequences are the `Space …` sequences the palette runs at once.
+var leaderSequences = func() map[string]string {
+	seq := map[string]string{
+		"gh": "inicio",
+		"da": "agenda", "dc": "calendar", "dh": "daily", "nd": "daily",
+		"np": "new:project", "ns": "new:sprint", "nm": "new:milestone", "ne": "new:epic", "ni": "new:issue",
+	}
+	for k, v := range projectLeaderViews {
+		seq["P"+k] = "proj:" + v
+		seq["Po"+k] = "projv:" + v
+	}
+	return seq
+}()
+
+// editorHostMaps are the leader sequences as the vim engine's host maps.
+func editorHostMaps() map[string]string {
+	out := map[string]string{}
+	for k, v := range leaderSequences {
+		out["<Space>"+k] = v
+	}
+	return out
+}
+
+// exAliasCommand maps an ex / `:` name to a command id ("" unknown).
+func exAliasCommand(name string) string {
+	switch strings.ToLower(name) {
+	case "inicio", "início", "home":
+		return "inicio"
+	case "agenda":
+		return "agenda"
+	case "vagenda":
+		return "vagenda"
+	case "calendario", "calendário", "calendar":
+		return "calendar"
+	case "vcalendario", "vcalendário":
+		return "vcalendar"
+	case "hoje", "today":
+		return "daily"
+	case "projeto", "project":
+		return "proj:home"
+	case "backlog":
+		return "proj:backlog"
+	case "sprint":
+		return "proj:sprint"
+	case "roadmap":
+		return "proj:roadmap"
+	case "issues":
+		return "proj:issues"
+	case "relatorios", "relatórios", "reports":
+		return "proj:reports"
+	case "explore", "explorer":
+		return "float"
+	case "zen":
+		return "zen"
+	}
+	return ""
+}
+
+// runLeaderCommand runs the commands the leader tree adds; ok=false for
+// any other id.
+func (m Model) runLeaderCommand(id string) (tea.Model, tea.Cmd, bool) {
+	switch {
+	case id == "agenda" || id == "calendar":
+		mm, cmd := m.openCalendar(id, false)
+		return mm, cmd, true
+	case id == "vagenda" || id == "vcalendar":
+		mm, cmd := m.openCalendar(strings.TrimPrefix(id, "v"), true)
+		return mm, cmd, true
+	case id == "daily":
+		tm, cmd := m.startDaily()
+		return tm, cmd, true
+	case strings.HasPrefix(id, "proj:") || strings.HasPrefix(id, "projv:"):
+		pre, view, _ := strings.Cut(id, ":")
+		plan := view == "plan"
+		if plan {
+			view = "backlog"
+		}
+		tm, cmd := m.openProject(view, plan, pre == "projv")
+		return tm, cmd, true
+	case strings.HasPrefix(id, "new:"):
+		kind := strings.TrimPrefix(id, "new:")
+		if kind == "project" {
+			if !m.hasBook() {
+				return m, m.showToast("abra um livro primeiro (gb)", ToastInfo, 3*time.Second), true
+			}
+			m.showInput, m.inputMode, m.inputValue = true, id, ""
+			return m, nil, true
+		}
+		tm, cmd := m.withProject(func(m Model, proj string) (tea.Model, tea.Cmd) {
+			m.newProj = proj
+			m.showInput, m.inputMode, m.inputValue = true, id, ""
+			return m, nil
+		})
+		return tm, cmd, true
+	}
+	return m, nil, false
+}
+
+// newSubmit runs a `Space n …` prompt: project.create ("KEY nome"),
+// sprint / milestone / epic / issue .create in the chosen project.
+func (m Model) newSubmit(kind, value string) (tea.Model, tea.Cmd) {
+	value = strings.Join(strings.Fields(value), " ")
+	if kind == "project" {
+		key, name, _ := strings.Cut(value, " ")
+		key = strings.ToUpper(key)
+		if key == "" {
+			return m, nil
+		}
+		if name == "" {
+			name = key
+		}
+		dir := strings.TrimSpace(safeFolder(name))
+		var rec []fileChange
+		m.opRec = &rec
+		_, err := m.runProjectOp(".", "project.create", map[string]any{"path": dir, "key": key, "name": name})
+		m.opRec = nil
+		if err != nil {
+			return m, m.showToast("novo projeto: "+err.Error(), ToastError, 4*time.Second)
+		}
+		tm, cmd := m.openProject("home", false, false)
+		if mm, ok := tm.(Model); ok {
+			mm.statusMsg = "projeto " + key + " criado em " + dir
+			return mm, cmd
+		}
+		return tm, cmd
+	}
+	proj := m.newProj
+	if proj == "" {
+		return m, nil
+	}
+	pv := m.focusedProj()
+	if pv == nil || pv.proj != proj {
+		pv = newProjView(proj)
+	}
+	mm, cmd := m.projCreate(pv, kind, value)
+	if p := mm.focusedProj(); p != nil {
+		mm.loadProj(p)
+	}
+	return mm, cmd
+}
+
+// safeFolder is a project name fit for a folder.
+func safeFolder(s string) string {
+	r := strings.NewReplacer("/", " ", "\\", " ", ":", " ", "*", " ", "?", " ", "\"", " ", "<", " ", ">", " ", "|", " ")
+	out := strings.Join(strings.Fields(r.Replace(s)), " ")
+	if out == "" || strings.HasPrefix(out, ".") {
+		out = "Projeto"
+	}
+	return out
+}

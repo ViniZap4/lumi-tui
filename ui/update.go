@@ -90,6 +90,15 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case startDailyMsg:
 		return m.onStartDaily(msg)
 
+	case itemOpMsg:
+		return m.onItemOp(msg)
+
+	case calAgendaMsg:
+		return m.onCalAgenda(msg)
+
+	case calDailyMsg:
+		return m.onCalDaily(msg)
+
 	case tea.WindowSizeMsg:
 		m.width = msg.Width
 		m.height = msg.Height
@@ -221,6 +230,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.clone != nil {
 			return m.updateClone(msg)
 		}
+		if m.popup != nil {
+			return m.updatePopup(msg)
+		}
 		if m.hover != nil && m.viewMode == ViewFullNote && !m.showPalette && !m.showHelp {
 			return m.updateHover(msg.String())
 		}
@@ -252,6 +264,8 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.updateHome(msg)
 		case ViewStart:
 			return m.updateStart(msg)
+		case ViewSolo:
+			return m.updateSolo(msg)
 		case ViewFullNote:
 			return m.updateNote(msg)
 		case ViewConfig:

@@ -48,6 +48,10 @@ const (
 	CtxSplitPre  LegendContext = "splitpreview"
 	// CtxReadVisual: a visual selection in the reader / preview.
 	CtxReadVisual LegendContext = "readvisual"
+	// CtxCalendar: the Calendário / Agenda pane; CtxProject: the project
+	// note view (SPEC-KEYMAP §4.4, §4.5).
+	CtxCalendar LegendContext = "calendar"
+	CtxProject  LegendContext = "project"
 )
 
 var legendNoteG = []LegendItem{
@@ -204,8 +208,23 @@ func legendFor(ctx LegendContext, pending string) []LegendItem {
 	case CtxStart:
 		return []LegendItem{
 			{"j k", "mover"}, {"Tab", "seção"}, {"⏎ l", "abrir"}, {"x", "marcar"}, {"/", "filtrar"},
-			{"b", "recentes do livro"}, {"o", "abrir em divisão"}, {"gb", "livros"}, {"gg G", "início/fim"}, {"⌃d ⌃u", "meia página"},
-			{"a", "nova nota"}, {"space", "comandos"}, {"Esc", "voltar"}, {"q", "sair"},
+			{"b", "recentes do livro"}, {"o", "abrir em divisão"}, {"f F", "dicas"}, {"m", "menu"}, {"gS", "status"},
+			{"gb", "livros"}, {"gg G", "início/fim"}, {"⌃d ⌃u", "meia página"},
+			{"a", "nova nota"}, {"space", "comandos"}, {"Esc q", "voltar"},
+		}
+	case CtxCalendar:
+		return []LegendItem{
+			{"h l", "dia"}, {"j k", "semana / hora"}, {"H L", "mês / semana"}, {"t", "hoje"}, {"m w d", "mês · semana · dia"},
+			{"Tab", "item"}, {"⏎", "abrir"}, {"o", "ao lado"}, {"a", "nova tarefa"}, {"x", "concluir"},
+			{"> <", "±1 dia"}, {"+ -", "±15 min"}, {"/", "filtrar"}, {"b", "todos os livros"}, {"z", "24 h"},
+			{"q", "fechar"}, {"?", "teclas"},
+		}
+	case CtxProject:
+		return []LegendItem{
+			{"1–6", "abas"}, {"]v [v", "aba"}, {"j k", "mover"}, {"⏎ o", "abrir"}, {"x", "concluir"}, {"e", "editar"},
+			{"a", "adicionar"}, {"dd", "arquivar"}, {"H L J K", "mover cartão"}, {"p P", "planejar"}, {"gS", "status"},
+			{"u ⌃r .", "desfazer · refazer · repetir"}, {":", "comandos"}, {"/", "filtrar"}, {"V", "selecionar"},
+			{"yy", "copiar link"}, {"q", "nota"}, {"?", "teclas"},
 		}
 	case CtxHome:
 		return []LegendItem{

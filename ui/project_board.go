@@ -126,13 +126,21 @@ func (m *Model) runProjectOp(proj, op string, args map[string]any) (map[string]a
 			return nil, aerr
 		}
 		abs := m.absOf(s.Note)
-		if !pathIsInsideVault(m.rootDir, abs) {
+		if !filepath.IsLocal(filepath.FromSlash(s.Note)) {
 			return nil, fmt.Errorf("caminho fora do livro: %s", s.Note)
 		}
 		if s.Create {
+			// a new folder (sprints/, milestones/…) first: the guard
+			// resolves the parent's symlinks
 			if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
 				return nil, err
 			}
+		}
+		if !pathIsInsideVault(m.rootDir, abs) {
+			return nil, fmt.Errorf("caminho fora do livro: %s", s.Note)
+		}
+		m.recordChange(abs, next)
+		if s.Create {
 			f, err := os.OpenFile(abs, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 			if err != nil {
 				return nil, err

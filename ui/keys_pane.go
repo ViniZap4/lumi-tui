@@ -38,6 +38,12 @@ func (m Model) updateNote(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m.windowCmd(key)
 	}
 	p := m.ws.focus
+	if p.cal != nil {
+		return m.updateCalPane(msg)
+	}
+	if p.proj != nil {
+		return m.updateProjPane(msg)
+	}
 	switch p.view {
 	case viewSource, viewSplit:
 		if p.view == viewSplit && p.previewFocus {
@@ -185,6 +191,10 @@ func (m *Model) setView(p *notePane, v paneView) {
 	}
 	p.view = v
 	p.previewFocus = false
+	if v != viewReader && p.proj != nil {
+		p.proj, p.projOff = nil, true
+	}
+	p.cal = nil
 	m.statusMsg = "vista: " + p.modeLabel()
 	m.saveLayout()
 }
@@ -434,6 +444,12 @@ func (m Model) runEffect(p *notePane, ef vim.Effect) (Model, tea.Cmd) {
 			m.openPalette(":")
 		case "inicio":
 			return m.goStart()
+		default:
+			tm, cmd := m.runCommand(ef.Arg)
+			if mm, ok := tm.(Model); ok {
+				return mm, cmd
+			}
+			return m, cmd
 		}
 	case vim.EffEx:
 		return m.exCommand(p, ef)
@@ -505,6 +521,12 @@ func (m Model) exCommand(p *notePane, ef vim.Effect) (Model, tea.Cmd) {
 		return m.goStart()
 	case "zen":
 		m.toggleZen()
+	case "agenda", "calendario", "calendário", "hoje", "projeto", "backlog", "sprint", "roadmap", "issues", "relatorios", "relatórios", "vagenda", "vcalendario", "vcalendário":
+		tm, cmd := m.runCommand(exAliasCommand(ef.Name))
+		if mm, ok := tm.(Model); ok {
+			return mm, cmd
+		}
+		return m, cmd
 	case "lumi":
 		m.openPalette(":")
 	case "settings", "set":

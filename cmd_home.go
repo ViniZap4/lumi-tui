@@ -34,6 +34,25 @@ func installHomeServices(mgr *feed.Manager) {
 			return err
 		},
 		Daily: homeDaily,
+		ItemOp: func(it ui.StartItem, op string, args map[string]any) error {
+			err := homeItemOp(it, op, args)
+			if err == nil && mgr != nil && it.BookID != "" {
+				go mgr.LocalEdit(it.BookID)
+			}
+			return err
+		},
+		DailyAt: homeDailyAt,
+		AddTask: func(root, date, text string) error {
+			err := homeAddTask(root, date, text)
+			if err == nil && mgr != nil {
+				if st, e := books.Open(); e == nil {
+					if b := st.Registry.ByPath(root); b != nil {
+						go mgr.LocalEdit(b.ID)
+					}
+				}
+			}
+			return err
+		},
 	}
 }
 
@@ -88,6 +107,8 @@ func startItem(t *opTarget, it agendaItem) ui.StartItem {
 		BookID: it.BookID, Book: it.Book, Root: t.root, Note: it.Note, NoteID: it.NoteID,
 		Kind: it.Kind, Title: it.Title, Date: it.Date, Time: it.Time, Lane: it.Lane,
 		Done: it.Done, Overdue: it.Overdue, Addr: it.Addr,
+		Due: it.Due, Scheduled: it.Scheduled, Start: it.Start, End: it.End, Remind: it.Remind,
+		Tags: it.Tags, Assignees: it.Assignees,
 	}
 	if it.Status != nil {
 		s.Marker = it.Status.Symbol + it.Status.Modifier
@@ -102,50 +123,80 @@ func homeToggle(it ui.StartItem, checked bool) error {
 	if op == "" {
 		return errors.New("só tarefas e cartões se marcam")
 	}
-	st, err := books.Open()
-	if err != nil {
-		return err
-	}
-	var book *books.Book
-	for i := range st.Registry.Books {
-		if st.Registry.Books[i].ID == it.BookID {
-			b := st.Registry.Books[i]
-			book = &b
-		}
-	}
-	t := &opTarget{book: book, root: it.Root, rel: it.Note, noteID: it.NoteID}
-	if book == nil && it.Root == "" {
-		return errors.New("livro não encontrado")
-	}
-	addr := it.Addr
-	if raw, ok := addr.(json.RawMessage); ok {
-		var v any
-		_ = json.Unmarshal(raw, &v)
-		addr = v
-	}
 	key := "task"
 	if it.Kind == "card" {
 		key = "card"
 	}
-	_, _, cerr := runOp(op, map[string]any{key: addr, "checked": checked}, t)
-	if cerr != nil {
+	return homeItemOp(it, op, map[string]any{key: plainAddr(it.Addr), "checked": checked})
+}
+
+// plainAddr turns an agenda address that went through JSON back into
+// plain values (the op validator wants maps, not raw bytes).
+func plainAddr(addr any) any {
+	if raw, ok := addr.(json.RawMessage); ok {
+		var v any
+		_ = json.Unmarshal(raw, &v)
+		return v
+	}
+	return addr
+}
+
+// homeItemOp runs one op on the note of an agenda item (task / card
+// toggles, date.set, task / card.setStatus): the executor for bound
+// books, the planners for local ones.
+func homeItemOp(it ui.StartItem, op string, args map[string]any) error {
+	t, err := itemTarget(it.BookID, it.Root, it.Note, it.NoteID)
+	if err != nil {
+		return err
+	}
+	for k, v := range args {
+		args[k] = plainAddr(v)
+	}
+	if tg, ok := args["target"].(map[string]any); ok {
+		for k, v := range tg {
+			tg[k] = plainAddr(v)
+		}
+	}
+	if _, _, cerr := runOp(op, args, t); cerr != nil {
 		return cerr
 	}
 	return nil
 }
 
-// homeDaily runs daily.open on the book at root; the note's file.
-func homeDaily(root string) (string, error) {
+// itemTarget is the op target for a note of a registered book (by id) or
+// of a folder.
+func itemTarget(bookID, root, rel, noteID string) (*opTarget, error) {
 	st, err := books.Open()
+	if err != nil {
+		return nil, err
+	}
+	var book *books.Book
+	for i := range st.Registry.Books {
+		if st.Registry.Books[i].ID == bookID {
+			b := st.Registry.Books[i]
+			book = &b
+		}
+	}
+	if book == nil && root != "" {
+		if b := st.Registry.ByPath(root); b != nil {
+			bb := *b
+			book = &bb
+		}
+	}
+	if book == nil && root == "" {
+		return nil, errors.New("livro não encontrado")
+	}
+	return &opTarget{book: book, root: root, rel: rel, noteID: noteID}, nil
+}
+
+// homeDailyAt runs daily.open for date on the book at root; the note's
+// book path.
+func homeDailyAt(root, date string) (string, error) {
+	t, err := itemTarget("", root, "", "")
 	if err != nil {
 		return "", err
 	}
-	t := &opTarget{root: root}
-	if b := st.Registry.ByPath(root); b != nil {
-		bb := *b
-		t.book = &bb
-	}
-	res, _, cerr := runOp("daily.open", map[string]any{"date": datesNow().Format("2006-01-02")}, t)
+	res, _, cerr := runOp("daily.open", map[string]any{"date": date}, t)
 	if cerr != nil {
 		return "", cerr
 	}
@@ -156,5 +207,31 @@ func homeDaily(root string) (string, error) {
 	if out.Path == "" {
 		return "", errors.New("nota do dia indisponível")
 	}
-	return filepath.Join(root, filepath.FromSlash(out.Path)), nil
+	return out.Path, nil
+}
+
+// homeAddTask is the calendar's quick add: a task line in date's daily
+// note (created on demand), one task.add.
+func homeAddTask(root, date, text string) error {
+	rel, err := homeDailyAt(root, date)
+	if err != nil {
+		return err
+	}
+	t, err := itemTarget("", root, rel, "")
+	if err != nil {
+		return err
+	}
+	if _, _, cerr := runOp("task.add", map[string]any{"text": text}, t); cerr != nil {
+		return cerr
+	}
+	return nil
+}
+
+// homeDaily runs daily.open on the book at root; the note's file.
+func homeDaily(root string) (string, error) {
+	rel, err := homeDailyAt(root, datesNow().Format("2006-01-02"))
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(root, filepath.FromSlash(rel)), nil
 }

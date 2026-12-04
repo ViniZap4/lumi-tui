@@ -36,6 +36,21 @@ type paletteEntry struct {
 // paletteCommands is the command list (ids run by runCommand).
 var paletteCommands = []paletteEntry{
 	{kind: palCommand, label: "Início", detail: "inicio home", keys: "␣gh :inicio", id: "inicio"},
+	{kind: palCommand, label: "Agenda", detail: "agenda", keys: "␣da :agenda", id: "agenda"},
+	{kind: palCommand, label: "Calendário", detail: "calendario calendar", keys: "␣dc :calendario", id: "calendar"},
+	{kind: palCommand, label: "Nota de hoje", detail: "hoje daily diária", keys: "␣dh :hoje", id: "daily"},
+	{kind: palCommand, label: "Projeto", detail: "projeto project", keys: "␣Pp :projeto", id: "proj:home"},
+	{kind: palCommand, label: "Backlog", detail: "backlog projeto", keys: "␣Pb :backlog", id: "proj:backlog"},
+	{kind: palCommand, label: "Planejar sprint", detail: "plan planejar sprint", keys: "␣Pl", id: "proj:plan"},
+	{kind: palCommand, label: "Sprint", detail: "sprint projeto", keys: "␣Ps :sprint", id: "proj:sprint"},
+	{kind: palCommand, label: "Roadmap", detail: "roadmap projeto", keys: "␣Pr :roadmap", id: "proj:roadmap"},
+	{kind: palCommand, label: "Issues", detail: "issues projeto", keys: "␣Pi :issues", id: "proj:issues"},
+	{kind: palCommand, label: "Relatórios", detail: "relatorios reports projeto", keys: "␣Pg :relatorios", id: "proj:reports"},
+	{kind: palCommand, label: "Novo projeto", detail: "project new", keys: "␣np", id: "new:project"},
+	{kind: palCommand, label: "Novo sprint", detail: "sprint new", keys: "␣ns", id: "new:sprint"},
+	{kind: palCommand, label: "Novo marco", detail: "milestone new", keys: "␣nm", id: "new:milestone"},
+	{kind: palCommand, label: "Novo épico", detail: "epic new", keys: "␣ne", id: "new:epic"},
+	{kind: palCommand, label: "Nova issue", detail: "issue new", keys: "␣ni", id: "new:issue"},
 	{kind: palCommand, label: "New note or folder", keys: "a", id: "create"},
 	{kind: palCommand, label: "Rename / move", keys: "r", id: "rename"},
 	{kind: palCommand, label: "Delete", keys: "d", id: "delete"},
@@ -67,9 +82,6 @@ var paletteCommands = []paletteEntry{
 	{kind: palCommand, label: "Keys (help)", keys: "?", id: "help"},
 	{kind: palCommand, label: "Quit", keys: "q", id: "quit"},
 }
-
-// leaderSequences are the `Space …` sequences the palette runs at once.
-var leaderSequences = map[string]string{"gh": "inicio"}
 
 // collectNotes walks the book for the palette (skipping dot dirs).
 func collectNotes(root string) []paletteEntry {

@@ -50,6 +50,10 @@ type StartItem struct {
 	// (`[/]`, `[-]`, `[x!]`; docs/SPEC-PROJECTS.md §2), else "".
 	Marker     string
 	InProgress bool // IN_PROGRESS: "em andamento"
+	// The dates the item is filed under (date.set picks the field to
+	// move: due, else scheduled, start, a note's date) and its people.
+	Due, Scheduled, Start, End, Remind string
+	Tags, Assignees                    []string
 }
 
 // HomeServices are the agenda calls Início needs; main wires them to the
@@ -63,6 +67,14 @@ type HomeServices struct {
 	// Daily opens (creates) today's daily note of the book at root and
 	// returns its absolute path.
 	Daily func(root string) (string, error)
+	// ItemOp runs one op on an item's note (date.set, task.setStatus,
+	// card.setStatus).
+	ItemOp func(it StartItem, op string, args map[string]any) error
+	// DailyAt opens (creates) the daily note of date in the book at root
+	// and returns its book path.
+	DailyAt func(root, date string) (string, error)
+	// AddTask adds a task line to date's daily note (task.add).
+	AddTask func(root, date, text string) error
 }
 
 // Services is set once by main before the program starts.
@@ -119,11 +131,11 @@ type startState struct {
 	bookFilter string
 	count      string
 
-	// agendaDays > 0: the agenda list (Agenda 7 days, Calendário 30).
-	agendaDays int
-	agItems    []StartItem
-	agCur      int
-	agLoading  bool
+	// hints: f / F label every row (hint mode; F opens beside); hintKeys
+	// is what was typed of a label.
+	hints     bool
+	hintSplit bool
+	hintKeys  string
 	// beforeConfig: settings were opened from Início (Esc comes back).
 	beforeConfig bool
 }
@@ -288,8 +300,8 @@ func (m Model) goStart() (Model, tea.Cmd) {
 	return m, tea.Batch(m.loadStartAgenda(0), m.shapeCmd())
 }
 
-// loadStartAgenda reads the agenda off the UI thread: Hoje (days 0) or
-// the agenda list (7 / 30 days).
+// loadStartAgenda reads Hoje's agenda off the UI thread (days is always
+// 0 here; the calendar pane reads its own window, calendar.go).
 func (m *Model) loadStartAgenda(days int) tea.Cmd {
 	if Services.Agenda == nil || m.start == nil {
 		return nil
@@ -298,12 +310,7 @@ func (m *Model) loadStartAgenda(days int) tea.Cmd {
 	gen := m.start.gen
 	now := startNow()
 	from, to := dayStr(now), dayStr(now)
-	if days > 0 {
-		to = dayStr(now.AddDate(0, 0, days-1))
-		m.start.agLoading = true
-	} else {
-		m.start.loading = true
-	}
+	m.start.loading = true
 	fn := Services.Agenda
 	return func() tea.Msg {
 		items, err := fn(from, to)
@@ -316,24 +323,15 @@ func (m Model) onStartAgenda(msg startAgendaMsg) (tea.Model, tea.Cmd) {
 	if s == nil || msg.gen != s.gen {
 		return m, nil
 	}
-	if msg.days > 0 {
-		s.agLoading = false
-		if msg.err == nil {
-			s.agItems = msg.items
-			sortAgenda(s.agItems)
-		}
-		s.agCur = clamp(s.agCur, 0, max(0, len(s.agItems)-1))
+	s.loading = false
+	s.err = ""
+	if msg.err != nil {
+		s.err = msg.err.Error()
 	} else {
-		s.loading = false
-		s.err = ""
-		if msg.err != nil {
-			s.err = msg.err.Error()
-		} else {
-			s.items, s.loaded = msg.items, true
-			startCache.Lock()
-			startCache.today, startCache.items, startCache.ok = dayStr(startNow()), msg.items, true
-			startCache.Unlock()
-		}
+		s.items, s.loaded = msg.items, true
+		startCache.Lock()
+		startCache.today, startCache.items, startCache.ok = dayStr(startNow()), msg.items, true
+		startCache.Unlock()
 	}
 	m.clampStart()
 	return m, nil
@@ -608,8 +606,8 @@ func (m Model) updateStartKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		s = m.start
 	}
 	key := msg.String()
-	if s.agendaDays > 0 {
-		return m.updateStartAgenda(key)
+	if s.hints {
+		return m.updateStartHints(key)
 	}
 	if s.typing {
 		return m.updateStartFilter(msg)
@@ -638,6 +636,8 @@ func (m Model) updateStartKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		case "gs":
 			m.showBookDetails = m.bookMgr != nil && m.activeBookID != ""
 			return m, nil
+		case "gS":
+			return m.startStatusPick()
 		}
 		if pre == "g" && len(key) == 1 && key[0] >= '1' && key[0] <= '9' {
 			return m.startOpenBook(int(key[0] - '1'))
@@ -663,7 +663,7 @@ func (m Model) updateStartKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 	s.count = ""
 	switch key {
-	case "q", "ctrl+c":
+	case "ctrl+c":
 		return m, tea.Quit
 	case "ctrl+d", "ctrl+u":
 		d := max(1, m.contentHeight()/2)
@@ -671,10 +671,14 @@ func (m Model) updateStartKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			d = -d
 		}
 		startMove(s, counts, d)
-	case "l", "right", "enter":
+	case "l", "right", "enter", "e", "i":
 		return m.startOpen()
 	case "h", "left":
 		m.startBack()
+	case "f", "F":
+		s.hints, s.hintSplit, s.hintKeys = true, key == "F", ""
+	case "m", "shift+f10":
+		return m.startMenu()
 	case "o":
 		return m.startOpenSplit()
 	case "b":
@@ -721,7 +725,7 @@ func (m Model) updateStartKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.viewMode = ViewHome
 		}
 		return m.openFloatExplorer()
-	case "esc":
+	case "esc", "q":
 		if m.startBack() {
 			return m, nil
 		}
@@ -929,7 +933,7 @@ func (m Model) startAction(id string) (tea.Model, tea.Cmd) {
 		}
 		return m.runCommand("create")
 	case "agenda", "calendar":
-		return m.openStartAgenda(map[string]int{"agenda": 7, "calendar": 30}[id])
+		return m.openCalendar(id, false)
 	case "daily":
 		return m.startDaily()
 	case "palette":
@@ -948,53 +952,6 @@ func (m Model) startAction(id string) (tea.Model, tea.Cmd) {
 // a folder).
 func (m Model) hasBook() bool {
 	return m.bookMgr == nil || m.activeBookID != ""
-}
-
-// openStartAgenda shows the agenda list (Agenda: 7 days; Calendário:
-// the next 30 days — the TUI has no month grid).
-func (m Model) openStartAgenda(days int) (Model, tea.Cmd) {
-	if m.viewMode != ViewStart {
-		mm, _ := m.goStart()
-		m = mm
-	}
-	if Services.Agenda == nil {
-		return m, m.showToast("agenda indisponível", ToastInfo, 2*time.Second)
-	}
-	m.start.agendaDays, m.start.agCur, m.start.agItems = days, 0, nil
-	return m, m.loadStartAgenda(days)
-}
-
-func (m Model) updateStartAgenda(key string) (tea.Model, tea.Cmd) {
-	s := m.start
-	switch key {
-	case "esc", "q", "h", "left":
-		s.agendaDays = 0
-		return m, m.loadStartAgenda(0)
-	case "ctrl+c":
-		return m, tea.Quit
-	case "j", "down":
-		s.agCur = clamp(s.agCur+1, 0, max(0, len(s.agItems)-1))
-	case "k", "up":
-		s.agCur = clamp(s.agCur-1, 0, max(0, len(s.agItems)-1))
-	case "G":
-		s.agCur = max(0, len(s.agItems)-1)
-	case "enter", "l":
-		if s.agCur < len(s.agItems) {
-			it := s.agItems[s.agCur]
-			return m.startOpenNote(it.BookID, it.Root, it.Note)
-		}
-	case "x":
-		if s.agCur < len(s.agItems) {
-			return m, m.toggleCmd(s.agItems[s.agCur])
-		}
-	case "R":
-		return m, m.loadStartAgenda(s.agendaDays)
-	default:
-		if mm, cmd, ok := m.globalKey(key); ok {
-			return mm, cmd
-		}
-	}
-	return m, nil
 }
 
 // startToggle checks / unchecks the Hoje item under the cursor.
@@ -1033,10 +990,7 @@ func (m Model) onStartToggled(msg startToggledMsg) (tea.Model, tea.Cmd) {
 		label = "Reaberta: "
 	}
 	reload := m.loadStartAgenda(0)
-	if m.start != nil && m.start.agendaDays > 0 {
-		reload = m.loadStartAgenda(m.start.agendaDays)
-	}
-	return m, tea.Batch(m.showToast(label+truncate(msg.title, 40), ToastSuccess, 2*time.Second), reload)
+	return m, tea.Batch(m.showToast(label+truncate(msg.title, 40), ToastSuccess, 2*time.Second), reload, m.reloadCalendars())
 }
 
 // startDaily opens today's daily note of this book (daily.open).

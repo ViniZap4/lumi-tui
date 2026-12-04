@@ -15,9 +15,6 @@ import (
 func (m Model) renderStart() string {
 	t := theme.Current
 	h := m.contentHeight()
-	if m.start != nil && m.start.agendaDays > 0 {
-		return m.renderStartAgenda(h)
-	}
 	s := m.start
 	if s == nil {
 		s = &startState{}
@@ -46,8 +43,15 @@ func (m Model) renderStart() string {
 	lines = append(lines, "")
 
 	// rowW paints one item row w columns wide; active marks the cursor.
+	hintSt := lipgloss.NewStyle().Foreground(t.Background).Background(t.Warning).Bold(true)
 	rowW := func(sec, i int, left, right string, w int) (string, bool) {
 		active := s.sec == sec && s.cur[sec] == i
+		if lab := m.startHintLabel(sec, i); lab != "" {
+			if strings.HasPrefix(lab, s.hintKeys) {
+				return hintSt.Render(lab) + " " + text.Render(truncate(left, max(4, w-len(lab)-2))), false
+			}
+			return strings.Repeat(" ", len(lab)+1) + lipgloss.NewStyle().Foreground(t.TextDim).Render(truncate(left, max(4, w-len(lab)-2))), false
+		}
 		rw := lipgloss.Width(right)
 		left = truncate(left, max(4, w-rw-3))
 		pad := max(1, w-lipgloss.Width(left)-rw-2)
@@ -210,6 +214,10 @@ func (m Model) renderStart() string {
 		var acts []string
 		for i, a := range startActions {
 			label := strings.TrimSpace(a.label + " " + a.keys)
+			if lab := m.startHintLabel(secActions, i); lab != "" {
+				acts = append(acts, hintSt.Render(lab)+text.Render(" "+a.label+" "))
+				continue
+			}
 			if s.sec == secActions && s.cur[secActions] == i {
 				cursorLine = len(lines) + 1
 				acts = append(acts, lipgloss.NewStyle().Foreground(t.Background).Background(accentColor).Bold(true).Render(" "+label+" "))
@@ -276,71 +284,4 @@ func (m Model) startAccountsLine(w int) string {
 		return dim.Render("▫ só este aparelho")
 	}
 	return truncateToVisualWidth(strings.Join(parts, dim.Render("   ")), w)
-}
-
-// renderStartAgenda: the agenda list (Agenda 7 days, Calendário 30).
-func (m Model) renderStartAgenda(h int) string {
-	t := theme.Current
-	s := m.start
-	dim := lipgloss.NewStyle().Foreground(t.TextDim)
-	text := lipgloss.NewStyle().Foreground(t.Text)
-	head := lipgloss.NewStyle().Foreground(primaryColor).Bold(true)
-	w := min(m.width-4, 76)
-	title := "Agenda · próximos 7 dias"
-	if s.agendaDays > 7 {
-		title = "Calendário · próximos 30 dias"
-	}
-	lines := []string{head.Render(title), ""}
-	if s.agLoading && len(s.agItems) == 0 {
-		lines = append(lines, dim.Render("  carregando…"))
-	} else if len(s.agItems) == 0 {
-		lines = append(lines, dim.Render("  nada na agenda"))
-	}
-	today := dayStr(startNow())
-	cursorLine, section := 0, ""
-	for i, it := range s.agItems {
-		if sec := agendaSectionOf(it, today); sec != section {
-			section = sec
-			if i > 0 {
-				lines = append(lines, "")
-			}
-			lines = append(lines, lipgloss.NewStyle().Foreground(t.Accent).Render(sec))
-		}
-		box := "[ ]"
-		switch {
-		case it.Marker != "":
-			box = "[" + it.Marker + "]"
-		case it.Done:
-			box = "[x]"
-		case it.Kind != "task" && it.Kind != "card":
-			box = " · "
-		}
-		left := box + " "
-		if section != "Hoje" && section != "Amanhã" && len(it.Date) == 10 {
-			left += it.Date[8:10] + "/" + it.Date[5:7] + " "
-		}
-		if it.Time != "" {
-			left += it.Time + " "
-		}
-		left += it.Title
-		right := it.Book
-		left = truncate(left, max(4, w-lipgloss.Width(right)-3))
-		pad := max(1, w-lipgloss.Width(left)-lipgloss.Width(right)-2)
-		if i == s.agCur {
-			cursorLine = len(lines)
-			lines = append(lines, lipgloss.NewStyle().Foreground(t.Background).Background(accentColor).Bold(true).
-				Render(padRight(" "+left+strings.Repeat(" ", pad)+right+" ", w)))
-			continue
-		}
-		lines = append(lines, " "+text.Render(left)+strings.Repeat(" ", pad)+dim.Render(right))
-	}
-	if len(lines) > h {
-		top := clamp(cursorLine-h/2, 0, len(lines)-h)
-		lines = lines[top : top+h]
-	}
-	left := max(0, (m.width-w)/2)
-	for i := range lines {
-		lines[i] = strings.Repeat(" ", left) + padVisual(lines[i], w)
-	}
-	return strings.Join(lines, "\n")
 }

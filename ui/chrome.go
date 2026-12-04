@@ -84,6 +84,9 @@ func (m Model) legendContext() LegendContext {
 		}
 		return CtxFloat
 	}
+	if m.viewMode == ViewSolo {
+		return CtxCalendar
+	}
 	if m.viewMode == ViewFullNote && m.ws != nil && m.ws.focus != nil {
 		p := m.ws.focus
 		switch {
@@ -91,6 +94,10 @@ func (m Model) legendContext() LegendContext {
 			return CtxHover
 		case m.winPending:
 			return CtxWindow
+		case p.cal != nil:
+			return CtxCalendar
+		case p.proj != nil:
+			return CtxProject
 		}
 		switch p.view {
 		case viewBoard:
@@ -136,6 +143,26 @@ func promptLabel(mode string) string {
 		return "find"
 	case "config_escape":
 		return "escape sequences (jj,jk)"
+	case "caladd":
+		return "nova tarefa"
+	case "calfilter", "projfilter":
+		return "filtrar"
+	case "projcmd":
+		return ":"
+	case "projnew:issue", "new:issue":
+		return "nova issue"
+	case "projnew:milestone", "new:milestone":
+		return "novo marco"
+	case "new:epic":
+		return "novo épico"
+	case "new:sprint":
+		return "novo sprint (nome opcional)"
+	case "new:project":
+		return "novo projeto (CHAVE nome)"
+	}
+	if strings.HasPrefix(mode, "projedit:") {
+		_, f, _ := strings.Cut(mode, "\x00")
+		return "editar " + f
 	}
 	return mode
 }
@@ -176,6 +203,9 @@ func (m Model) renderLegendRow() string {
 		// the overlay's own footer carries the legend (float_mouse.go)
 		return padVisual("", m.width)
 	}
+	if pv := m.focusedProj(); pv != nil && m.legendContext() == CtxProject {
+		return renderLegendLine(projLegend(pv.tab, pv.plan), m.width)
+	}
 	return renderLegendLine(legendFor(m.legendContext(), m.pendingInput()), m.width)
 }
 
@@ -207,6 +237,13 @@ func (m Model) modeName() string {
 		return "HOME"
 	case CtxStart:
 		return "INÍCIO"
+	case CtxCalendar:
+		if c := m.focusedCal(); c != nil && c.mode == calAgenda {
+			return "AGENDA"
+		}
+		return "CALENDÁRIO"
+	case CtxProject:
+		return "PROJETO"
 	case CtxVisual, CtxEditor, CtxInsert, CtxCmdline:
 		if e := m.focusEngine(); e != nil {
 			return e.Mode().String()
@@ -268,16 +305,21 @@ func (m Model) renderStatusLine() string {
 		left = append(left, dim.Render(m.bookName()))
 	case m.viewMode == ViewStart:
 		left = append(left, dim.Render("Início"))
+	case m.viewMode == ViewSolo:
+		if m.solo != nil {
+			left = append(left, dim.Render(m.solo.calTitle()))
+		}
 	case m.viewMode == ViewFullNote:
 		if m.ws != nil && m.ws.focus != nil {
 			p := m.ws.focus
 			e := p.buf.eng
 			left = append(left, dim.Render(kindOf(p.buf.path).glyph()+" "+m.displayRel(p.buf.path)))
-			switch p.view {
-			case viewSource, viewSplit:
+			switch {
+			case p.cal != nil || p.proj != nil:
+			case p.view == viewSource || p.view == viewSplit:
 				c := e.Cursor()
 				left = append(left, dim.Render(fmt.Sprintf("Ln %d Col %d", c.Line+1, c.Col+1)))
-			case viewReader:
+			case p.view == viewReader:
 				d, h := m.readerDoc(p)
 				c := d.eng.Cursor()
 				pct := 100

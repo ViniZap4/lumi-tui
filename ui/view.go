@@ -29,6 +29,8 @@ func (m Model) View() string {
 			body = m.renderWorkspace()
 		case ViewStart:
 			body = m.renderStart()
+		case ViewSolo:
+			body = m.renderSolo()
 		default:
 			body = m.renderHome()
 		}
@@ -55,6 +57,9 @@ func (m Model) View() string {
 		body = m.overlayCenter(body, m.renderPalette(), true)
 	} else if m.showHelp {
 		body = m.overlayCenter(body, m.renderHelp(), false)
+	}
+	if m.popup != nil {
+		body = m.overlayCenter(body, m.renderPopup(), false)
 	}
 
 	var rows []string

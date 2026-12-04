@@ -622,6 +622,9 @@ func (m Model) runCommand(id string) (tea.Model, tea.Cmd) {
 			open = m.loadItems
 		}
 	}
+	if mm, cmd, ok := m.runLeaderCommand(id); ok {
+		return mm, cmd
+	}
 	switch id {
 	case "inicio":
 		return m.goStart()
