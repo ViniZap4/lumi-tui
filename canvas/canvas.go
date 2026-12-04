@@ -7,6 +7,7 @@ package canvas
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"sort"
 	"strings"
 
@@ -54,7 +55,7 @@ const MaxBytes = 8 << 20
 // Parse decodes a canvas. An empty file is an empty canvas.
 func Parse(data []byte) (*Canvas, error) {
 	if len(data) > MaxBytes {
-		return nil, fmt.Errorf("canvas larger than %d MB", MaxBytes>>20)
+		return nil, fmt.Errorf(i18n.T(i18n.CanvasTooLarge), MaxBytes>>20)
 	}
 	c := &Canvas{}
 	if strings.TrimSpace(string(data)) == "" {
@@ -66,11 +67,11 @@ func Parse(data []byte) (*Canvas, error) {
 		// view only; nothing is written back).
 		healed, ok := HealMissingCommas(string(data))
 		if !ok {
-			return nil, fmt.Errorf("invalid JSON Canvas: %w", err)
+			return nil, fmt.Errorf("%s: %w", i18n.T(i18n.CanvasInvalid), err)
 		}
 		c = &Canvas{}
 		if json.Unmarshal([]byte(healed), c) != nil {
-			return nil, fmt.Errorf("invalid JSON Canvas: %w", err)
+			return nil, fmt.Errorf("%s: %w", i18n.T(i18n.CanvasInvalid), err)
 		}
 	}
 	return c, nil
@@ -184,7 +185,7 @@ func (n Node) Title() string {
 		if n.Label != "" {
 			return n.Label
 		}
-		return "(grupo)"
+		return i18n.T(i18n.CanvasGroupUnnamed)
 	case "file":
 		if n.Subpath != "" {
 			return n.File + n.Subpath
@@ -196,7 +197,7 @@ func (n Node) Title() string {
 	if t := firstLine(n.Text); t != "" {
 		return t
 	}
-	return "(texto vazio)"
+	return i18n.T(i18n.CanvasEmptyText)
 }
 
 // Outline returns groups (nested by geometric containment, the smallest
@@ -268,7 +269,7 @@ func (c *Canvas) Outline() []Row {
 	}
 	walk("", 0)
 	if len(c.Edges) > 0 {
-		rows = append(rows, Row{Kind: RowHeader, Label: fmt.Sprintf("ligações (%d)", len(c.Edges))})
+		rows = append(rows, Row{Kind: RowHeader, Label: i18n.T(i18n.CanvasEdgesHeader, len(c.Edges))})
 		for _, e := range c.Edges {
 			from, to := e.FromNode, e.ToNode
 			if n, ok := byID[from]; ok {
