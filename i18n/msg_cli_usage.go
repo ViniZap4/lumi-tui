@@ -709,7 +709,7 @@ nota já tivesse frontmatter ou você adicione metadados pela interface.
 `, `lumi — terminal markdown notes
 
 Usage:
-  lumi                       Início: books, recent notes, today (config on_launch: home|last)
+  lumi                       Home: books, recent notes, today (config on_launch: home|last)
   lumi <directory>           open a directory of .md files (lumi-managed or plain)
   lumi <file.md>             open a single .md file (parent dir becomes the workspace)
   lumi login <server-url>    sign in to a lumi-server v2 instance (Phase 5)
