@@ -194,10 +194,6 @@ func greeting(t time.Time) string {
 	return i18n.T(i18n.StartGoodEvening)
 }
 
-// weekdaysPT and monthsPT are kept for calendar.go until it reads the
-// i18n date helpers.
-var weekdaysPT = []string{"domingo", "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado"}
-var monthsPT = []string{"janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"}
 
 // longDate is "quarta-feira, 2 de dezembro de 2026" /
 // "Wednesday, December 2, 2026".
