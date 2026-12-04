@@ -41,5 +41,5 @@
                                        │                                      │                                      │
                                        │                                      │                                      │
  edição · a o O novo · ⏎ i edita · dd apaga · r renomeia · Esc leitura                                                                          4/5 · arquivo 2
- ⏎ open   ⌃w f open in split   j k scroll   Esc close
- LINK  ▥ ~/sprint.md                                                                                                                                      local
+ x conclui   i edita   ⏎ o abre o link   j k rola   Esc q fecha
+ CARD  ▥ ~/sprint.md                                                                                                                                      local

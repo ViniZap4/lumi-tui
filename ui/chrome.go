@@ -101,6 +101,8 @@ func (m Model) legendContext() LegendContext {
 	if m.viewMode == ViewFullNote && m.ws != nil && m.ws.focus != nil {
 		p := m.ws.focus
 		switch {
+		case m.hover != nil && m.hover.inline != nil:
+			return CtxCard
 		case m.hover != nil:
 			return CtxHover
 		case m.winPending:
@@ -275,6 +277,8 @@ func (m Model) modeName() string {
 		return "EXPLORE"
 	case CtxHover:
 		return "LINK"
+	case CtxCard:
+		return "CARD"
 	case CtxAccounts:
 		return "ACCOUNTS"
 	case CtxLogin:

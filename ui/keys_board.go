@@ -499,7 +499,11 @@ func (m Model) updateBoardReading(p *notePane, b *kanban.Board, key string) (tea
 	case "o":
 		// the card's link (the issue note on a project board) in a vsplit
 		return m.openCardLink(p, b, "vsplit")
-	case "a", "A", "d", "u", "D", "O", "r", "<", ">":
+	case "u":
+		// E8: u is not undo in Reading; say where undo lives
+		m.statusMsg = "desfazer fica na edição: i e depois u"
+		return m, nil
+	case "a", "A", "d", "D", "O", "r", "<", ">":
 		// Space is the leader in Reading too (SPEC-KEYMAP §3.1)
 		m.statusMsg = readOnlyHint
 		return m, nil

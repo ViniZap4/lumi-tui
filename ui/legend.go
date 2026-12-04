@@ -42,6 +42,7 @@ const (
 	CtxWindow    LegendContext = "window" // Ctrl-w pending
 	CtxFloat     LegendContext = "float"  // floating explorer (list column)
 	CtxHover     LegendContext = "hover"
+	CtxCard      LegendContext = "card" // a board card's / canvas node's detail card
 	CtxAccounts  LegendContext = "accounts"
 	CtxLogin     LegendContext = "login" // sign-in card
 	CtxClone     LegendContext = "clone" // clone / link-folder card
@@ -146,6 +147,8 @@ func legendFor(ctx LegendContext, pending string) []LegendItem {
 			{"⌃d ⌃u", "half page"}, {".", "hidden"}, {"R", "refresh"}, {"[ ]", "prev/next book"},
 			{"⌃h ⌃l", "panes"}, {"gs", "sync"}, {",", "settings"},
 		}
+	case CtxCard:
+		return []LegendItem{{"x", "conclui"}, {"i", "edita"}, {"⏎ o", "abre o link"}, {"j k", "rola"}, {"Esc q", "fecha"}}
 	case CtxHover:
 		return []LegendItem{{"⏎", "open"}, {"⌃w f", "open in split"}, {"j k", "scroll"}, {"Esc", "close"}}
 	case CtxAccounts:
