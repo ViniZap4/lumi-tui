@@ -420,7 +420,7 @@ func scanLocalNotes(root string) (map[string]*domain.Note, int, error) {
 			}
 		}
 		if readErr != nil && note == nil {
-			return fmt.Errorf("read %s: %w", p, readErr)
+			return fmt.Errorf(i18n.T(i18n.CliErrReadW), p, readErr)
 		}
 		if note == nil || note.ID == "" {
 			skipped++
@@ -461,14 +461,14 @@ func buildNoteFromRemote(meta account.RemoteNote, snap *account.NoteSnapshot, de
 // such paths, but don't trust the wire.
 func assertSafeRelPath(p string) error {
 	if p == "" {
-		return fmt.Errorf("empty path")
+		return errors.New(i18n.T(i18n.CliErrEmptyPath))
 	}
 	clean := filepath.Clean(p)
 	if filepath.IsAbs(clean) {
-		return fmt.Errorf("absolute path %q rejected", p)
+		return fmt.Errorf(i18n.T(i18n.CliErrAbsPath), p)
 	}
 	if clean == ".." || strings.HasPrefix(clean, "../") || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
-		return fmt.Errorf("traversal path %q rejected", p)
+		return fmt.Errorf(i18n.T(i18n.CliErrTraversal), p)
 	}
 	return nil
 }

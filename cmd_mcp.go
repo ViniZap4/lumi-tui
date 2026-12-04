@@ -28,6 +28,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"io"
 	"os"
 	"path/filepath"
@@ -42,34 +43,7 @@ import (
 	"github.com/vinizap/lumi/tui-client/books"
 )
 
-const mcpUsage = `lumi mcp — MCP server over stdio for Claude Code and other agents
-
-Usage:
-  claude mcp add lumi -- lumi mcp [flags]
-
-Flags:
-  --read-only          expose only the read tools (no writes, no undo)
-  --book B             restrict every tool to book B (repeatable); with one
-                       book it is also the default
-  --token-env NAME     read an lpk_ agent token from the environment variable
-                       NAME (bound books then act as ai:mcp, not op:tui)
-  --token-server URL   the server that token belongs to (default: the only
-                       server among the bound books in scope)
-  --session            no agent token: use your terminal session (lumi login)
-                       for bound books. Writes are op:tui, never ask for a
-                       person's confirmation and are not AI-attributed; not
-                       recommended. Refused when any lpk_ token is set.
-  --account U          account for bound books with --session
-
-Agent tokens (lpk_) are made with ` + "`lumi ai token create`" + `, which offers to save
-them in ~/.config/lumi/agent-tokens.yaml (mode 0600):
-  tokens:
-    - server: https://lumi-api.example
-      token: lpk_…
-With a token, lumi mcp never reads your session (tokens.yaml). Destructive
-or tainted writes wait for a person to approve them in the lumi app or with
-` + "`lumi ai approve <id>`" + ` in a terminal. Tokens are never read from argv.
-`
+func mcpUsage() string { return i18n.T(i18n.CliUsageMcp) }
 
 // mcpConfig is the parsed `lumi mcp` command line.
 type mcpConfig struct {
@@ -90,7 +64,7 @@ func parseMCPFlags(args []string) (*mcpConfig, error) {
 				return val, nil
 			}
 			if i+1 >= len(args) {
-				return "", fmt.Errorf("%s precisa de um valor", name)
+				return "", fmt.Errorf(i18n.T(i18n.CliErrFlagNeedsValuePT), name)
 			}
 			i++
 			return args[i], nil
@@ -116,9 +90,9 @@ func parseMCPFlags(args []string) (*mcpConfig, error) {
 				cfg.account = v
 			}
 		case "--token":
-			return nil, errors.New("--token não existe: tokens nunca vêm da linha de comando (use --token-env NAME ou agent-tokens.yaml)")
+			return nil, errors.New(i18n.T(i18n.CliMcpNoTokenFlag))
 		default:
-			return nil, fmt.Errorf("opção desconhecida %q (lumi mcp --help)", args[i])
+			return nil, fmt.Errorf(i18n.T(i18n.CliMcpUnknownOpt), args[i])
 		}
 	}
 	return cfg, nil
@@ -129,7 +103,7 @@ func parseMCPFlags(args []string) (*mcpConfig, error) {
 func runMcpCmd(args []string, stdin io.ReadCloser, stdout io.WriteCloser, stderr io.Writer) int {
 	for _, a := range args {
 		if a == "-h" || a == "--help" {
-			fmt.Fprint(stderr, mcpUsage)
+			fmt.Fprint(stderr, mcpUsage())
 			return 0
 		}
 	}
@@ -170,7 +144,7 @@ func resolveScope(refs []string) (map[string]bool, []books.Book, error) {
 	for _, r := range refs {
 		b := st.Registry.Find(r)
 		if b == nil {
-			return nil, nil, fmt.Errorf("--book %q: nenhum livro com esse nome ou id (lumi books list)", r)
+			return nil, nil, fmt.Errorf(i18n.T(i18n.CliMcpNoBook), r)
 		}
 		if !ids[b.ID] {
 			ids[b.ID] = true
@@ -208,7 +182,7 @@ func loadAgentAuth(cfg *mcpConfig, bound []books.Book) (*remoteAuth, error) {
 	if p, err := agentTokensFile(); err == nil {
 		if st, err := os.Stat(p); err == nil {
 			if runtime.GOOS != "windows" && st.Mode().Perm()&0o077 != 0 {
-				return nil, fmt.Errorf("%s pode ser lido por outros usuários (%v): rode chmod 600 %s", p, st.Mode().Perm(), p)
+				return nil, fmt.Errorf(i18n.T(i18n.CliMcpTokensPerms), p, st.Mode().Perm(), p)
 			}
 			data, err := os.ReadFile(p)
 			if err != nil {
@@ -220,7 +194,7 @@ func loadAgentAuth(cfg *mcpConfig, bound []books.Book) (*remoteAuth, error) {
 			}
 			for i, t := range doc.Tokens {
 				if t.Server == "" || !strings.HasPrefix(t.Token, "lpk_") {
-					return nil, fmt.Errorf("%s: tokens[%d] precisa de server e de um token lpk_", p, i)
+					return nil, fmt.Errorf(i18n.T(i18n.CliMcpTokensEntry), p, i)
 				}
 				auth.tokens[serverKey(t.Server)] = t.Token
 			}
@@ -229,10 +203,10 @@ func loadAgentAuth(cfg *mcpConfig, bound []books.Book) (*remoteAuth, error) {
 	if cfg.tokenEnv != "" {
 		tok := strings.TrimSpace(os.Getenv(cfg.tokenEnv))
 		if tok == "" {
-			return nil, fmt.Errorf("--token-env %s: a variável está vazia", cfg.tokenEnv)
+			return nil, fmt.Errorf(i18n.T(i18n.CliMcpEnvEmpty), cfg.tokenEnv)
 		}
 		if !strings.HasPrefix(tok, "lpk_") {
-			return nil, fmt.Errorf("--token-env %s: não é um token de agente lpk_ (sessões de usuário não valem aqui)", cfg.tokenEnv)
+			return nil, fmt.Errorf(i18n.T(i18n.CliMcpEnvNotAgent), cfg.tokenEnv)
 		}
 		server := cfg.tokenServer
 		if server == "" {
@@ -241,7 +215,7 @@ func loadAgentAuth(cfg *mcpConfig, bound []books.Book) (*remoteAuth, error) {
 				servers[serverKey(b.ServerURL)] = true
 			}
 			if len(servers) != 1 {
-				return nil, fmt.Errorf("--token-env: diga de qual servidor é o token com --token-server URL (%d servidores no escopo)", len(servers))
+				return nil, fmt.Errorf(i18n.T(i18n.CliMcpEnvWhichServer), len(servers))
 			}
 			for s := range servers {
 				server = s
@@ -249,13 +223,13 @@ func loadAgentAuth(cfg *mcpConfig, bound []books.Book) (*remoteAuth, error) {
 		}
 		auth.tokens[serverKey(server)] = tok
 	} else if cfg.tokenServer != "" {
-		return nil, errors.New("--token-server só vale com --token-env")
+		return nil, errors.New(i18n.T(i18n.CliMcpTokenServerNeedsEnv))
 	}
 	if cfg.session && len(auth.tokens) > 0 {
-		return nil, errors.New("--session não vale com tokens de agente configurados: com um lpk_, lumi mcp nunca usa a sua sessão")
+		return nil, errors.New(i18n.T(i18n.CliMcpSessionWithTokens))
 	}
 	if cfg.account != "" && !cfg.session {
-		return nil, errors.New("--account só vale com --session (um token de agente já diz a conta)")
+		return nil, errors.New(i18n.T(i18n.CliMcpAccountNeedsSession))
 	}
 	return auth, nil
 }
@@ -280,14 +254,14 @@ func announceAuth(w io.Writer, auth *remoteAuth, bound []books.Book) {
 	sort.Strings(session)
 	sort.Strings(agent)
 	if len(agent) > 0 {
-		fmt.Fprintf(w, "lumi mcp: token de agente (lpk_) para %s: as escritas ficam como ai:mcp; apagar pede a aprovação de uma pessoa\n", strings.Join(agent, ", "))
+		fmt.Fprintf(w, i18n.T(i18n.CliMcpUsingToken), strings.Join(agent, ", "))
 	}
 	if len(session) == 0 {
 		return
 	}
 	if auth.agentOnly {
-		fmt.Fprintf(w, "lumi mcp: sem token de agente para %s: esses livros ficam de fora (crie um com lumi ai token create)\n", strings.Join(session, ", "))
+		fmt.Fprintf(w, i18n.T(i18n.CliMcpNoTokenFor), strings.Join(session, ", "))
 		return
 	}
-	fmt.Fprintf(w, "lumi mcp: --session: usando a sua sessão do terminal para %s: as escritas ficam como op:tui, não ai:mcp, e nada pede confirmação. Prefira um token: lumi ai token create.\n", strings.Join(session, ", "))
+	fmt.Fprintf(w, i18n.T(i18n.CliMcpUsingSession), strings.Join(session, ", "))
 }

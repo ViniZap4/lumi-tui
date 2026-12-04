@@ -279,3 +279,19 @@ func init() {
 		CliManageSyncOKOut:     {"Sincronizado — %s", "Sync OK — %s"},
 	})
 }
+
+const (
+	CliErrReadW     Key = "cli.err_read_w"
+	CliErrEmptyPath Key = "cli.err_empty_path"
+	CliErrAbsPath   Key = "cli.err_abs_path"
+	CliErrTraversal Key = "cli.err_traversal"
+)
+
+func init() {
+	def(map[Key][2]string{
+		CliErrReadW:     {"ler %s: %w", "read %s: %w"},
+		CliErrEmptyPath: {"caminho vazio", "empty path"},
+		CliErrAbsPath:   {"caminho absoluto %q recusado", "absolute path %q rejected"},
+		CliErrTraversal: {"caminho com .. %q recusado", "traversal path %q rejected"},
+	})
+}
