@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"unicode"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/glamour"
@@ -464,10 +465,20 @@ func (m Model) settingsVisible() []int {
 	if q := foldPT(strings.TrimSpace(m.set.filter)); q != "" {
 		words := strings.Fields(q)
 		for i, it := range m.configItems {
-			hay := foldPT(it.Label + " " + it.Desc + " " + it.Keywords + " " + it.Key + " " + sectionLabel(it.Section) + " " + it.display())
+			// every typed word starts a word of the row ("vim" finds
+			// vimrc, not moVIMento)
+			hay := strings.FieldsFunc(foldPT(it.Label+" "+it.Desc+" "+it.Keywords+" "+it.Key+" "+sectionLabel(it.Section)+" "+it.display()),
+				func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
 			ok := true
 			for _, w := range words {
-				if !strings.Contains(hay, w) {
+				found := false
+				for _, h := range hay {
+					if strings.HasPrefix(h, w) {
+						found = true
+						break
+					}
+				}
+				if !found {
 					ok = false
 					break
 				}
