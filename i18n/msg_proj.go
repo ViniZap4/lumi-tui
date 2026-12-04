@@ -162,7 +162,7 @@ func init() {
 		ProjChartMilestones:      {"Marcos", "Milestones"},
 		ProjPlanning:             {"planejar", "plan"},
 		ProjIssuesOpenDone:       {" issues %d abertas · %d concluídas", " issues %d open · %d done"},
-		ProjHealthOnTrack:        {"no prazo", "on track"},
+		ProjHealthOnTrack:        {"no ritmo", "on track"},
 		ProjHealthAtRisk:         {"em risco", "at risk"},
 		ProjHealthBehind:         {"atrasado", "behind"},
 		ProjSprintHealth:         {" sprint %s · %s · %s/%s pts · faltam %d dias", " sprint %s · %s · %s/%s pts · %d days left"},

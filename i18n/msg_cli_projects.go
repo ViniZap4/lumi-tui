@@ -18,7 +18,7 @@ const (
 
 func init() {
 	def(map[Key][2]string{
-		CliProjOnTrack:          {"no prazo", "on track"},
+		CliProjOnTrack:          {"no ritmo", "on track"},
 		CliProjAtRisk:           {"em risco", "at risk"},
 		CliProjBehind:           {"atrasado", "behind"},
 		CliProjPts:              {"%s pts", "%s pts"},
