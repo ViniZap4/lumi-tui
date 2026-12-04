@@ -106,3 +106,11 @@ func (loopbackOnly) RoundTrip(r *http.Request) (*http.Response, error) {
 	}
 	return http.DefaultTransport.RoundTrip(r)
 }
+
+// withLang switches the UI copy to l for one test (English goldens are
+// named *-en-*), restoring pt-BR after it.
+func withLang(t *testing.T, l i18n.Lang) {
+	t.Helper()
+	i18n.Set(l)
+	t.Cleanup(func() { i18n.Set(i18n.PtBR) })
+}

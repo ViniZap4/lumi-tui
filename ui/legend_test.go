@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"reflect"
 	"strings"
 	"testing"
@@ -81,5 +82,14 @@ func TestLegendFollowsModel(t *testing.T) {
 	m = keys(t, m, "esc")
 	if row := stripAnsi(foot(m)); !strings.Contains(row, "j k mover") {
 		t.Fatalf("explorer row = %q", row)
+	}
+}
+
+func TestLegendEnglish(t *testing.T) {
+	withLang(t, i18n.En)
+	m, _ := explorer(t)
+	m = keys(t, m, "g")
+	if row, _ := m.explorerFooter(m.width - 2); !strings.Contains(stripAnsi(row), "gb books") {
+		t.Fatalf("which-key row = %q", stripAnsi(row))
 	}
 }
