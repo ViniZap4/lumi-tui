@@ -11,6 +11,7 @@ import (
 
 	"github.com/charmbracelet/lipgloss"
 	"github.com/vinizap/lumi/tui-client/canvas"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"github.com/vinizap/lumi/tui-client/kanban"
 	"github.com/vinizap/lumi/tui-client/theme"
 )
@@ -34,7 +35,7 @@ const (
 var (
 	kindGlyphs  = [...]string{"▤", "▥", "◈"}
 	asciiGlyphs = [...]string{"-", "#", "%"}
-	kindNames   = [...]string{"nota", "quadro", "canvas"}
+	kindNames   = [...]i18n.Key{i18n.CoreKindNote, i18n.CoreKindBoard, i18n.CoreKindCanvas}
 )
 
 var asciiOnly = sync.OnceValue(func() bool {
@@ -61,7 +62,7 @@ func (k noteKind) glyph() string {
 	return kindGlyphs[k]
 }
 
-func (k noteKind) String() string { return kindNames[k] }
+func (k noteKind) String() string { return i18n.T(kindNames[k]) }
 
 type kindEntry struct {
 	mod     time.Time
@@ -208,14 +209,14 @@ func renderCanvasPreview(path string, width, rows int) []string {
 	t := theme.Current
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return []string{lipgloss.NewStyle().Foreground(t.Error).Render(" não foi possível ler")}
+		return []string{lipgloss.NewStyle().Foreground(t.Error).Render(i18n.T(i18n.CoreCannotRead))}
 	}
 	c, err := canvas.Parse(data)
 	if err != nil {
-		return []string{lipgloss.NewStyle().Foreground(t.Warning).Render(" ⚠ JSON inválido")}
+		return []string{lipgloss.NewStyle().Foreground(t.Warning).Render(i18n.T(i18n.CoreInvalidJSON))}
 	}
 	if len(c.Nodes) == 0 {
-		return []string{lipgloss.NewStyle().Foreground(t.TextDim).Render(" canvas vazio")}
+		return []string{lipgloss.NewStyle().Foreground(t.TextDim).Render(i18n.T(i18n.CoreEmptyCanvas))}
 	}
 	glyph := map[canvas.RowKind]string{canvas.RowGroup: "▣ ", canvas.RowText: "¶ ", canvas.RowFile: "◇ ", canvas.RowLink: "↗ ", canvas.RowEdge: "", canvas.RowHeader: ""}
 	if asciiOnly() {
@@ -230,7 +231,7 @@ func renderCanvasPreview(path string, width, rows int) []string {
 			nodes++
 		}
 	}
-	out = append(out, lipgloss.NewStyle().Foreground(t.TextDim).Render(fmt.Sprintf(" %d nós · %d grupos · %d ligações", nodes, groups, len(c.Edges))), "")
+	out = append(out, lipgloss.NewStyle().Foreground(t.TextDim).Render(i18n.T(i18n.CoreCanvasStats, nodes, groups, len(c.Edges))), "")
 	for _, r := range c.Outline() {
 		st := lipgloss.NewStyle().Foreground(t.Text)
 		label := r.Label
@@ -265,7 +266,7 @@ func renderBoardPreview(path string, width, rows int) []string {
 	}
 	b := kanban.Parse(string(data))
 	if len(b.Columns) == 0 {
-		return []string{lipgloss.NewStyle().Foreground(t.TextDim).Render(" quadro vazio")}
+		return []string{lipgloss.NewStyle().Foreground(t.TextDim).Render(i18n.T(i18n.CoreEmptyBoard))}
 	}
 	n := len(b.Columns)
 	colW := max(10, (width-1)/n-1)
@@ -329,7 +330,7 @@ func renderBoardPreview(path string, width, rows int) []string {
 		out = append(out, row.String())
 	}
 	if shown < n {
-		out = append(out, lipgloss.NewStyle().Foreground(t.TextDim).Italic(true).Render(fmt.Sprintf(" + %d colunas", n-shown)))
+		out = append(out, lipgloss.NewStyle().Foreground(t.TextDim).Italic(true).Render(i18n.T(i18n.CoreMoreLanes, n-shown)))
 	}
 	return out
 }

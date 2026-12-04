@@ -5,6 +5,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/vinizap/lumi/tui-client/books"
+	"github.com/vinizap/lumi/tui-client/i18n"
 )
 
 // yankFlashMsg redraws once the editor's yank flash has expired.
@@ -159,7 +160,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			cmds = append(cmds, tea.EnableMouseCellMotion)
 		}
 		if msg.err != nil {
-			cmds = append(cmds, m.showToast("editor: "+msg.err.Error(), ToastError, 4*time.Second))
+			cmds = append(cmds, m.showToast(i18n.T(i18n.CoreEditorErr, msg.err.Error()), ToastError, 4*time.Second))
 		}
 		m.reloadBuffer(msg.notePath)
 		if m.ws != nil && m.ws.root != nil && msg.reopen {

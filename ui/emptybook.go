@@ -7,6 +7,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/vinizap/lumi/tui-client/config"
+	"github.com/vinizap/lumi/tui-client/i18n"
 )
 
 // "No dead ends" (SPEC-PARTE2 §2, HOME2; the Mac's EmptyBookGuard): an
@@ -133,7 +134,7 @@ func (m *Model) goneNoteCheck() tea.Cmd {
 		}
 		title := paneTitle(p)
 		if p.buf.dirty() {
-			m.statusMsg = "“" + title + "” sumiu do disco — :w a grava de novo"
+			m.statusMsg = i18n.T(i18n.CoreNoteGoneDisk, title)
 			continue
 		}
 		dir := filepath.Dir(p.buf.path)
@@ -150,7 +151,7 @@ func (m *Model) goneNoteCheck() tea.Cmd {
 			m.pendingSelect = ""
 			cmds = append(cmds, m.navigateTo(dir, 0))
 		}
-		cmds = append(cmds, m.showToast("“"+title+"” foi apagada — o explorador abriu na pasta dela", ToastInfo, 4*time.Second))
+		cmds = append(cmds, m.showToast(i18n.T(i18n.CoreNoteDeletedHere, title), ToastInfo, 4*time.Second))
 		if m.ws == nil || m.ws.root == nil {
 			break
 		}

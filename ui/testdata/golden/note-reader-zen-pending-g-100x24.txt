@@ -21,4 +21,4 @@
 
 
  gg topo   gf seguir link   gx abrir URL / diagrama   gb livros   gs sincronização   ga contas
- READ  ▤ ~/one.md · Ln 1 Col 1 · 100%                                                      g  local
+ LEITURA  ▤ ~/one.md · Ln 1 Col 1 · 100%                                                   g  local

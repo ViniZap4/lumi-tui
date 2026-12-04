@@ -18,6 +18,7 @@ import (
 	"github.com/vinizap/lumi/tui-client/theme"
 
 	"github.com/ViniZap4/lumi-spec/go/ops"
+	"github.com/vinizap/lumi/tui-client/i18n"
 )
 
 // statusSet is the registry the TUI draws with (the book's custom
@@ -239,7 +240,7 @@ func planSetStatus(body string, l int, meta map[string]any, sym, mod string) (ne
 func (m Model) readerStatusPick(p *notePane, d *readerDoc) (Model, tea.Cmd) {
 	c := d.eng.Cursor()
 	if c.Line >= len(d.tasks) || d.tasks[c.Line] < 0 {
-		m.statusMsg = "gS: o cursor não está numa tarefa"
+		m.statusMsg = i18n.T(i18n.CoreGSNotTask)
 		return m, nil
 	}
 	src := d.tasks[c.Line]
@@ -251,16 +252,16 @@ func (m Model) readerStatusPick(p *notePane, d *readerDoc) (Model, tea.Cmd) {
 		}
 	}
 	buf := p.buf
-	m.openPopup(statusPopup("Status da tarefa", cur, func(m Model, sym, mod string) (tea.Model, tea.Cmd) {
+	m.openPopup(statusPopup(i18n.T(i18n.CoreTaskStatusTitle), cur, func(m Model, sym, mod string) (tea.Model, tea.Cmd) {
 		next, ok := planSetStatus(buf.eng.Text(), src, buf.meta, sym, mod)
 		if !ok {
-			m.statusMsg = "esta tarefa não aceita status"
+			m.statusMsg = i18n.T(i18n.CoreTaskNoStatus)
 			return m, nil
 		}
 		at := buf.eng.Cursor()
 		buf.eng.SetText(next)
 		buf.eng.SetCursor(at)
-		m.statusMsg = "status: " + statusSet.Of(sym).Name
+		m.statusMsg = i18n.T(i18n.CoreStatusX, statusSet.Of(sym).Name)
 		return m, m.saveBuffer(buf)
 	}))
 	return m, nil
@@ -270,12 +271,12 @@ func (m Model) readerStatusPick(p *notePane, d *readerDoc) (Model, tea.Cmd) {
 func (m Model) boardStatusPick(p *notePane, b *kanban.Board) (Model, tea.Cmd) {
 	ci := p.cardIndex(b)
 	if ci < 0 {
-		m.statusMsg = "gS: nenhum cartão"
+		m.statusMsg = i18n.T(i18n.CoreGSNoCard)
 		return m, nil
 	}
 	addr := opsCardAddr(p, b, p.bcol, ci)
 	if addr == nil {
-		m.statusMsg = "gS: cartão não encontrado"
+		m.statusMsg = i18n.T(i18n.CoreGSCardNotFound)
 		return m, nil
 	}
 	buf := p.buf
@@ -283,12 +284,12 @@ func (m Model) boardStatusPick(p *notePane, b *kanban.Board) (Model, tea.Cmd) {
 	if b.Columns[p.bcol].Cards[ci].Done {
 		cur = "x"
 	}
-	m.openPopup(statusPopup("Status do cartão", cur, func(m Model, sym, mod string) (tea.Model, tea.Cmd) {
+	m.openPopup(statusPopup(i18n.T(i18n.CoreCardStatusTitle), cur, func(m Model, sym, mod string) (tea.Model, tea.Cmd) {
 		ctx := ops.Ctx{Kind: "board", Frontmatter: ops.FrontmatterExternal, Meta: buf.meta, Today: opsToday()}
 		args, _ := json.Marshal(map[string]any{"card": addr, "symbol": sym, "modifier": mod})
 		res, oerr := ops.Run("card.setStatus", buf.eng.Text(), args, ctx)
 		if oerr != nil {
-			m.statusMsg = "status: " + oerr.Message
+			m.statusMsg = i18n.T(i18n.CoreStatusX, oerr.Message)
 			return m, nil
 		}
 		next, err := ops.ApplyWire(buf.eng.Text(), res.Edits)
@@ -296,7 +297,7 @@ func (m Model) boardStatusPick(p *notePane, b *kanban.Board) (Model, tea.Cmd) {
 			return m, nil
 		}
 		buf.eng.SetText(next)
-		m.statusMsg = "status: " + statusSet.Of(sym).Name
+		m.statusMsg = i18n.T(i18n.CoreStatusX, statusSet.Of(sym).Name)
 		return m, m.saveBuffer(buf)
 	}))
 	return m, nil

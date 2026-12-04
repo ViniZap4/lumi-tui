@@ -5,6 +5,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"github.com/vinizap/lumi/tui-client/theme"
 )
 
@@ -12,179 +13,201 @@ import (
 // web client's keymap-help.ts and the Apple KeymapHelp (same keys,
 // terminal glyphs).
 type keymapSection struct {
-	title string
-	rows  [][2]string
+	title i18n.Key
+	rows  []helpRow
 }
 
-var keymapHelp = []keymapSection{
-	{"Início", [][2]string{
-		{"␣gh  :inicio", "go to Início (books, recent notes, today)"},
-		{"j k  5j  gg G", "move across Hoje, Recentes, Livros, Ações"},
-		{"⌃d ⌃u  Tab ⇧Tab", "half page / next / previous section"},
-		{"⏎ l  x", "open / check a Hoje item"},
-		{"/  n N  Esc", "filter / next, previous match / clear"},
-		{"b  o", "Recentes of one book (cycle; on Livros: that book) / open in a vsplit"},
-		{"h  Esc", "clear the filter, then the book (Esc then leaves)"},
-		{"Esc  q", "back to the book (its empty view: Esc comes back here)"},
-		{"e i", "open (like ⏎)"},
-		{"f  F", "hints: a label on every row (F: beside)"},
-		{"m", "the row's menu (⏎ o n x s h a w t b, one letter each; n: the promoted note, t: into a note)"},
-		{"gS", "status of a Hoje task / card (picker: symbol, ! ? * mark, 0 clears)"},
+// helpRow is one line: the keys (literal, or kk when the keys column
+// has words to translate) and the description.
+type helpRow struct {
+	keys string
+	kk   i18n.Key
+	desc i18n.Key
+}
+
+func h(keys string, desc i18n.Key) helpRow    { return helpRow{keys: keys, desc: desc} }
+func hk(keys i18n.Key, desc i18n.Key) helpRow { return helpRow{kk: keys, desc: desc} }
+
+// Keys is the keys column in the current language.
+func (r helpRow) Keys() string {
+	if r.kk != "" {
+		return i18n.T(r.kk)
+	}
+	return r.keys
+}
+
+var keymapHelpTable = []keymapSection{
+	{i18n.HelpSecHome, []helpRow{
+		h("␣gh  :inicio", i18n.HelpHome1),
+		h("j k  5j  gg G", i18n.HelpHome2),
+		h("⌃d ⌃u  Tab ⇧Tab", i18n.HelpHome3),
+		h("⏎ l  x", i18n.HelpHome4),
+		h("/  n N  Esc", i18n.HelpHome5),
+		h("b  o", i18n.HelpHome6),
+		h("h  Esc", i18n.HelpHome7),
+		h("Esc  q", i18n.HelpHome8),
+		h("e i", i18n.HelpHome9),
+		h("f  F", i18n.HelpHome10),
+		h("m", i18n.HelpHome11),
+		h("gS", i18n.HelpHome12),
 	}},
-	{"Space leader (Space opens the palette; these run at once)", [][2]string{
-		{"␣da ␣dc ␣dh ␣nd", "Agenda / Calendário / today's daily note"},
-		{"␣Pp ␣Pb ␣Pl ␣Ps", "project: Projeto / Backlog / plan sprint / Sprint"},
-		{"␣Pr ␣Pi ␣Pg  ␣Po…", "Roadmap / Issues / Relatórios · beside (vsplit)"},
-		{"␣np ␣ns ␣nm ␣ne ␣ni", "new project / sprint / milestone / epic / issue"},
-		{"␣nt", "new note from a template (picker with preview, then pasta/nome; the folder rule names it)"},
-		{"␣it  ␣tn  ␣tt", "insert a template at the caret · the task on the line becomes a note · toggle it"},
-		{":agenda :calendario :hoje", "also :projeto :backlog :sprint :roadmap :issues :relatorios"},
+	{i18n.HelpSecLeader, []helpRow{
+		h("␣da ␣dc ␣dh ␣nd", i18n.HelpLeader1),
+		h("␣Pp ␣Pb ␣Pl ␣Ps", i18n.HelpLeader2),
+		h("␣Pr ␣Pi ␣Pg  ␣Po…", i18n.HelpLeader3),
+		h("␣np ␣ns ␣nm ␣ne ␣ni", i18n.HelpLeader4),
+		h("␣nt", i18n.HelpLeader5),
+		h("␣it  ␣tn  ␣tt", i18n.HelpLeader6),
+		h(":agenda :calendario :hoje", i18n.HelpLeader7),
 	}},
-	{"Calendário / Agenda (in the pane; q shows the note again)", [][2]string{
-		{"h l  3l", "previous / next day"},
-		{"j k", "week (month) · hour (week, day) · item (agenda)"},
-		{"H L  t", "month / week / day back, forward · today"},
-		{"m w d", "month · week · day"},
-		{"Tab ⇧Tab", "the cursor day's items"},
-		{"⏎  o", "open the item (here / beside) · no item: the day, then its daily note"},
-		{"a  x", "new task on the day (and hour) · done"},
-		{"> <  2>", "reschedule ±1 day (date.set)"},
-		{"+ -", "±15 min"},
-		{"/  b  z", "filter · every book · 24 h"},
-		{"f  F", "hints: a label on every item (F: beside)"},
+	{i18n.HelpSecCal, []helpRow{
+		h("h l  3l", i18n.HelpCal1),
+		h("j k", i18n.HelpCal2),
+		h("H L  t", i18n.HelpCal3),
+		h("m w d", i18n.HelpCal4),
+		h("Tab ⇧Tab", i18n.HelpCal5),
+		h("⏎  o", i18n.HelpCal6),
+		h("a  x", i18n.HelpCal7),
+		h("> <  2>", i18n.HelpCal8),
+		h("+ -", i18n.HelpCal9),
+		h("/  b  z", i18n.HelpCal10),
+		h("f  F", i18n.HelpCal11),
 	}},
-	{"Project view (project.md in Reading)", [][2]string{
-		{"1–6  ]v [v", "Projeto · Backlog · Sprint · Roadmap · Issues · Relatórios"},
-		{"j k  7j 71j  gg G", "rows (a count starts with 7–9)"},
-		{"⏎ o  yy", "open here / beside · copy a link"},
-		{"x  e  a  dd", "done (Complete lane / back) · edit · add · archive (y/n)"},
-		{"V  gS", "select · status (the workflow lanes)"},
-		{"u ⌃r .", "undo · redo · repeat"},
-		{":", "sprint close · sprint new [nome] · issue new <título> · plan · roadmap months|weeks"},
-		{"Backlog / Sprint", "h l lane · H J K L move (issue.move) · p P plan into active / next sprint"},
-		{"Roadmap", "h l move dates · H L the end · + - zoom · t today"},
-		{"Issues", "h l column · ⏎ e edit cell · s S sort · gr group"},
-		{"Relatórios", "h l chart · t table"},
-		{"f  F", "hints: a label on every row / card (F: beside)"},
-		{"q", "show the note (zv / :reader too)"},
+	{i18n.HelpSecProj, []helpRow{
+		h("1–6  ]v [v", i18n.HelpProj1),
+		h("j k  7j 71j  gg G", i18n.HelpProj2),
+		h("⏎ o  yy", i18n.HelpProj3),
+		h("x  e  a  dd", i18n.HelpProj4),
+		h("V  gS", i18n.HelpProj5),
+		h("u ⌃r .", i18n.HelpProj6),
+		h(":", i18n.HelpProj7),
+		hk(i18n.HelpProj8Keys, i18n.HelpProj8),
+		hk(i18n.HelpProj9Keys, i18n.HelpProj9),
+		hk(i18n.HelpProj10Keys, i18n.HelpProj10),
+		hk(i18n.HelpProj11Keys, i18n.HelpProj11),
+		h("f  F", i18n.HelpProj12),
+		h("q", i18n.HelpProj13),
 	}},
-	{"Navigate (floating explorer)", [][2]string{
-		{"- <leader>e :explore", "open it (also ≡ notas, palette)"},
-		{"⏎  ⌃v  ⌃s", "open here / vertical / horizontal split"},
-		{"Esc  q", "close (click outside too)"},
-		{"gb  h at book root", "book switcher: drops from the chip (first row; a click too)"},
-		{"switcher: type  ⏎  Tab", "filter books or accounts · open · go to the list"},
-		{"switcher list: q a c L f", "close · Novo livro · clone / link a folder · hints"},
-		{"[  ]", "previous / next book"},
-		{"<leader>z  :zen", "Modo zen: no legend / status line (shown while a key is pending)"},
+	{i18n.HelpSecNav, []helpRow{
+		h("- <leader>e :explore", i18n.HelpNav1),
+		h("⏎  ⌃v  ⌃s", i18n.HelpNav2),
+		h("Esc  q", i18n.HelpNav3),
+		hk(i18n.HelpNav4Keys, i18n.HelpNav4),
+		hk(i18n.HelpNav5Keys, i18n.HelpNav5),
+		hk(i18n.HelpNav6Keys, i18n.HelpNav6),
+		h("[  ]", i18n.HelpNav7),
+		h("<leader>z  :zen", i18n.HelpNav8),
 	}},
-	{"Explore", [][2]string{
-		{"j k  ↓ ↑", "move"},
-		{"h  ←  backspace", "up a folder"},
-		{"l  →  ⏎", "open / enter"},
-		{"gg  G", "top / bottom"},
-		{"⌃d ⌃u", "half page"},
-		{"5j  12k", "count"},
-		{"H  L", "folder history"},
-		{"~  gh  zh", "book root"},
-		{"/", "filter in place"},
-		{"n  N", "next / prev match"},
-		{"Esc", "clear filter / close"},
+	{i18n.HelpSecExplore, []helpRow{
+		h("j k  ↓ ↑", i18n.HelpExplore1),
+		hk(i18n.HelpExplore2Keys, i18n.HelpExplore2),
+		h("l  →  ⏎", i18n.HelpExplore3),
+		h("gg  G", i18n.HelpExplore4),
+		h("⌃d ⌃u", i18n.HelpExplore5),
+		h("5j  12k", i18n.HelpExplore6),
+		h("H  L", i18n.HelpExplore7),
+		h("~  gh  zh", i18n.HelpExplore8),
+		h("/", i18n.HelpExplore9),
+		h("n  N", i18n.HelpExplore10),
+		h("Esc", i18n.HelpExplore11),
 	}},
-	{"Files", [][2]string{
-		{"a", "new note (a/b/name, dir/)"},
-		{"r", "rename / move (dir/name, file.md)"},
-		{"d", "delete (confirm y)"},
-		{"y  p", "yank / paste copy"},
-		{"m", "move with picker"},
-		{".", "show hidden"},
-		{"zp", "preview column"},
-		{"R", "refresh"},
+	{i18n.HelpSecFiles, []helpRow{
+		h("a", i18n.HelpFiles1),
+		h("r", i18n.HelpFiles2),
+		h("d", i18n.HelpFiles3),
+		h("y  p", i18n.HelpFiles4),
+		h("m", i18n.HelpFiles5),
+		h(".", i18n.HelpFiles6),
+		h("zp", i18n.HelpFiles7),
+		h("R", i18n.HelpFiles8),
 	}},
-	{"Panes", [][2]string{
-		{"⌃h  ⌃l", "focus parent / list / preview"},
-		{"⌃j  ⌃k", "scroll the preview"},
-		{"mouse", "click select · double-click open · wheel scroll"},
+	{i18n.HelpSecPanes, []helpRow{
+		h("⌃h  ⌃l", i18n.HelpPanes1),
+		h("⌃j  ⌃k", i18n.HelpPanes2),
+		hk(i18n.HelpPanes3Keys, i18n.HelpPanes3),
 	}},
-	{"Note (reader: read-only vim cursor)", [][2]string{
-		{"h j k l  w b e  0 ^ $", "move the cursor (counts: 5j 3w)"},
-		{"gg  G  { }  ⌃e ⌃y", "top / bottom · paragraph · scroll a line"},
-		{"⌃d ⌃u  d u  ⌃f ⌃b", "half / full page"},
-		{"/ ?  n N  * #", "search (moves the cursor)"},
-		{"v  V  ⌃v", "select characters / lines / block"},
-		{"y  yy  yw  Y", "copy to the clipboard (OSC 52 fallback)"},
-		{"p x d c …", "refused: the reader is read-only (E21)"},
-		{"⏎  gf", "follow the link under the cursor"},
-		{"⌃w f  ⌃w F  S s", "follow it in a vertical / horizontal split"},
-		{"gx", "open the external link in the browser · on a mermaid diagram: the note in the app / web"},
-		{"Tab ⇧Tab", "cursor to the next / previous link"},
-		{"K", "link card (j/k scroll, ⏎ open, ⌃w f split)"},
-		{"⏎  x on a task", "toggle the checkbox (saved)"},
-		{"i  E", "edit (default editor / the other one)"},
-		{"zv", "next view: reader → source → source+preview"},
-		{"q", "close the pane (the last one: home)"},
-		{"-", "floating explorer"},
-		{"mouse", "click: cursor · on a link: follow (ctrl: split)"},
+	{i18n.HelpSecNote, []helpRow{
+		h("h j k l  w b e  0 ^ $", i18n.HelpNote1),
+		h("gg  G  { }  ⌃e ⌃y", i18n.HelpNote2),
+		h("⌃d ⌃u  d u  ⌃f ⌃b", i18n.HelpNote3),
+		h("/ ?  n N  * #", i18n.HelpNote4),
+		h("v  V  ⌃v", i18n.HelpNote5),
+		h("y  yy  yw  Y", i18n.HelpNote6),
+		h("p x d c …", i18n.HelpNote7),
+		h("⏎  gf", i18n.HelpNote8),
+		h("⌃w f  ⌃w F  S s", i18n.HelpNote9),
+		h("gx", i18n.HelpNote10),
+		h("Tab ⇧Tab", i18n.HelpNote11),
+		h("K", i18n.HelpNote12),
+		hk(i18n.HelpNote13Keys, i18n.HelpNote13),
+		h("i  E", i18n.HelpNote14),
+		h("zv", i18n.HelpNote15),
+		h("q", i18n.HelpNote16),
+		h("-", i18n.HelpNote17),
+		hk(i18n.HelpNote18Keys, i18n.HelpNote18),
 	}},
-	{"Editor (built-in vim)", [][2]string{
-		{"gt  gS", "toggle the task on the line · its status picker"},
-		{"i a o I A O  R", "insert / replace"},
-		{"v V ⌃v", "visual char / line / block (I A c r)"},
-		{"d c y > < g~ gu gU", "operators + motions / text objects"},
-		{"iw aw i\" a( ip …", "text objects"},
-		{"\"a \"+ ⌃r", "registers (+ = clipboard, OSC 52)"},
-		{".  u  ⌃r  q @", "repeat · undo / redo · macros"},
-		{"/ ? n N * #", "search"},
-		{":w :q :wq :x", "save (also autosaves) · leave"},
-		{":s/a/b/g  :%s", "substitute with ranges"},
-		{":edit!  :ext", "open in $EDITOR"},
-		{":preview :reader", "views · :vs :sp :only"},
-		{"jj (Settings)", "escape sequences · ~/.config/lumi/vimrc"},
+	{i18n.HelpSecEditor, []helpRow{
+		h("gt  gS", i18n.HelpEditor1),
+		h("i a o I A O  R", i18n.HelpEditor2),
+		h("v V ⌃v", i18n.HelpEditor3),
+		h("d c y > < g~ gu gU", i18n.HelpEditor4),
+		h("iw aw i\" a( ip …", i18n.HelpEditor5),
+		h("\"a \"+ ⌃r", i18n.HelpEditor6),
+		h(".  u  ⌃r  q @", i18n.HelpEditor7),
+		h("/ ? n N * #", i18n.HelpEditor8),
+		h(":w :q :wq :x", i18n.HelpEditor9),
+		h(":s/a/b/g  :%s", i18n.HelpEditor10),
+		h(":edit!  :ext", i18n.HelpEditor11),
+		h(":preview :reader", i18n.HelpEditor12),
+		hk(i18n.HelpEditor13Keys, i18n.HelpEditor13),
 	}},
-	{"Panes and links", [][2]string{
-		{"⌃w v  ⌃w s", "split vertical / horizontal"},
-		{"⌃w q  ⌃w o  ⌃w =", "close · only · equalise"},
-		{"⌃h ⌃j ⌃k ⌃l  ⌃w hjkl", "move between panes"},
-		{"⌃w w  ⌃w p", "next / previous pane"},
-		{"⌃w f  ⌃w F", "open link in a vertical / horizontal split"},
-		{"⌃w z  :zoom", "zoom the pane / restore the layout"},
-		{"⤢ · double-click header", "zoom with the mouse"},
-		{"ctrl/alt-click", "open link in a split"},
-		{"⌃l (source+preview)", "read the preview with a cursor (Esc back)"},
+	{i18n.HelpSecSplit, []helpRow{
+		h("⌃w v  ⌃w s", i18n.HelpSplit1),
+		h("⌃w q  ⌃w o  ⌃w =", i18n.HelpSplit2),
+		h("⌃h ⌃j ⌃k ⌃l  ⌃w hjkl", i18n.HelpSplit3),
+		h("⌃w w  ⌃w p", i18n.HelpSplit4),
+		h("⌃w f  ⌃w F", i18n.HelpSplit5),
+		h("⌃w z  :zoom", i18n.HelpSplit6),
+		hk(i18n.HelpSplit7Keys, i18n.HelpSplit7),
+		hk(i18n.HelpSplit8Keys, i18n.HelpSplit8),
+		hk(i18n.HelpSplit9Keys, i18n.HelpSplit9),
 	}},
-	{"Board and canvas (Reading | Edit | Source)", [][2]string{
-		{"Reading (default)", "h l j k Tab, / filter, ⏎ K details or the card's link; H L J and Shift-arrows move, x done"},
-		{"i e  ·  Esc q", "board Edit · back to Reading"},
-		{"zv  :reader :board :source", "Reading → Edit → Source"},
-		{"canvas i", "Edit is in the app / web (zv: JSON source)"},
-		{"h l  j k", "column / card"},
-		{"H L  J K", "move card"},
-		{"a o O  A", "new card (end · below · above) · new column"},
-		{"⏎ i  x  dd  /", "edit · done · delete · filter"},
-		{"r  < >  za", "rename · move · fold the column"},
-		{"gh  u ⌃r", "card details · undo / redo"},
-		{"o (Reading)", "card link in a vsplit"},
-		{"project boards", "a o new issue · H L J K issue.move (status follows) · ⏎ opens the issue · gp project"},
-		{"canvas: Tab  h j k l", "next node · nearest node that way (Esc: hjkl pan)"},
-		{"canvas: arrows  + _  0", "pan · zoom (zi zo) · fit (zf); zz centres the node"},
-		{"canvas: ⏎ K gO", "open / frame the group · node card · outline"},
+	{i18n.HelpSecBoard, []helpRow{
+		hk(i18n.HelpBoard1Keys, i18n.HelpBoard1),
+		h("i e  ·  Esc q", i18n.HelpBoard2),
+		h("zv  :reader :board :source", i18n.HelpBoard3),
+		hk(i18n.HelpBoard4Keys, i18n.HelpBoard4),
+		h("h l  j k", i18n.HelpBoard5),
+		h("H L  J K", i18n.HelpBoard6),
+		h("a o O  A", i18n.HelpBoard7),
+		h("⏎ i  x  dd  /", i18n.HelpBoard8),
+		h("r  < >  za", i18n.HelpBoard9),
+		h("gh  u ⌃r", i18n.HelpBoard10),
+		hk(i18n.HelpBoard11Keys, i18n.HelpBoard11),
+		hk(i18n.HelpBoard12Keys, i18n.HelpBoard12),
+		hk(i18n.HelpBoard13Keys, i18n.HelpBoard13),
+		hk(i18n.HelpBoard14Keys, i18n.HelpBoard14),
+		hk(i18n.HelpBoard15Keys, i18n.HelpBoard15),
 	}},
-	{"App", [][2]string{
-		{"space", "command palette"},
-		{"space ;", "command line (: is vim only)"},
-		{"[  ]", "previous / next book"},
-		{"g1–9", "book by number"},
-		{"gb", "book switcher (the chip, first row)"},
-		{"gs", "sync details"},
-		{"ga", "accounts and servers"},
-		{",", "settings"},
-		{"?", "this help"},
-		{"q", "back one level: note → explorer → book → Início"},
-		{"q (Início)", "quit lumi (saves everything)"},
-		{"⌃c", "quit from anywhere (saves everything)"},
-		{":sair :qa", "quit lumi"},
+	{i18n.HelpSecApp, []helpRow{
+		h("space", i18n.HelpApp1),
+		h("space ;", i18n.HelpApp2),
+		h("[  ]", i18n.HelpApp3),
+		h("g1–9", i18n.HelpApp4),
+		h("gb", i18n.HelpApp5),
+		h("gs", i18n.HelpApp6),
+		h("ga", i18n.HelpApp7),
+		h(",", i18n.HelpApp8),
+		h("?", i18n.HelpApp9),
+		h("q", i18n.HelpApp10),
+		hk(i18n.HelpApp11Keys, i18n.HelpApp11),
+		h("⌃c", i18n.HelpApp12),
+		h(":sair :qa", i18n.HelpApp13),
 	}},
 }
+
+// keymapHelp is the reference card in the current language.
+func keymapHelp() []keymapSection { return keymapHelpTable }
 
 func helpLines(width int) []string {
 	t := theme.Current
@@ -192,13 +215,13 @@ func helpLines(width int) []string {
 	key := lipgloss.NewStyle().Foreground(t.Secondary).Bold(true)
 	desc := lipgloss.NewStyle().Foreground(t.Text)
 	var out []string
-	for i, sec := range keymapHelp {
+	for i, sec := range keymapHelp() {
 		if i > 0 {
 			out = append(out, "")
 		}
-		out = append(out, head.Render(sec.title))
+		out = append(out, head.Render(i18n.T(sec.title)))
 		for _, r := range sec.rows {
-			out = append(out, "  "+key.Render(padRight(r[0], 22))+desc.Render(truncate(r[1], max(4, width-26))))
+			out = append(out, "  "+key.Render(padRight(r.Keys(), 22))+desc.Render(truncate(i18n.T(r.desc), max(4, width-26))))
 		}
 	}
 	return out
@@ -238,5 +261,5 @@ func (m Model) renderHelp() string {
 		BorderForeground(t.Border).
 		Padding(0, 1).
 		Width(width).
-		Render(lipgloss.NewStyle().Foreground(t.TextDim).Render("keys") + "\n" + body)
+		Render(lipgloss.NewStyle().Foreground(t.TextDim).Render(i18n.T(i18n.HelpTitle)) + "\n" + body)
 }

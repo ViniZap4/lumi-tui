@@ -21,4 +21,4 @@
                                          │
  leitura · ⏎ K detalhes · H L J move · x conclui · i edita                                      2/2
  h l coluna   j k Tab cartão   ⏎ K detalhes / link   H L J mover cartão   x concluir   …
- READ  ▥ ~/board.md                                                                           local
+ LEITURA  ▥ ~/board.md                                                                        local

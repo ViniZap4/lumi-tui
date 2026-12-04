@@ -198,13 +198,11 @@ func NIn(l Lang, k Key, n int, args ...any) string {
 	return fmt.Sprintf(s, args...)
 }
 
-// PluralOne is the CLDR "one" category for an integer count: pt (Brazil)
-// is one for 0 and 1 (i = 0,1), English for exactly 1. Everything else
-// is "other".
+// PluralOne picks the "one" form for an integer count: exactly 1 in
+// both languages. CLDR puts pt's 0 in "one" too, but Brazilian copy
+// (and lumi's existing pt-BR text) says "0 notas", "0 itens", so zero
+// takes the plural form here.
 func PluralOne(l Lang, n int) bool {
-	if l == PtBR {
-		return n == 0 || n == 1
-	}
 	return n == 1
 }
 

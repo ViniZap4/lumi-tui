@@ -3,6 +3,7 @@ package ui
 import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"github.com/vinizap/lumi/tui-client/theme"
 )
 
@@ -35,11 +36,11 @@ func (m *Model) toggleZoom() {
 	}
 	if m.zoomed() != nil {
 		m.unzoom()
-		m.statusMsg = "painéis restaurados"
+		m.statusMsg = i18n.T(i18n.CorePanesRestored)
 		return
 	}
 	if len(m.ws.leaves()) < 2 {
-		m.statusMsg = "só há um painel"
+		m.statusMsg = i18n.T(i18n.CoreOnlyOnePane)
 		return
 	}
 	p := m.ws.focus

@@ -1,0 +1,24 @@
+ ◫ 001  este aparelho ▫ ▾
+ ≡ notes  ▤ One  ╭────────────────────────────────────────────────────────────────╮         reading
+      one        │ keys                                                           │
+      ━━━━━━━━━━━│ Home                                                           │━━━━━━━━━━━
+                 │   ␣gh  :inicio          go to Home (books, recent notes, …     │
+      See two and│   j k  5j  gg G         move across Today, Recent, Books,…     │
+                 │   ⌃d ⌃u  Tab ⇧Tab       half page / next / previous secti…     │
+                 │   ⏎ l  x                open / check a Today item              │
+                 │   /  n N  Esc           filter / next, previous match / c…     │
+                 │   b  o                  Recent of one book (cycle; on Boo…     │
+                 │   h  Esc                clear the filter, then the book (…     │
+                 │   Esc  q                back to the book (its empty view:…     │
+                 │   e i                   open (like ⏎)                          │
+                 │   f  F                  hints: a label on every row (F: b…     │
+                 │   m                     the row's menu (⏎ o n x s h a w t…     │
+                 │   gS                    status of a Today task / card (pi…     │
+                 │                                                                │
+                 │ Space leader (Space opens the palette; these run at once)      │
+                 │   ␣da ␣dc ␣dh ␣nd       Agenda / Calendar / today's daily…     │
+                 │   ␣Pp ␣Pb ␣Pl ␣Ps       project: Project / Backlog / plan…     │
+                 ╰────────────────────────────────────────────────────────────────╯
+
+ j k scroll   q Esc ? close
+ HELP  ▤ ~/one.md · Ln 4 Col 5 · 100%                                                         local

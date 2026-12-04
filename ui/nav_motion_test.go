@@ -16,7 +16,7 @@ import (
 func TestFreshBookShowsEmptyHomeWithExplorerOpen(t *testing.T) {
 	dir := notesVault(t)
 	m := newTreeModel(t, dir)
-	if m.legendContext() != CtxFloat || m.modeName() != "EXPLORE" {
+	if m.legendContext() != CtxFloat || m.modeName() != "EXPLORAR" {
 		t.Fatalf("context %v", m.legendContext())
 	}
 	if v := stripAnsi(m.View()); !strings.Contains(v, "╭") || !strings.Contains(v, "≡ notas") {
@@ -107,7 +107,7 @@ func TestSwitcherFromExplorerRoot(t *testing.T) {
 	// h at the book root drops the switcher from the chip, over the
 	// explorer
 	m = keys(t, m, "h")
-	if m.bk == nil || m.modeName() != "BOOKS" || !m.floatExp {
+	if m.bk == nil || m.modeName() != "LIVROS" || !m.floatExp {
 		t.Fatal("h at the root opens the book switcher")
 	}
 	// ⏎ on the open book closes it: back to its files

@@ -10,6 +10,7 @@ import (
 
 	"github.com/vinizap/lumi/tui-client/domain"
 	"github.com/vinizap/lumi/tui-client/filesystem"
+	"github.com/vinizap/lumi/tui-client/i18n"
 )
 
 // noteLink is a link found in a note's markdown.
@@ -186,7 +187,7 @@ func (m Model) noteMeta(n *domain.Note) string {
 	if t.IsZero() {
 		return folder
 	}
-	return folder + " · " + t.Format("02/01/2006 15:04")
+	return folder + " · " + t.Format(i18n.T(i18n.CoreDateTimeLayout)) // a Go time layout per language
 }
 
 var _ = time.Now

@@ -8,6 +8,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/mattn/go-runewidth"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"github.com/vinizap/lumi/tui-client/theme"
 	"github.com/vinizap/lumi/tui-client/vim"
 )
@@ -367,12 +368,9 @@ func (m Model) feedProse(p *notePane, d *readerDoc, keys ...string) (Model, tea.
 func yankSummary(r vim.Register) string {
 	n := strings.Count(r.Text, "\n")
 	if r.Linewise {
-		if n <= 1 {
-			return "1 linha copiada"
-		}
-		return fmt.Sprintf("%d linhas copiadas", n)
+		return i18n.N(i18n.CoreLinesCopied, max(n, 1))
 	}
-	return fmt.Sprintf("%d caracteres copiados", len([]rune(r.Text)))
+	return i18n.N(i18n.CoreCharsCopied, len([]rune(r.Text)))
 }
 
 // proseHostKey handles the reader's own keys (links, tasks, panes,
@@ -388,11 +386,11 @@ func (m Model) proseHostKey(p *notePane, d *readerDoc, key string, h int) (Model
 			m.notePrefix = ""
 			if i := d.linkAtCursor(); i >= 0 && d.links[i].external {
 				openURLFn(d.links[i].target)
-				m.statusMsg = "aberto no navegador: " + truncate(d.links[i].target, 40)
+				m.statusMsg = i18n.T(i18n.CoreOpenedInBrowserAt, truncate(d.links[i].target, 40))
 			} else if d.inMermaid(d.eng.Cursor().Line) {
 				return m, m.openNoteInApp(p), true
 			} else {
-				m.statusMsg = "nenhum link externo no cursor"
+				m.statusMsg = i18n.T(i18n.CoreNoExternalLink)
 			}
 			return m, nil, true
 		case "zv", "gs", "gb", "ga":
@@ -436,10 +434,10 @@ func (m Model) proseHostKey(p *notePane, d *readerDoc, key string, h int) (Model
 		}
 		if i := d.linkAtCursor(); i >= 0 && d.links[i].external {
 			openURLFn(d.links[i].target)
-			m.statusMsg = "aberto no navegador: " + truncate(d.links[i].target, 40)
+			m.statusMsg = i18n.T(i18n.CoreOpenedInBrowserAt, truncate(d.links[i].target, 40))
 			return m, nil, true
 		}
-		m.statusMsg = "x marca uma tarefa (somente leitura)"
+		m.statusMsg = i18n.T(i18n.CoreXTaskReadOnly)
 		return m, nil, true
 	case "s", "S":
 		how := "hsplit"
@@ -450,7 +448,7 @@ func (m Model) proseHostKey(p *notePane, d *readerDoc, key string, h int) (Model
 			mm, cmd := m.followLink(p, d.links[i], how)
 			return mm, cmd, true
 		}
-		m.statusMsg = "nenhum link no cursor"
+		m.statusMsg = i18n.T(i18n.CoreNoLinkAtCursor)
 		return m, nil, true
 	case "tab", "shift+tab":
 		m.cycleLink(p, d, key == "tab", h)
@@ -460,7 +458,7 @@ func (m Model) proseHostKey(p *notePane, d *readerDoc, key string, h int) (Model
 			mm, cmd := m.openHover(p, d.links[i])
 			return mm, cmd, true
 		}
-		m.statusMsg = "nenhum link no cursor (Tab vai ao próximo)"
+		m.statusMsg = i18n.T(i18n.CoreNoLinkAtCursorTab)
 		return m, nil, true
 	case "d", "u":
 		k := map[string]string{"d": "ctrl+d", "u": "ctrl+u"}[key]
@@ -490,7 +488,7 @@ func (m Model) followCursorLink(p *notePane, d *readerDoc, how string) (Model, t
 	if i := d.linkAtCursor(); i >= 0 {
 		return m.followLink(p, d.links[i], how)
 	}
-	m.statusMsg = "nenhum link no cursor"
+	m.statusMsg = i18n.T(i18n.CoreNoLinkAtCursor)
 	return m, nil
 }
 
@@ -503,7 +501,7 @@ func (m *Model) cycleLink(p *notePane, d *readerDoc, fwd bool, h int) {
 		}
 	}
 	if len(idx) == 0 {
-		m.statusMsg = "sem links nesta nota"
+		m.statusMsg = i18n.T(i18n.CoreNoLinksInNote)
 		return
 	}
 	c := d.eng.Cursor()
@@ -545,7 +543,7 @@ func (m *Model) cycleLink(p *notePane, d *readerDoc, fwd bool, h int) {
 	if p.view == viewReader {
 		p.scroll = d.eng.Top
 	}
-	m.statusMsg = fmt.Sprintf("link %d/%d: %s", pick+1, len(d.links), truncate(d.links[pick].target, 50))
+	m.statusMsg = i18n.T(i18n.CoreLinkNofM, pick+1, len(d.links), truncate(d.links[pick].target, 50))
 }
 
 // toggleTaskAtCursor flips the task box on the cursor's line: one
@@ -581,7 +579,7 @@ func (m *Model) toggleTask(b *noteBuffer, l int) (tea.Cmd, bool) {
 	at, end := loc[4], loc[5] // the status character
 	st := statusSet.Of(lines[l][at:end])
 	if !st.IsTask() {
-		m.statusMsg = st.Name + " não é uma tarefa"
+		m.statusMsg = i18n.T(i18n.CoreNotATask, st.Name)
 		return nil, true
 	}
 	mark, done := statusSet.DoneSymbol(), true
@@ -600,9 +598,9 @@ func (m *Model) toggleTask(b *noteBuffer, l int) (tea.Cmd, bool) {
 	b.eng.SetCursor(cur)
 	cmd := m.saveBuffer(b)
 	if done {
-		m.statusMsg = "tarefa concluída"
+		m.statusMsg = i18n.T(i18n.CoreTaskDone)
 	} else {
-		m.statusMsg = "tarefa reaberta"
+		m.statusMsg = i18n.T(i18n.CoreTaskReopened)
 	}
 	return cmd, true
 }
@@ -745,5 +743,5 @@ func (m *Model) proseHeading(p *notePane, d *readerDoc, fwd bool) {
 			return
 		}
 	}
-	m.statusMsg = "nenhum título"
+	m.statusMsg = i18n.T(i18n.CoreNoHeading)
 }

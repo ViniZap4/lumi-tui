@@ -1,0 +1,24 @@
+ ◫ 001  este aparelho ▫ ▾
+ ≡ notes  ▤ One                                                                             reading
+      o╭────────────────────────────────────────────────────────────────────────────────────╮
+      ━│ › ▏                                                                                │━
+       │ ────────────────────────────────────────────────────────────────────────────────   │
+      S│ cmd   Home                                                           ␣gh :inicio   │
+       │ cmd   Agenda                                                         ␣da :agenda   │
+       │ cmd   Calendar                                                   ␣dc :calendario   │
+       │ cmd   Today's note                                                     ␣dh :hoje   │
+       │ cmd   Project                                                       ␣Pp :projeto   │
+       │ cmd   Backlog                                                       ␣Pb :backlog   │
+       │ cmd   Plan sprint                                                            ␣Pl   │
+       │ cmd   Sprint                                                         ␣Ps :sprint   │
+       │ cmd   Roadmap                                                       ␣Pr :roadmap   │
+       │ cmd   Issues                                                         ␣Pi :issues   │
+       │ cmd   Reports                                                    ␣Pg :relatorios   │
+       │ cmd   New project                                                            ␣np   │
+       │ cmd   New sprint                                                             ␣ns   │
+       │ cmd   New milestone                                                          ␣nm   │
+       ╰────────────────────────────────────────────────────────────────────────────────────╯
+
+
+ ↑ ↓ ⌃n ⌃p select   ⏎ run   Esc close   : commands only   Tab next
+ PALETTE  ▤ ~/one.md · Ln 4 Col 5 · 100%                                                      local

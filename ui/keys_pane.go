@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,6 +10,7 @@ import (
 	"github.com/vinizap/lumi/tui-client/domain"
 	"github.com/vinizap/lumi/tui-client/editor"
 	"github.com/vinizap/lumi/tui-client/filesystem"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"github.com/vinizap/lumi/tui-client/vim"
 )
 
@@ -156,13 +156,13 @@ func (m *Model) cycleView(p *notePane) {
 	// boards: Reading → Edit → Source (SPEC-PARTE2 §5a)
 	if p.buf.isBoard && p.view == viewBoard && !p.bedit {
 		p.bedit = true
-		m.statusMsg = "vista: " + p.modeLabel()
+		m.statusMsg = i18n.T(i18n.CoreViewIs, p.modeLabel())
 		return
 	}
 	if p.buf.isBoard && p.view == viewSource {
 		m.setView(p, viewBoard)
 		p.bedit = false
-		m.statusMsg = "vista: " + p.modeLabel()
+		m.statusMsg = i18n.T(i18n.CoreViewIs, p.modeLabel())
 		return
 	}
 	order := []paneView{viewReader, viewSource, viewSplit}
@@ -183,7 +183,7 @@ func (m *Model) cycleView(p *notePane) {
 
 func (m *Model) setView(p *notePane, v paneView) {
 	if (v == viewBoard && !p.buf.isBoard) || (v == viewCanvas && !p.buf.isCanvas) {
-		m.statusMsg = "esta nota não é um " + v.String()
+		m.statusMsg = i18n.T(i18n.CoreNotA, v.String())
 		return
 	}
 	if p.view == viewSource || p.view == viewSplit {
@@ -195,7 +195,7 @@ func (m *Model) setView(p *notePane, v paneView) {
 		p.proj, p.projOff = nil, true
 	}
 	p.cal = nil
-	m.statusMsg = "vista: " + p.modeLabel()
+	m.statusMsg = i18n.T(i18n.CoreViewIs, p.modeLabel())
 	m.saveLayout()
 }
 
@@ -262,7 +262,7 @@ func (m *Model) reloadBuffer(path string) {
 	}
 	if b.dirty() {
 		// keep the edits; saving merges or keeps both (saveBuffer)
-		m.statusMsg = "a nota mudou no disco — ao salvar, as edições são combinadas"
+		m.statusMsg = i18n.T(i18n.CoreChangedOnDisk)
 		return
 	}
 	cur := b.eng.Cursor()
@@ -393,7 +393,7 @@ func (m Model) runEffect(p *notePane, ef vim.Effect) (Model, tea.Cmd) {
 			return m, m.saveAll()
 		}
 		cmd := m.saveBuffer(p.buf)
-		m.statusMsg = fmt.Sprintf("%q gravado", filepath.Base(p.buf.path))
+		m.statusMsg = i18n.T(i18n.CoreWritten, filepath.Base(p.buf.path))
 		return m, cmd
 	case vim.EffQuit, vim.EffWriteQuit:
 		cmd := m.saveAll()
@@ -421,16 +421,16 @@ func (m Model) runEffect(p *notePane, ef vim.Effect) (Model, tea.Cmd) {
 		if l, ok := m.linkUnderCursor(p); ok {
 			return m.followLink(p, l, "replace")
 		}
-		m.statusMsg = "nenhum link no cursor"
+		m.statusMsg = i18n.T(i18n.CoreNoLinkAtCursor)
 	case vim.EffHover:
 		if l, ok := m.linkUnderCursor(p); ok {
 			return m.openHover(p, l)
 		}
-		m.statusMsg = "nenhum link no cursor"
+		m.statusMsg = i18n.T(i18n.CoreNoLinkAtCursor)
 	case vim.EffOpenURL:
 		if l, ok := m.linkUnderCursor(p); ok && l.external {
 			openURLFn(l.target)
-			m.statusMsg = "aberto no navegador"
+			m.statusMsg = i18n.T(i18n.CoreOpenedInBrowser)
 		} else if m.cursorInMermaid(p) {
 			return m, m.openNoteInApp(p)
 		}
@@ -469,7 +469,7 @@ func (m Model) exCommand(p *notePane, ef vim.Effect) (Model, tea.Cmd) {
 		if ef.Args != "" {
 			note = m.resolveLink(p.buf.path, ef.Args)
 			if note == nil {
-				m.statusMsg = "nota não encontrada: " + ef.Args
+				m.statusMsg = i18n.T(i18n.CoreNoteNotFound, ef.Args)
 				return m, nil
 			}
 		}
@@ -478,7 +478,7 @@ func (m Model) exCommand(p *notePane, ef vim.Effect) (Model, tea.Cmd) {
 		if n := m.resolveLink(p.buf.path, ef.Args); n != nil {
 			return m, m.openNoteIn(n, "replace")
 		}
-		m.statusMsg = "nota não encontrada: " + ef.Args
+		m.statusMsg = i18n.T(i18n.CoreNoteNotFound, ef.Args)
 	case "on", "only":
 		return m, m.onlyPane()
 	case "zoom", "zo":
@@ -494,7 +494,7 @@ func (m Model) exCommand(p *notePane, ef vim.Effect) (Model, tea.Cmd) {
 		default:
 			m.setView(p, viewReader)
 		}
-		m.statusMsg = "vista: " + p.modeLabel()
+		m.statusMsg = i18n.T(i18n.CoreViewIs, p.modeLabel())
 		return m, m.shapeCmd()
 	case "source", "fonte":
 		m.setView(p, viewSource)
@@ -509,7 +509,7 @@ func (m Model) exCommand(p *notePane, ef vim.Effect) (Model, tea.Cmd) {
 		m.setView(p, viewBoard)
 		if p.view == viewBoard {
 			p.bedit = true
-			m.statusMsg = "vista: " + p.modeLabel()
+			m.statusMsg = i18n.T(i18n.CoreViewIs, p.modeLabel())
 		}
 		return m, m.shapeCmd()
 	case "canvas":
@@ -539,10 +539,10 @@ func (m Model) exCommand(p *notePane, ef vim.Effect) (Model, tea.Cmd) {
 		m.showHelp, m.helpScroll = true, 0
 	case "layout":
 		if !m.restoreLayout("") {
-			m.statusMsg = "nenhum layout salvo para este livro"
+			m.statusMsg = i18n.T(i18n.CoreNoLayout)
 		}
 	default:
-		m.statusMsg = "E492: comando desconhecido: " + ef.Name
+		m.statusMsg = i18n.T(i18n.CoreUnknownCommand, ef.Name)
 	}
 	return m, nil
 }
@@ -582,7 +582,7 @@ func (m Model) windowCmd(key string) (Model, tea.Cmd) {
 	case "o", "ctrl+o":
 		return m, m.onlyPane()
 	case "=":
-		m.statusMsg = "painéis igualados"
+		m.statusMsg = i18n.T(i18n.CorePanesEqual)
 	case "z", "ctrl+z":
 		m.toggleZoom()
 	case "w", "ctrl+w":
@@ -611,7 +611,7 @@ func (m Model) windowCmd(key string) (Model, tea.Cmd) {
 		if p.view == viewCanvas {
 			return m.openCanvasRow(p, how)
 		}
-		m.statusMsg = "nenhum link em foco"
+		m.statusMsg = i18n.T(i18n.CoreNoLinkFocus)
 	}
 	return m, nil
 }
@@ -717,7 +717,7 @@ func (m Model) focusedLink(p *notePane) (noteLink, bool) {
 func (m Model) followLink(p *notePane, l noteLink, how string) (Model, tea.Cmd) {
 	if l.external {
 		openURLFn(l.target)
-		m.statusMsg = "aberto no navegador: " + truncate(l.target, 40)
+		m.statusMsg = i18n.T(i18n.CoreOpenedInBrowserAt, truncate(l.target, 40))
 		return m, nil
 	}
 	if l.target == "" && l.anchor != "" {
@@ -733,7 +733,7 @@ func (m Model) followLink(p *notePane, l noteLink, how string) (Model, tea.Cmd) 
 	}
 	n := m.resolveLink(p.buf.path, l.target)
 	if n == nil {
-		m.statusMsg = "nota não encontrada: " + l.target
+		m.statusMsg = i18n.T(i18n.CoreNoteNotFound, l.target)
 		return m, nil
 	}
 	m.syncFocusOut()

@@ -42,4 +42,4 @@ a◫ Diário  este aparelho ▫ ▴
 
 
 
- BOOKS  livros                                                                                                                             ▫ não ligado  Diário
+ LIVROS  livros                                                                                                                            ▫ não ligado  Diário

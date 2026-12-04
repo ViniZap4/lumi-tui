@@ -9,6 +9,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/vinizap/lumi/tui-client/domain"
 	"github.com/vinizap/lumi/tui-client/filesystem"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"github.com/vinizap/lumi/tui-client/linkmove"
 )
 
@@ -112,7 +113,7 @@ func (m Model) submitInput(mode, value string) (tea.Model, tea.Cmd) {
 		return m, nil
 	case "create":
 		if strings.TrimSpace(value) == "" {
-			return m, m.showToast("Cancelled — name required", ToastInfo, 2*time.Second)
+			return m, m.showToast(i18n.T(i18n.CoreCancelledName), ToastInfo, 2*time.Second)
 		}
 		p := planCreate(m.relOf(m.currentDir), value)
 		if p.kind == planError {
@@ -203,8 +204,8 @@ func (m Model) startLinkMove(n *domain.Note, to, title string) (tea.Model, tea.C
 		return m.applyLinkMove(lp, n, title, false)
 	}
 	m.pendingLinkMove, m.pendingLinkNote, m.pendingLinkTitle = lp, n, title
-	m.confirmMsg = fmt.Sprintf("Atualizar %s em %s?", countPT(lp.Links, "link", "links"), countPT(lp.Notes, "nota", "notas"))
-	m.confirmHint = "y mover e atualizar · s só mover · n cancelar"
+	m.confirmMsg = i18n.T(i18n.CoreUpdateLinksQ, i18n.N(i18n.CoreNLinks, lp.Links), i18n.N(i18n.CoreNNotes, lp.Notes))
+	m.confirmHint = i18n.T(i18n.CoreUpdateLinksHint)
 	m.showConfirm = true
 	return m, nil
 }
@@ -233,7 +234,7 @@ func (m Model) applyLinkMove(lp *linkmove.Plan, n *domain.Note, title string, re
 	mm, cmd := m.afterRename(newPath)
 	if rewrite && lp.Links > 0 {
 		model := mm.(Model)
-		toast := model.showToast(fmt.Sprintf("%s atualizados", countPT(lp.Links, "link", "links")), ToastInfo, 2*time.Second)
+		toast := model.showToast(i18n.N(i18n.CoreLinksUpdated, lp.Links), ToastInfo, 2*time.Second)
 		return model, tea.Batch(cmd, toast)
 	}
 	return mm, cmd

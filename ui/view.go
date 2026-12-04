@@ -4,12 +4,13 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"github.com/vinizap/lumi/tui-client/theme"
 )
 
 func (m Model) View() string {
 	if m.width == 0 {
-		return "Loading..."
+		return i18n.T(i18n.CoreLoading)
 	}
 
 	h := m.contentHeight()

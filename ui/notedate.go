@@ -1,6 +1,10 @@
 package ui
 
-import "time"
+import (
+	"time"
+
+	"github.com/vinizap/lumi/tui-client/i18n"
+)
 
 // noteDate formats a note timestamp for display. Notes without a date
 // (plain markdown with no frontmatter, or a server that omitted it) carry
@@ -9,5 +13,5 @@ func noteDate(t time.Time) string {
 	if t.IsZero() {
 		return ""
 	}
-	return t.Format("Jan 2, 2006")
+	return i18n.DayMonthYear(t)
 }

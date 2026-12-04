@@ -27,4 +27,4 @@
 
 
  j k mover   ⏎ entrar / abrir   a adicionar servidor   n nova conta   s sair aqui   b livros   …
- ACCOUNTS  ~                                                                    ▫ não ligado  Notas
+ CONTAS  ~                                                                      ▫ não ligado  Notas

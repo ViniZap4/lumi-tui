@@ -152,37 +152,37 @@ func (m Model) legendContext() LegendContext {
 func promptLabel(mode string) string {
 	switch mode {
 	case "create":
-		return "new"
+		return i18n.T(i18n.CorePromptNew)
 	case "rename":
-		return "rename"
+		return i18n.T(i18n.CorePromptRename)
 	case "rename_folder":
-		return "rename folder"
+		return i18n.T(i18n.CorePromptRenameFolder)
 	case "find":
-		return "find"
+		return i18n.T(i18n.CorePromptFind)
 	case "caladd":
-		return "nova tarefa"
+		return i18n.T(i18n.CorePromptNewTask)
 	case "calfilter", "projfilter":
-		return "filtrar"
+		return i18n.T(i18n.CorePromptFilter)
 	case "projcmd":
 		return ":"
 	case "projnew:issue", "new:issue":
-		return "nova issue"
+		return i18n.T(i18n.CorePromptNewIssue)
 	case "projnew:milestone", "new:milestone":
-		return "novo marco"
+		return i18n.T(i18n.CorePromptNewMilestone)
 	case "new:epic":
-		return "novo épico"
+		return i18n.T(i18n.CorePromptNewEpic)
 	case "new:sprint":
-		return "novo sprint (nome opcional)"
+		return i18n.T(i18n.CorePromptNewSprint)
 	case "new:project":
-		return "novo projeto (CHAVE nome)"
+		return i18n.T(i18n.CorePromptNewProject)
 	case "tplnew":
-		return "nova nota (pasta/nome)"
+		return i18n.T(i18n.CorePromptNewNote)
 	case "newbook":
-		return "novo livro (nome)"
+		return i18n.T(i18n.CorePromptNewBook)
 	}
 	if strings.HasPrefix(mode, "projedit:") {
 		_, f, _ := strings.Cut(mode, "\x00")
-		return "editar " + f
+		return i18n.T(i18n.CorePromptEdit, f)
 	}
 	return mode
 }
@@ -195,7 +195,7 @@ func (m Model) renderLegendRow() string {
 	switch {
 	case m.showConfirm:
 		q := lipgloss.NewStyle().Foreground(t.Warning).Bold(true).Render(" " + m.confirmMsg)
-		h := "  y confirm · n cancel"
+		h := i18n.T(i18n.CoreConfirmHint)
 		if m.confirmHint != "" {
 			h = "  " + m.confirmHint
 		}
@@ -206,7 +206,7 @@ func (m Model) renderLegendRow() string {
 		val := lipgloss.NewStyle().Foreground(t.Text).Render(m.inputValue)
 		hint := ""
 		if m.inputMode == "create" {
-			hint = lipgloss.NewStyle().Foreground(mutedColor).Render("   a/b/name · dir/ · ⏎ ok · Esc cancel")
+			hint = lipgloss.NewStyle().Foreground(mutedColor).Render(i18n.T(i18n.CoreCreateHint))
 		}
 		return padVisual(label+val+caret+hint, m.width)
 	case m.legendContext() == CtxCmdline:
@@ -216,7 +216,7 @@ func (m Model) renderLegendRow() string {
 	case m.filterTyping:
 		label := lipgloss.NewStyle().Foreground(t.Primary).Bold(true).Render(" / ")
 		val := lipgloss.NewStyle().Foreground(t.Text).Render(m.filter)
-		n := lipgloss.NewStyle().Foreground(mutedColor).Render(fmt.Sprintf("   %d/%d · ⏎ keep · Esc clear", len(m.items), len(m.allItems)))
+		n := lipgloss.NewStyle().Foreground(mutedColor).Render(i18n.T(i18n.CoreFilterCount, len(m.items), len(m.allItems)))
 		return padVisual(label+val+caret+n, m.width)
 	}
 	if m.floatExp && m.viewMode != ViewConfig && m.acct == nil && !m.showPalette && !m.showHelp {
@@ -239,65 +239,65 @@ func (m Model) renderLegendRow() string {
 func (m Model) modeName() string {
 	switch m.legendContext() {
 	case CtxFilter:
-		return "FILTER"
+		return i18n.T(i18n.CoreModeFilter)
 	case CtxPrompt:
-		return "INPUT"
+		return i18n.T(i18n.CoreModeInput)
 	case CtxConfirm:
-		return "CONFIRM"
+		return i18n.T(i18n.CoreModeConfirm)
 	case CtxPalette:
-		return "PALETTE"
+		return i18n.T(i18n.CoreModePalette)
 	case CtxHelp:
-		return "HELP"
+		return i18n.T(i18n.CoreModeHelp)
 	case CtxBooks, CtxDetails:
-		return "BOOKS"
+		return i18n.T(i18n.CoreModeBooks)
 	case CtxSettings, CtxSettingsEdit, CtxSettingsFind:
-		return "AJUSTES"
+		return i18n.T(i18n.CoreModeSettings)
 	case CtxReader:
-		return "READ"
+		return i18n.T(i18n.CoreModeRead)
 	case CtxHome:
-		return "HOME"
+		return i18n.T(i18n.CoreModeHome)
 	case CtxStart:
-		return "INÍCIO"
+		return i18n.T(i18n.CoreModeStart)
 	case CtxCalendar:
 		if c := m.focusedCal(); c != nil && c.mode == calAgenda {
-			return "AGENDA"
+			return i18n.T(i18n.CoreModeAgenda)
 		}
-		return "CALENDÁRIO"
+		return i18n.T(i18n.CoreModeCalendar)
 	case CtxProject:
-		return "PROJETO"
+		return i18n.T(i18n.CoreModeProject)
 	case CtxVisual, CtxEditor, CtxInsert, CtxCmdline:
 		if e := m.focusEngine(); e != nil {
 			return e.Mode().String()
 		}
 		return "VISUAL"
 	case CtxBoardRead:
-		return "READ"
+		return i18n.T(i18n.CoreModeRead)
 	case CtxBoard:
-		return "EDIT"
+		return i18n.T(i18n.CoreModeEdit)
 	case CtxCanvas:
-		return "CANVAS"
+		return i18n.T(i18n.CoreModeCanvas)
 	case CtxWindow:
-		return "WINDOW"
+		return i18n.T(i18n.CoreModeWindow)
 	case CtxFloat:
-		return "EXPLORE"
+		return i18n.T(i18n.CoreModeExplore)
 	case CtxHover:
-		return "LINK"
+		return i18n.T(i18n.CoreModeLink)
 	case CtxCard:
-		return "CARD"
+		return i18n.T(i18n.CoreModeCard)
 	case CtxAccounts:
-		return "ACCOUNTS"
+		return i18n.T(i18n.CoreModeAccounts)
 	case CtxLogin:
-		return "SIGN IN"
+		return i18n.T(i18n.CoreModeSignIn)
 	case CtxClone:
-		return "CLONE"
+		return i18n.T(i18n.CoreModeClone)
 	case CtxSplitPre:
-		return "PREVIEW"
+		return i18n.T(i18n.CoreModePreview)
 	case CtxParent:
-		return "PARENT"
+		return i18n.T(i18n.CoreModeParent)
 	case CtxPreview:
-		return "PREVIEW"
+		return i18n.T(i18n.CoreModePreview)
 	}
-	return "EXPLORE"
+	return i18n.T(i18n.CoreModeExplore)
 }
 
 // renderStatusLine: mode pill, location, position, flags on the left;
@@ -309,7 +309,7 @@ func (m Model) renderStatusLine() string {
 	var left []string
 	switch {
 	case m.bk != nil:
-		left = append(left, dim.Render("livros"))
+		left = append(left, dim.Render(i18n.T(i18n.CoreStatusBooks)))
 	case m.floatExp:
 		left = append(left, dim.Render(m.displayPath()))
 		if len(m.items) > 0 {
@@ -319,15 +319,15 @@ func (m Model) renderStatusLine() string {
 			left = append(left, lipgloss.NewStyle().Foreground(t.Accent).Render("/"+m.filter))
 		}
 		if m.showHidden {
-			left = append(left, dim.Render("hidden"))
+			left = append(left, dim.Render(i18n.T(i18n.CoreStatusHidden)))
 		}
 		if m.yanked != nil {
-			left = append(left, dim.Render("yanked: "+truncate(m.yanked.Name, 20)))
+			left = append(left, dim.Render(i18n.T(i18n.CoreStatusYanked, truncate(m.yanked.Name, 20))))
 		}
 	case m.viewMode == ViewHome:
 		left = append(left, dim.Render(m.bookName()))
 	case m.viewMode == ViewStart:
-		left = append(left, dim.Render("Início"))
+		left = append(left, dim.Render(i18n.T(i18n.CoreStatusStart)))
 	case m.viewMode == ViewSolo:
 		if m.solo != nil {
 			left = append(left, dim.Render(m.solo.calTitle()))
@@ -341,7 +341,7 @@ func (m Model) renderStatusLine() string {
 			case p.cal != nil || p.proj != nil:
 			case p.view == viewSource || p.view == viewSplit:
 				c := e.Cursor()
-				left = append(left, dim.Render(fmt.Sprintf("Ln %d Col %d", c.Line+1, c.Col+1)))
+				left = append(left, dim.Render(i18n.T(i18n.CoreStatusLnCol, c.Line+1, c.Col+1)))
 			case p.view == viewReader:
 				d, h := m.readerDoc(p)
 				c := d.eng.Cursor()
@@ -349,16 +349,16 @@ func (m Model) renderStatusLine() string {
 				if n := len(d.lines) - h; n > 0 {
 					pct = min(100, d.eng.Top*100/n)
 				}
-				left = append(left, dim.Render(fmt.Sprintf("Ln %d Col %d · %d%%", c.Line+1, c.Col+1, pct)))
+				left = append(left, dim.Render(i18n.T(i18n.CoreStatusLnColPct, c.Line+1, c.Col+1, pct)))
 			}
 			if p.buf.dirty() {
-				left = append(left, lipgloss.NewStyle().Foreground(t.Warning).Render("não salvo"))
+				left = append(left, lipgloss.NewStyle().Foreground(t.Warning).Render(i18n.T(i18n.CoreStatusUnsaved)))
 			}
 			if r := e.Recording(); r != 0 {
-				left = append(left, lipgloss.NewStyle().Foreground(t.Warning).Render("gravando @"+string(r)))
+				left = append(left, lipgloss.NewStyle().Foreground(t.Warning).Render(i18n.T(i18n.CoreStatusRecording, string(r))))
 			}
 			if n := len(m.ws.leaves()); n > 1 {
-				left = append(left, dim.Render(fmt.Sprintf("%d painéis", n)))
+				left = append(left, dim.Render(i18n.T(i18n.CoreStatusPanes, n)))
 			}
 			if m.zoomed() != nil {
 				left = append(left, lipgloss.NewStyle().Foreground(t.Accent).Bold(true).Render("zoom"))
@@ -399,7 +399,7 @@ func (m Model) renderStatusLine() string {
 	if seg := m.renderBookSegment(); seg != "" {
 		right = append(right, seg)
 	} else {
-		right = append(right, dim.Render("local"))
+		right = append(right, dim.Render(i18n.T(i18n.CoreStatusLocal)))
 	}
 	r := strings.Join(right, "  ") + " "
 	gap := m.width - lipgloss.Width(l) - lipgloss.Width(r)

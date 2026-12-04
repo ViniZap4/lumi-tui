@@ -11,6 +11,7 @@ import (
 	"github.com/vinizap/lumi/tui-client/canvas"
 	"github.com/vinizap/lumi/tui-client/domain"
 	"github.com/vinizap/lumi/tui-client/filesystem"
+	"github.com/vinizap/lumi/tui-client/i18n"
 )
 
 // Explorer file operations as pure plans (yazi grammar; the same rules
@@ -92,22 +93,22 @@ func resolvePath(base, input string) string {
 // pathError is the server's canonical-form check ("" = valid).
 func pathError(p string) string {
 	if p == "" {
-		return "caminho vazio"
+		return i18n.T(i18n.CoreErrEmptyPath)
 	}
 	if len(p) > maxPathBytes {
-		return "caminho longo demais"
+		return i18n.T(i18n.CoreErrPathTooLong)
 	}
 	for _, r := range p {
 		if r == '\\' || r == 0x7f || unicode.IsControl(r) {
-			return "caracteres de controle e barras invertidas não são permitidos"
+			return i18n.T(i18n.CoreErrBadChars)
 		}
 	}
 	for _, seg := range strings.Split(p, "/") {
 		if strings.HasPrefix(seg, ".") {
-			return fmt.Sprintf("“%s”: nomes não podem começar com ponto", seg)
+			return i18n.T(i18n.CoreErrDotName, seg)
 		}
 		if strings.TrimSpace(seg) != seg {
-			return fmt.Sprintf("“%s”: nomes não podem começar ou terminar com espaço", seg)
+			return i18n.T(i18n.CoreErrSpaceName, seg)
 		}
 	}
 	return ""
@@ -140,12 +141,12 @@ func stemOf(p string) string {
 func planCreate(dir, raw string) createPlan {
 	input := strings.TrimSpace(raw)
 	if input == "" || input == "/" {
-		return createPlan{err: "digite um nome (termine com / para pasta)"}
+		return createPlan{err: i18n.T(i18n.CoreErrTypeName)}
 	}
 	isFolder := strings.HasSuffix(input, "/")
 	rel := resolvePath(dir, input)
 	if rel == "" {
-		return createPlan{err: "isso é a raiz do livro"}
+		return createPlan{err: i18n.T(i18n.CoreErrBookRoot)}
 	}
 	if e := pathError(rel); e != "" {
 		return createPlan{err: e}
@@ -155,13 +156,13 @@ func planCreate(dir, raw string) createPlan {
 	}
 	if isCanvasPath(rel) {
 		if b := baseOf(rel); strings.TrimSpace(b[:len(b)-len(".canvas")]) == "" {
-			return createPlan{err: "o canvas precisa de um nome"}
+			return createPlan{err: i18n.T(i18n.CoreErrCanvasName)}
 		}
 		return createPlan{kind: planCanvas, path: rel}
 	}
 	title := strings.TrimSpace(stemOf(rel))
 	if title == "" {
-		return createPlan{err: "a nota precisa de um nome"}
+		return createPlan{err: i18n.T(i18n.CoreErrNoteName)}
 	}
 	return createPlan{kind: planNote, title: title, folder: dirOf(rel)}
 }
@@ -169,7 +170,7 @@ func planCreate(dir, raw string) createPlan {
 func planRename(notePath, title, raw string) renamePlan {
 	input := strings.TrimSpace(raw)
 	if input == "" {
-		return renamePlan{err: "digite o novo nome"}
+		return renamePlan{err: i18n.T(i18n.CoreErrTypeNewName)}
 	}
 	current := notePath
 	dir := dirOf(current)
@@ -225,11 +226,11 @@ func planRename(notePath, title, raw string) renamePlan {
 func planFolderRename(folderPath, raw string) folderRenamePlan {
 	input := strings.TrimRight(strings.TrimSpace(raw), "/")
 	if input == "" {
-		return folderRenamePlan{err: "digite o novo nome da pasta"}
+		return folderRenamePlan{err: i18n.T(i18n.CoreErrTypeFolderName)}
 	}
 	to := resolvePath(dirOf(folderPath), input)
 	if to == "" {
-		return folderRenamePlan{err: "isso é a raiz do livro"}
+		return folderRenamePlan{err: i18n.T(i18n.CoreErrBookRoot)}
 	}
 	if e := pathError(to); e != "" {
 		return folderRenamePlan{err: e}
@@ -238,7 +239,7 @@ func planFolderRename(folderPath, raw string) folderRenamePlan {
 		return folderRenamePlan{kind: planNone}
 	}
 	if strings.HasPrefix(to, folderPath+"/") {
-		return folderRenamePlan{err: "uma pasta não pode ir para dentro dela mesma"}
+		return folderRenamePlan{err: i18n.T(i18n.CoreErrFolderInto)}
 	}
 	return folderRenamePlan{kind: planFolder, from: folderPath, to: to}
 }
@@ -284,7 +285,7 @@ func (m Model) applyCreate(p createPlan) (dir, sel string, err error) {
 	case planFolder:
 		abs := m.absOf(p.path)
 		if _, err := os.Stat(abs); err == nil {
-			return "", "", fmt.Errorf("%s já existe", p.path)
+			return "", "", fmt.Errorf(i18n.T(i18n.CoreErrExists), p.path)
 		}
 		if err := os.MkdirAll(abs, 0o755); err != nil {
 			return "", "", err
@@ -317,7 +318,7 @@ func (m Model) applyCreate(p createPlan) (dir, sel string, err error) {
 		f, err := os.OpenFile(abs, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 		if err != nil {
 			if os.IsExist(err) {
-				return "", "", fmt.Errorf("%s já existe", p.path)
+				return "", "", fmt.Errorf(i18n.T(i18n.CoreErrExists), p.path)
 			}
 			return "", "", err
 		}
@@ -342,7 +343,7 @@ func (m Model) applyRename(n *domain.Note, p renamePlan) (string, error) {
 	if p.path != "" {
 		dest := m.absOf(p.path)
 		if _, err := os.Stat(dest); err == nil {
-			return "", fmt.Errorf("%s já existe", p.path)
+			return "", fmt.Errorf(i18n.T(i18n.CoreErrExists), p.path)
 		}
 		if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 			return "", err
@@ -368,7 +369,7 @@ func (m Model) applyFolderRename(p folderRenamePlan) (string, error) {
 	}
 	from, to := m.absOf(p.from), m.absOf(p.to)
 	if _, err := os.Stat(to); err == nil {
-		return "", fmt.Errorf("%s já existe", p.to)
+		return "", fmt.Errorf(i18n.T(i18n.CoreErrExists), p.to)
 	}
 	if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
 		return "", err

@@ -99,7 +99,7 @@ func TestExplorerInlineActionsAndContextMenu(t *testing.T) {
 	if m.ctxMenu == nil {
 		t.Fatal("right-click opens the context menu")
 	}
-	if v := stripAnsi(m.View()); !strings.Contains(v, "Open right") || !strings.Contains(v, "Open below") {
+	if v := stripAnsi(m.View()); !strings.Contains(v, "Abrir à direita") || !strings.Contains(v, "Abrir abaixo") {
 		t.Fatalf("menu not drawn:\n%s", v)
 	}
 	_, r := m.ctxMenuBox()

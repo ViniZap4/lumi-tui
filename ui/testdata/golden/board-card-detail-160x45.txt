@@ -42,4 +42,4 @@
                                        │                                      │                                      │
  edição · a o O novo · ⏎ i edita · dd apaga · r renomeia · Esc leitura                                                                          4/5 · arquivo 2
  x concluir   i editar   ⏎ o abrir o link   j k rolar   Esc q fechar
- CARD  ▥ ~/sprint.md                                                                                                                                      local
+ CARTÃO  ▥ ~/sprint.md                                                                                                                                    local
