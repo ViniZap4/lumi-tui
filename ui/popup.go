@@ -22,6 +22,9 @@ type popItem struct {
 	key, label, value string
 	glyph             string
 	col               lipgloss.Color
+	// preview is shown under the list while the item is the cursor's
+	// (the template picker).
+	preview string
 }
 
 type popup struct {
@@ -94,6 +97,9 @@ func (m Model) renderPopup() string {
 	w := 20
 	for _, it := range p.items {
 		w = max(w, lipgloss.Width(it.label)+8)
+		for _, l := range strings.Split(it.preview, "\n") {
+			w = max(w, min(48, lipgloss.Width(l)+2))
+		}
 	}
 	w = min(max(w, lipgloss.Width(p.title)+2), max(20, m.width-6))
 	var rows []string
@@ -123,6 +129,15 @@ func (m Model) renderPopup() string {
 		foot = "símbolo escolhe · ! ? * marca · 0 limpa · Esc"
 		if p.mod != "" {
 			foot = "marca " + p.mod + " · " + foot
+		}
+	}
+	if pv := p.items[p.cur].preview; pv != "" {
+		rows = append(rows, dim.Render(strings.Repeat("─", w)))
+		for i, l := range strings.Split(pv, "\n") {
+			if i >= 8 {
+				break
+			}
+			rows = append(rows, dim.Render(truncate(l, w)))
 		}
 	}
 	rows = append(rows, dim.Render(truncate(foot, w)))

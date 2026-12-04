@@ -159,6 +159,8 @@ func promptLabel(mode string) string {
 		return "novo sprint (nome opcional)"
 	case "new:project":
 		return "novo projeto (CHAVE nome)"
+	case "tplnew":
+		return "nova nota (pasta/nome)"
 	}
 	if strings.HasPrefix(mode, "projedit:") {
 		_, f, _ := strings.Cut(mode, "\x00")

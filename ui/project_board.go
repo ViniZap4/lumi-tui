@@ -112,6 +112,17 @@ func (m *Model) runProjectOp(proj, op string, args map[string]any) (map[string]a
 	}
 	raw, _ := json.Marshal(args)
 	ctx := ops.Ctx{Frontmatter: ops.FrontmatterInline, Today: opsToday(), Seed: projectOpSeed(), LinkStyle: m.linkStyle()}
+	// the book's clock, name, templates folder and folder rules apply to
+	// every create (SPEC-TEMPLATES §3: whoever calls note.create,
+	// task.promote, card.promote); a canvas template travels as a note
+	m.bookCtx(&ctx)
+	if tpl, ok := args["template"].(string); ok {
+		if t := m.readTemplate(tpl, ctx); t != nil {
+			if _, have := in.Notes[t.Path]; !have {
+				in.Notes[t.Path] = ops.NoteIn{Text: t.Text}
+			}
+		}
+	}
 	out, oerr := ops.RunMulti(op, in, raw, ctx)
 	if oerr != nil {
 		return nil, fmt.Errorf("%s", oerr.Message)

@@ -31,6 +31,9 @@ var leaderSequences = func() map[string]string {
 		"gh": "inicio",
 		"da": "agenda", "dc": "calendar", "dh": "daily", "nd": "daily",
 		"np": "new:project", "ns": "new:sprint", "nm": "new:milestone", "ne": "new:epic", "ni": "new:issue",
+		// SPEC-TEMPLATES §6.2: Nova nota a partir de modelo, Inserir modelo,
+		// Transformar tarefa em nota; Space t t toggles the task on the line
+		"nt": "template:new", "it": "template:insert", "tn": "task:promote", "tt": "task:toggle",
 	}
 	for k, v := range projectLeaderViews {
 		seq["P"+k] = "proj:" + v
@@ -45,6 +48,9 @@ func editorHostMaps() map[string]string {
 	for k, v := range leaderSequences {
 		out["<Space>"+k] = v
 	}
+	// SPEC-PROJECTS §2.3: gt toggles the task on the line, gS opens its
+	// status picker (g s stays sync.details)
+	out["gt"], out["gS"] = "task:toggle", "task:status"
 	return out
 }
 
@@ -86,6 +92,9 @@ func exAliasCommand(name string) string {
 // runLeaderCommand runs the commands the leader tree adds; ok=false for
 // any other id.
 func (m Model) runLeaderCommand(id string) (tea.Model, tea.Cmd, bool) {
+	if mm, cmd, ok := m.templateCommand(id); ok {
+		return mm, cmd, true
+	}
 	switch {
 	case id == "agenda" || id == "calendar":
 		mm, cmd := m.openCalendar(id, false)

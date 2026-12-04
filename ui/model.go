@@ -249,6 +249,8 @@ type Model struct {
 	opRec *[]fileChange
 	// newProj is the project a `Space n …` prompt creates in.
 	newProj string
+	// tplPick is the template `Space n t` picked (the name prompt follows).
+	tplPick string
 }
 
 // NewModelWithInitialNote builds the model for the book at rootDir.

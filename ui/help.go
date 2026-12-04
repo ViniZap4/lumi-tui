@@ -36,6 +36,8 @@ var keymapHelp = []keymapSection{
 		{"␣Pp ␣Pb ␣Pl ␣Ps", "project: Projeto / Backlog / plan sprint / Sprint"},
 		{"␣Pr ␣Pi ␣Pg  ␣Po…", "Roadmap / Issues / Relatórios · beside (vsplit)"},
 		{"␣np ␣ns ␣nm ␣ne ␣ni", "new project / sprint / milestone / epic / issue"},
+		{"␣nt", "new note from a template (picker with preview, then pasta/nome; the folder rule names it)"},
+		{"␣it  ␣tn  ␣tt", "insert a template at the caret · the task on the line becomes a note · toggle it"},
 		{":agenda :calendario :hoje", "also :projeto :backlog :sprint :roadmap :issues :relatorios"},
 	}},
 	{"Calendário / Agenda (in the pane; q shows the note again)", [][2]string{
@@ -124,6 +126,7 @@ var keymapHelp = []keymapSection{
 		{"mouse", "click: cursor · on a link: follow (ctrl: split)"},
 	}},
 	{"Editor (built-in vim)", [][2]string{
+		{"gt  gS", "toggle the task on the line · its status picker"},
 		{"i a o I A O  R", "insert / replace"},
 		{"v V ⌃v", "visual char / line / block (I A c r)"},
 		{"d c y > < g~ gu gU", "operators + motions / text objects"},
