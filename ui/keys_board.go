@@ -257,7 +257,7 @@ func (m Model) updateBoard(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				return m, cmd
 			}
 		}
-		m.statusMsg = "cancelado"
+		m.statusMsg = i18n.T(i18n.BoardCancelled)
 		return m, nil
 	}
 	if p.bpending == "d" {

@@ -23,6 +23,7 @@ package ui
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"github.com/vinizap/lumi/tui-client/i18n"
 	"io/fs"
@@ -55,12 +56,22 @@ const (
 var projTabIDs = []string{"home", "backlog", "sprint", "roadmap", "issues", "reports"}
 var projTabLabels = []string{"Projeto", "Backlog", "Sprint", "Roadmap", "Issues", "Relatórios"}
 
+// projTabKeys are the tab names on screen (projTabLabels stay the pt-BR
+// names `:` accepts).
+var projTabKeys = []i18n.Key{i18n.ProjTabProject, i18n.ProjTabBacklog, i18n.ProjTabSprint, i18n.ProjTabRoadmap, i18n.ProjTabIssues, i18n.ProjTabReports}
+
+// projTabLabel is tab i's name in the UI language.
+func projTabLabel(i int) string { return i18n.T(projTabKeys[i]) }
+
 // issueCols are the Issues table's columns (field for issue.set; "" for
 // the key, which is not editable).
-var issueCols = []struct{ field, label string }{
-	{"", "chave"}, {"title", "título"}, {"status", "status"}, {"assignee", "pessoa"},
-	{"est", "est"}, {"due", "prazo"}, {"priority", "prio"}, {"sprint", "sprint"},
-	{"epic", "épico"}, {"milestone", "marco"}, {"labels", "rótulos"},
+var issueCols = []struct {
+	field string
+	label i18n.Key
+}{
+	{"", i18n.ProjColKey}, {"title", i18n.ProjColTitle}, {"status", i18n.ProjColStatus}, {"assignee", i18n.ProjColAssignee},
+	{"est", i18n.ProjColEst}, {"due", i18n.ProjColDue}, {"priority", i18n.ProjColPriority}, {"sprint", i18n.ProjColSprint},
+	{"epic", i18n.ProjColEpic}, {"milestone", i18n.ProjColMilestone}, {"labels", i18n.ProjColLabels},
 }
 
 // fileChange is one file a project write touched.
@@ -202,16 +213,16 @@ func (m Model) currentProject(all []string) string {
 // quick picker) when the book has several.
 func (m Model) withProject(then func(m Model, proj string) (tea.Model, tea.Cmd)) (tea.Model, tea.Cmd) {
 	if !m.hasBook() {
-		return m, m.showToast("abra um livro primeiro (gb)", ToastInfo, 3*time.Second)
+		return m, m.showToast(i18n.T(i18n.ProjOpenBookFirst), ToastInfo, 3*time.Second)
 	}
 	all := m.bookProjects()
 	if len(all) == 0 {
-		return m, m.showToast("nenhum projeto neste livro (Space n p cria um)", ToastInfo, 3*time.Second)
+		return m, m.showToast(i18n.T(i18n.ProjNoProject), ToastInfo, 3*time.Second)
 	}
 	if p := m.currentProject(all); p != "" {
 		return then(m, p)
 	}
-	pop := &popup{title: "Qual projeto?"}
+	pop := &popup{title: i18n.T(i18n.ProjWhichProject)}
 	for i, p := range all {
 		k := ""
 		if i < 9 {
@@ -219,7 +230,7 @@ func (m Model) withProject(then func(m Model, proj string) (tea.Model, tea.Cmd))
 		}
 		label := p
 		if p == "." {
-			label = m.bookName() + " (raiz)"
+			label = i18n.T(i18n.ProjRootLabel, m.bookName())
 		}
 		pop.items = append(pop.items, popItem{key: k, label: label, value: p})
 	}
@@ -234,7 +245,7 @@ func (m Model) openProject(view string, plan, split bool) (tea.Model, tea.Cmd) {
 		abs := m.absOf(path.Join(proj, "project.md"))
 		note, err := filesystem.ReadNote(abs)
 		if err != nil || note == nil {
-			return m, m.showToast("project.md não encontrado", ToastError, 3*time.Second)
+			return m, m.showToast(i18n.T(i18n.ProjMdNotFound), ToastError, 3*time.Second)
 		}
 		if m.floatExp {
 			m.closeOverlay()
@@ -562,7 +573,10 @@ func issueCell(v map[string]any, c int) string {
 
 func shortDay(d string) string {
 	if len(d) == 10 {
-		return d[8:10] + "/" + d[5:7]
+		if i18n.IsPT() {
+			return d[8:10] + "/" + d[5:7]
+		}
+		return d[5:7] + "/" + d[8:10]
 	}
 	return d
 }
@@ -656,7 +670,7 @@ func (m *Model) recordChange(abs, next string) {
 func (m *Model) runNoteOp(rel, op, kind string, args map[string]any) error {
 	abs := m.absOf(rel)
 	if !pathIsInsideVault(m.rootDir, abs) {
-		return fmt.Errorf("caminho fora do livro: %s", rel)
+		return fmt.Errorf(i18n.T(i18n.ProjPathOutside), rel)
 	}
 	b, err := os.ReadFile(abs)
 	if err != nil {
@@ -688,7 +702,7 @@ func (m Model) projHistory(pv *projView, redo bool) (Model, tea.Cmd) {
 		from, to = &pv.redo, &pv.undo
 	}
 	if len(*from) == 0 {
-		m.statusMsg = map[bool]string{false: "nada para desfazer", true: "nada para refazer"}[redo]
+		m.statusMsg = i18n.T(map[bool]i18n.Key{false: i18n.ProjNothingUndo, true: i18n.ProjNothingRedo}[redo])
 		return m, nil
 	}
 	step := (*from)[len(*from)-1]
@@ -700,7 +714,7 @@ func (m Model) projHistory(pv *projView, redo bool) (Model, tea.Cmd) {
 		}
 		b, err := os.ReadFile(c.abs)
 		if (err == nil) != exists || (exists && string(b) != want) {
-			return m, m.showToast("a nota mudou desde então: "+filepath.Base(c.abs), ToastError, 4*time.Second)
+			return m, m.showToast(i18n.T(i18n.ProjNoteChanged, filepath.Base(c.abs)), ToastError, 4*time.Second)
 		}
 	}
 	for i := range step {
@@ -727,7 +741,7 @@ func (m Model) projHistory(pv *projView, redo bool) (Model, tea.Cmd) {
 	*to = append(*to, step)
 	m.localEdit()
 	m.loadProj(pv)
-	m.statusMsg = map[bool]string{false: "desfeito", true: "refeito"}[redo]
+	m.statusMsg = i18n.T(map[bool]i18n.Key{false: i18n.ProjUndone, true: i18n.ProjRedone}[redo])
 	return m, nil
 }
 
@@ -769,7 +783,7 @@ func (m Model) projKey(pv *projView, key string) (Model, tea.Cmd, bool) {
 			mm, cmd := m.projDelete(pv)
 			return mm, cmd, true
 		}
-		m.statusMsg = "cancelado"
+		m.statusMsg = i18n.T(i18n.BoardCancelled)
 		return m, nil, true
 	}
 	if pv.prefix != "" {
@@ -784,10 +798,10 @@ func (m Model) projKey(pv *projView, key string) (Model, tea.Cmd, bool) {
 			if pv.tab == tabIssues {
 				if pv.groupCol == pv.col {
 					pv.groupCol = -1
-					m.statusMsg = "sem agrupar"
+					m.statusMsg = i18n.T(i18n.ProjUngrouped)
 				} else {
 					pv.groupCol = pv.col
-					m.statusMsg = "agrupado por " + issueCols[pv.col].label
+					m.statusMsg = i18n.T(i18n.ProjGroupedBy, i18n.T(issueCols[pv.col].label))
 				}
 			}
 			return m, nil, true
@@ -806,7 +820,7 @@ func (m Model) projKey(pv *projView, key string) (Model, tea.Cmd, bool) {
 				return m, nil, true
 			}
 			pv.confirm = true
-			m.statusMsg = fmt.Sprintf("arquivar %d item(ns)? y / n", len(pv.selection()))
+			m.statusMsg = i18n.N(i18n.ProjArchiveConfirm, len(pv.selection()))
 			return m, nil, true
 		case "yy":
 			mm, cmd := m.projYank(pv)
@@ -887,11 +901,11 @@ func (m Model) projKey(pv *projView, key string) (Model, tea.Cmd, bool) {
 			} else {
 				pv.zoom = 1
 			}
-			m.statusMsg = "zoom: " + map[int]string{0: "meses", 1: "semanas"}[pv.zoom]
+			m.statusMsg = i18n.T(map[int]i18n.Key{0: i18n.ProjZoomMonths, 1: i18n.ProjZoomWeeks}[pv.zoom])
 			return m, nil, true
 		case "t":
 			pv.origin = time.Time{}
-			m.statusMsg = "hoje"
+			m.statusMsg = i18n.T(i18n.DayToday)
 			return m, nil, true
 		}
 	case tab == tabIssues:
@@ -908,7 +922,7 @@ func (m Model) projKey(pv *projView, key string) (Model, tea.Cmd, bool) {
 			return mm, cmd, true
 		case "s", "S":
 			pv.sortCol, pv.sortDesc = pv.col, key == "S"
-			m.statusMsg = "ordenado por " + issueCols[pv.col].label
+			m.statusMsg = i18n.T(i18n.ProjSortedBy, i18n.T(issueCols[pv.col].label))
 			return m, nil, true
 		}
 	case tab == tabReports:
@@ -998,12 +1012,12 @@ func (m Model) projKey(pv *projView, key string) (Model, tea.Cmd, bool) {
 		}
 	case "q":
 		m.ws.focus.proj, m.ws.focus.projOff = nil, true
-		m.statusMsg = "vista: " + m.ws.focus.modeLabel()
+		m.statusMsg = i18n.T(i18n.ProjViewIs, m.ws.focus.modeLabel())
 	case "R", "r":
 		m.loadProj(pv)
 	case "f", "F":
 		if len(pv.hintTargets()) == 0 {
-			m.statusMsg = "nada para abrir aqui"
+			m.statusMsg = i18n.T(i18n.ProjNothingToOpen)
 			return m, nil, true
 		}
 		pv.hints.start(key == "F")
@@ -1076,12 +1090,12 @@ func (m Model) projOpen(pv *projView, split bool) (Model, tea.Cmd) {
 		rel = r.path
 	}
 	if rel == "" {
-		m.statusMsg = "nada para abrir aqui"
+		m.statusMsg = i18n.T(i18n.ProjNothingToOpen)
 		return m, nil
 	}
 	note, err := filesystem.ReadNote(m.absOf(rel))
 	if err != nil || note == nil {
-		return m, m.showToast("nota não encontrada: "+rel, ToastError, 3*time.Second)
+		return m, m.showToast(i18n.T(i18n.ProjNoteNotFound, rel), ToastError, 3*time.Second)
 	}
 	m.syncFocusOut()
 	if split {
@@ -1117,7 +1131,7 @@ func (m Model) projToggle(pv *projView) (Model, tea.Cmd) {
 			}
 		}
 		pv.visual = false
-		m.statusMsg = fmt.Sprintf("%d cartão(ões) escolhido(s) · p sprint ativo · P próximo", countTrue(pv.picked))
+		m.statusMsg = i18n.N(i18n.ProjPicked, countTrue(pv.picked))
 		return m, nil
 	}
 	if pv.boardTab() {
@@ -1158,7 +1172,7 @@ func (m Model) projToggle(pv *projView) (Model, tea.Cmd) {
 	}
 	pv.visual = false
 	if len(targets) == 0 {
-		m.statusMsg = "x conclui issues"
+		m.statusMsg = i18n.T(i18n.ProjXDoneIssues)
 		return m, nil
 	}
 	return m.projWrite(pv, "x", func(m *Model) error {
@@ -1197,7 +1211,7 @@ func (m Model) projMoveCard(pv *projView, key string, n int) (Model, tea.Cmd) {
 	c, ok := pv.curCard()
 	if !ok || pv.filter != "" {
 		if pv.filter != "" {
-			m.statusMsg = "limpe o filtro para mover (Esc)"
+			m.statusMsg = i18n.T(i18n.ProjClearFilterToMove)
 		}
 		return m, nil
 	}
@@ -1233,7 +1247,7 @@ func (m Model) projMoveCard(pv *projView, key string, n int) (Model, tea.Cmd) {
 func (m Model) projPlan(pv *projView, which string) (Model, tea.Cmd) {
 	sp := m.projSprint(pv, which)
 	if sp == "" {
-		return m, m.showToast(map[string]string{"active": "nenhum sprint ativo (Space n s cria)", "next": "nenhum próximo sprint (Space n s cria)"}[which], ToastInfo, 3*time.Second)
+		return m, m.showToast(i18n.T(map[string]i18n.Key{"active": i18n.ProjNoActiveSprintCreate, "next": i18n.ProjNoNextSprintCreate}[which]), ToastInfo, 3*time.Second)
 	}
 	var cards []any
 	for _, l := range pv.board {
@@ -1260,7 +1274,7 @@ func (m Model) projPlan(pv *projView, which string) (Model, tea.Cmd) {
 		return err
 	})
 	if cmd == nil {
-		mm.statusMsg = fmt.Sprintf("%d cartão(ões) no %s", len(cards), strings.TrimSuffix(path.Base(sp), ".md"))
+		mm.statusMsg = i18n.N(i18n.ProjCardsInto, len(cards), len(cards), strings.TrimSuffix(path.Base(sp), ".md"))
 	}
 	return mm, cmd
 }
@@ -1299,7 +1313,7 @@ func (m Model) projShiftDates(pv *projView, edge string, n int, verb string) (Mo
 	}
 	shift(endK)
 	if len(set) == 0 {
-		m.statusMsg = "sem datas para mover (defina na nota)"
+		m.statusMsg = i18n.T(i18n.ProjNoDates)
 		return m, nil
 	}
 	mm, cmd := m.projWrite(pv, verb, func(m *Model) error {
@@ -1319,12 +1333,12 @@ func (m Model) projEdit(pv *projView) (Model, tea.Cmd) {
 			m.showInput, m.inputMode, m.inputValue = true, "projedit:"+rel+"\x00title", issueTitleOf(m, rel)
 			return m, nil
 		}
-		m.statusMsg = "cartão sem issue"
+		m.statusMsg = i18n.T(i18n.ProjCardNoIssue)
 		return m, nil
 	}
 	r, ok := pv.curRow()
 	if !ok || r.kind != "issue" {
-		m.statusMsg = "edite na nota (⏎)"
+		m.statusMsg = i18n.T(i18n.ProjEditInNote)
 		return m, nil
 	}
 	field, val := "title", str(r.data["title"])
@@ -1414,9 +1428,9 @@ func (m Model) projYank(pv *projView) (Model, tea.Cmd) {
 		link = "[" + strings.TrimSuffix(path.Base(rel), ".md") + "](<" + rel + ">)"
 	}
 	if err := projClipboard(link); err != nil {
-		return m, m.showToast("copiar: "+err.Error(), ToastError, 3*time.Second)
+		return m, m.showToast(i18n.T(i18n.ProjCopyErr, err.Error()), ToastError, 3*time.Second)
 	}
-	m.statusMsg = "link copiado: " + link
+	m.statusMsg = i18n.T(i18n.ProjLinkCopied, link)
 	return m, nil
 }
 
@@ -1427,7 +1441,7 @@ var projClipboard = func(s string) error { return newTermClipboard().Write(s) }
 func (m Model) projRepeat(pv *projView) (Model, tea.Cmd) {
 	switch pv.last {
 	case "":
-		m.statusMsg = "nada para repetir"
+		m.statusMsg = i18n.T(i18n.ProjNothingRepeat)
 		return m, nil
 	case "x":
 		return m.projToggle(pv)
@@ -1462,15 +1476,15 @@ func (m Model) projStatusPick(pv *projView) (Model, tea.Cmd) {
 		rel, board = r.path, str(r.data["board"])
 	}
 	if rel == "" {
-		m.statusMsg = "g S: escolha uma issue"
+		m.statusMsg = i18n.T(i18n.ProjGSPickIssue)
 		return m, nil
 	}
 	wf := m.workflow(pv, board)
 	if len(wf) == 0 {
-		m.statusMsg = "o projeto não tem raias (backlog.md)"
+		m.statusMsg = i18n.T(i18n.ProjNoLanes)
 		return m, nil
 	}
-	pop := &popup{title: "Status · " + strings.TrimSuffix(path.Base(rel), ".md")}
+	pop := &popup{title: i18n.T(i18n.ProjStatusTitle, strings.TrimSuffix(path.Base(rel), ".md"))}
 	for i, s := range wf {
 		k := ""
 		if i < 9 {
@@ -1507,7 +1521,7 @@ func parseIssueValue(field, v string) (any, error) {
 	v = strings.TrimSpace(v)
 	if v == "" || v == "-" || strings.EqualFold(v, "nenhum") {
 		if field == "title" || field == "status" {
-			return nil, fmt.Errorf("%s não pode ficar vazio", field)
+			return nil, fmt.Errorf(i18n.T(i18n.ProjFieldEmpty), field)
 		}
 		return nil, nil
 	}
@@ -1515,7 +1529,7 @@ func parseIssueValue(field, v string) (any, error) {
 	case "est":
 		f, err := strconv.ParseFloat(strings.ReplaceAll(v, ",", "."), 64)
 		if err != nil {
-			return nil, fmt.Errorf("est é um número")
+			return nil, errors.New(i18n.T(i18n.ProjEstNumber))
 		}
 		return f, nil
 	case "labels":
@@ -1529,7 +1543,7 @@ func parseIssueValue(field, v string) (any, error) {
 	case "due", "start", "target":
 		d, ok := dateWord(v, startNow())
 		if !ok {
-			return nil, fmt.Errorf("data inválida %q (hoje, amanhã, +3d, 25/12, 2026-12-25)", v)
+			return nil, fmt.Errorf(i18n.T(i18n.ProjBadDate), v)
 		}
 		return d, nil
 	case "priority":
@@ -1649,7 +1663,7 @@ func (m Model) projCreate(pv *projView, kind, value string) (Model, tea.Cmd) {
 		return err
 	})
 	if cmd == nil {
-		label := map[string]string{"issue": "issue criada", "milestone": "marco criado", "epic": "épico criado", "sprint": "sprint criado"}[kind]
+		label := i18n.T(map[string]i18n.Key{"issue": i18n.ProjIssueCreated, "milestone": i18n.ProjMilestoneCreated, "epic": i18n.ProjEpicCreated, "sprint": i18n.ProjSprintCreated}[kind])
 		if k := str(res["key"]); k != "" {
 			label += ": " + k
 		}
@@ -1676,7 +1690,7 @@ func (m Model) projCommand(pv *projView, line string) (tea.Model, tea.Cmd) {
 	case cmd == "sprint" && (sub == "close" || sub == "fechar"):
 		sp := m.projSprint(pv, "active")
 		if sp == "" {
-			return m, m.showToast("nenhum sprint ativo", ToastInfo, 2*time.Second)
+			return m, m.showToast(i18n.T(i18n.ProjNoActiveSprint), ToastInfo, 2*time.Second)
 		}
 		return m.projWrite(pv, "", func(m *Model) error {
 			_, err := m.runProjectOp(pv.proj, "sprint.close", map[string]any{"sprint": sp, "carry": "backlog"})
@@ -1702,7 +1716,7 @@ func (m Model) projCommand(pv *projView, line string) (tea.Model, tea.Cmd) {
 		return mm, c
 	}
 	for i, id := range projTabIDs {
-		if cmd == id || strings.EqualFold(cmd, projTabLabels[i]) || (id == "home" && cmd == "projeto") || (id == "reports" && (cmd == "relatorios" || cmd == "relatórios")) {
+		if cmd == id || strings.EqualFold(cmd, projTabLabels[i]) || strings.EqualFold(cmd, i18n.TIn(i18n.En, projTabKeys[i])) || (id == "home" && cmd == "projeto") || (id == "reports" && (cmd == "relatorios" || cmd == "relatórios")) {
 			return m.projTab(pv, i)
 		}
 	}
@@ -1710,13 +1724,13 @@ func (m Model) projCommand(pv *projView, line string) (tea.Model, tea.Cmd) {
 	if id := exAliasCommand(cmd); id != "" {
 		return m.runCommand(id)
 	}
-	m.statusMsg = "comando desconhecido: " + cmd
+	m.statusMsg = i18n.T(i18n.ProjUnknownCommand, cmd)
 	return m, nil
 }
 
 // --- render -------------------------------------------------------------------------
 
-var projCharts = []string{"Velocidade", "Sprint atual", "Issues por status", "Marcos"}
+var projCharts = []i18n.Key{i18n.ProjChartVelocity, i18n.ProjChartCurrentSprint, i18n.ProjChartIssuesByStatus, i18n.ProjChartMilestones}
 
 // projLegend is the legend line of a tab (SPEC-KEYMAP §4.4: the current
 // tab's keys first).
@@ -1751,8 +1765,8 @@ func (m Model) renderProj(pv *projView, w, h int) []string {
 	t := theme.Current
 	dim := lipgloss.NewStyle().Foreground(t.TextDim)
 	var tabs []string
-	for i, l := range projTabLabels {
-		lab := " " + itoa(i+1) + " " + l + " "
+	for i := range projTabLabels {
+		lab := " " + itoa(i+1) + " " + projTabLabel(i) + " "
 		if i == pv.tab {
 			lab = lipgloss.NewStyle().Foreground(t.Background).Background(accentColor).Reverse(mono).Bold(true).Render(lab)
 		} else {
@@ -1763,7 +1777,7 @@ func (m Model) renderProj(pv *projView, w, h int) []string {
 	head := strings.Join(tabs, "")
 	extra := ""
 	if pv.plan {
-		extra = " · planejar"
+		extra = " · " + i18n.T(i18n.ProjPlanning)
 	}
 	if pv.filter != "" {
 		extra += " · / " + pv.filter
@@ -1835,15 +1849,15 @@ func (m Model) renderProjHome(pv *projView, w, h int) []string {
 	title := strings.TrimSpace(str(st["key"]) + " · " + str(st["title"]))
 	out = append(out, lipgloss.NewStyle().Foreground(primaryColor).Bold(true).Render(" "+strings.Trim(title, " ·")))
 	is, _ := st["issues"].(map[string]any)
-	line := fmt.Sprintf(" issues %d abertas · %d concluídas", int(numOf(is["open"])), int(numOf(is["closed"])))
+	line := i18n.T(i18n.ProjIssuesOpenDone, int(numOf(is["open"])), int(numOf(is["closed"])))
 	if n := numOf(st["backlog_cards"]); n > 0 {
 		line += fmt.Sprintf(" · backlog %d", int(n))
 	}
 	out = append(out, dim.Render(line))
 	if hl, ok := st["health"].(map[string]any); ok {
 		sp := strings.TrimSuffix(path.Base(str(hl["sprint"])), ".md")
-		state := map[string]string{"on_track": "no prazo", "at_risk": "em risco", "behind": "atrasado"}[str(hl["state"])]
-		out = append(out, acc.Render(fmt.Sprintf(" sprint %s · %s · %s/%s pts · faltam %d dias", sp, state,
+		state := i18n.T(map[string]i18n.Key{"on_track": i18n.ProjHealthOnTrack, "at_risk": i18n.ProjHealthAtRisk, "behind": i18n.ProjHealthBehind}[str(hl["state"])])
+		out = append(out, acc.Render(i18n.T(i18n.ProjSprintHealth, sp, state,
 			str(hl["done_est"]), str(hl["total_est"]), int(numOf(hl["days_left"])))))
 	}
 	out = append(out, "")
@@ -1853,7 +1867,7 @@ func (m Model) renderProjHome(pv *projView, w, h int) []string {
 	for i, r := range rows {
 		if r.kind != sect {
 			sect = r.kind
-			out = append(out, acc.Render(" "+map[string]string{"milestone": "Marcos", "epic": "Épicos", "issue": "Issues recentes"}[sect]))
+			out = append(out, acc.Render(" "+i18n.T(map[string]i18n.Key{"milestone": i18n.ProjChartMilestones, "epic": i18n.ProjSectEpics, "issue": i18n.ProjSectRecentIssues}[sect])))
 		}
 		left := " " + r.title
 		if r.kind != "issue" {
@@ -1870,7 +1884,7 @@ func (m Model) renderProjHome(pv *projView, w, h int) []string {
 		out = append(out, rowLine(left, r.right, w, s, on))
 	}
 	if len(rows) == 0 {
-		out = append(out, dim.Render(" nada ainda · a nova issue · Space n m marco · Space n e épico"))
+		out = append(out, dim.Render(i18n.T(i18n.ProjHomeEmpty)))
 	}
 	return scrollTo(out, cursorLine, h)
 }
@@ -1890,9 +1904,9 @@ func (m Model) renderProjBoard(pv *projView, w, h int) []string {
 	t := theme.Current
 	dim := lipgloss.NewStyle().Foreground(t.TextDim)
 	if pv.boardAt == "" || len(pv.board) == 0 {
-		msg := " o projeto não tem backlog.md"
+		msg := i18n.T(i18n.ProjNoBacklog)
 		if pv.tab == tabSprint {
-			msg = " nenhum sprint aberto · Space n s cria um"
+			msg = i18n.T(i18n.ProjNoOpenSprint)
 		}
 		return []string{dim.Render(msg)}
 	}
@@ -1999,7 +2013,7 @@ func (m Model) renderProjRoadmap(pv *projView, w, h int) []string {
 	dim := lipgloss.NewStyle().Foreground(t.TextDim)
 	rows := pv.rows()
 	if len(rows) == 0 {
-		return []string{dim.Render(" nada com datas · a novo marco · Space n e épico · Space n s sprint")}
+		return []string{dim.Render(i18n.T(i18n.ProjRoadmapEmpty))}
 	}
 	labelW := min(28, w/3)
 	tw := max(10, w-labelW-1)
@@ -2032,7 +2046,7 @@ func (m Model) renderProjRoadmap(pv *projView, w, h int) []string {
 		}
 	}
 	tc, _ := cellOf(dayStr(today))
-	out := []string{padRight(dim.Render(" "+map[int]string{0: "meses", 1: "semanas"}[pv.zoom]), labelW) + " " + dim.Render(string(scale))}
+	out := []string{padRight(dim.Render(" "+i18n.T(map[int]i18n.Key{0: i18n.ProjScaleMonths, 1: i18n.ProjScaleWeeks}[pv.zoom])), labelW) + " " + dim.Render(string(scale))}
 	cursorLine := 0
 	for i, r := range rows {
 		var a, b string
@@ -2106,7 +2120,7 @@ func (m Model) renderProjIssues(pv *projView, w, h int) []string {
 		if used+widths[c]+1 > w {
 			break
 		}
-		lab := padRight(truncate(col.label, widths[c]), widths[c])
+		lab := padRight(truncate(i18n.T(col.label), widths[c]), widths[c])
 		switch {
 		case c == pv.col:
 			lab = lipgloss.NewStyle().Foreground(t.Accent).Bold(true).Underline(true).Render(lab)
@@ -2121,7 +2135,7 @@ func (m Model) renderProjIssues(pv *projView, w, h int) []string {
 	}
 	out := []string{" " + strings.Join(hdr, " ")}
 	if len(rows) == 0 {
-		return append(out, dim.Render(" nenhuma issue · a nova"))
+		return append(out, dim.Render(i18n.T(i18n.ProjNoIssues)))
 	}
 	cursorLine := 0
 	group := "\x00"
@@ -2130,9 +2144,9 @@ func (m Model) renderProjIssues(pv *projView, w, h int) []string {
 			if g := issueCell(r.data, pv.groupCol); g != group {
 				group = g
 				if g == "" {
-					g = "(vazio)"
+					g = i18n.T(i18n.ProjGroupEmpty)
 				}
-				out = append(out, lipgloss.NewStyle().Foreground(t.Secondary).Render(" "+issueCols[pv.groupCol].label+": "+g))
+				out = append(out, lipgloss.NewStyle().Foreground(t.Secondary).Render(" "+i18n.T(issueCols[pv.groupCol].label)+": "+g))
 			}
 		}
 		s, on := pv.rowStyle(i)
@@ -2171,12 +2185,12 @@ func (m Model) renderProjReports(pv *projView, w, h int) []string {
 	var tabs []string
 	for i, c := range projCharts {
 		if i == pv.chart {
-			tabs = append(tabs, acc.Render(c))
+			tabs = append(tabs, acc.Render(i18n.T(c)))
 		} else {
-			tabs = append(tabs, dim.Render(c))
+			tabs = append(tabs, dim.Render(i18n.T(c)))
 		}
 	}
-	out := []string{" " + strings.Join(tabs, dim.Render(" · ")) + dim.Render("   h l gráfico · t tabela"), ""}
+	out := []string{" " + strings.Join(tabs, dim.Render(" · ")) + dim.Render(i18n.T(i18n.ProjReportsKeys)), ""}
 	type bar struct {
 		label string
 		v     float64
@@ -2191,15 +2205,15 @@ func (m Model) renderProjReports(pv *projView, w, h int) []string {
 			s, _ := x.(map[string]any)
 			bars = append(bars, bar{label: str(s["name"]), v: numOf(s["done_est"])})
 		}
-		out = append(out, dim.Render(fmt.Sprintf(" média %s pts por sprint", str(vel["average"]))))
+		out = append(out, dim.Render(i18n.T(i18n.ProjVelocityAvg, str(vel["average"]))))
 	case 1:
 		hl, _ := st["health"].(map[string]any)
 		if hl == nil {
-			return append(out, dim.Render(" nenhum sprint em andamento"))
+			return append(out, dim.Render(i18n.T(i18n.ProjNoSprintRunning)))
 		}
-		bars = []bar{{"feito", numOf(hl["done_est"]), ""}, {"esperado", numOf(hl["expected_est"]), ""},
-			{"total", numOf(hl["total_est"]), ""}, {"adicionado", numOf(hl["scope_added"]), ""}}
-		out = append(out, dim.Render(fmt.Sprintf(" %s · dia %d de %d", strings.TrimSuffix(path.Base(str(hl["sprint"])), ".md"),
+		bars = []bar{{i18n.T(i18n.ProjBarDone), numOf(hl["done_est"]), ""}, {i18n.T(i18n.ProjBarExpected), numOf(hl["expected_est"]), ""},
+			{i18n.T(i18n.ProjBarTotal), numOf(hl["total_est"]), ""}, {i18n.T(i18n.ProjBarAdded), numOf(hl["scope_added"]), ""}}
+		out = append(out, dim.Render(i18n.T(i18n.ProjSprintDayOf, strings.TrimSuffix(path.Base(str(hl["sprint"])), ".md"),
 			int(numOf(hl["elapsed"])), int(numOf(hl["days"])))))
 	case 2:
 		counts := map[string]int{}
@@ -2207,7 +2221,7 @@ func (m Model) renderProjReports(pv *projView, w, h int) []string {
 		for _, is := range pv.issues {
 			s := str(is["status"])
 			if s == "" {
-				s = "(sem status)"
+				s = i18n.T(i18n.ProjNoStatus)
 			}
 			if counts[s] == 0 {
 				order = append(order, s)
@@ -2224,7 +2238,7 @@ func (m Model) renderProjReports(pv *projView, w, h int) []string {
 		}
 	}
 	if len(bars) == 0 {
-		return append(out, dim.Render(" sem dados ainda"))
+		return append(out, dim.Render(i18n.T(i18n.ProjNoData)))
 	}
 	labelW := 18
 	top := 0.0

@@ -554,7 +554,7 @@ func (m Model) renderLane(p *notePane, b *kanban.Board, c, x, cw, h int) []strin
 		spans = append(spans, span{y0, len(lines)})
 	}
 	if len(vis) == 0 {
-		hint := "vazio"
+		hint := i18n.T(i18n.BoardLaneEmptyShort)
 		switch {
 		case p.bfilter != "" && len(col.Cards) > 0:
 			hint = i18n.T(i18n.BoardNoMatch, truncate(p.bfilter, cw-12))

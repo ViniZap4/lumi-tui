@@ -864,13 +864,13 @@ func nodeGlyph(n canvas.Node) string {
 func nodeKindName(n canvas.Node) string {
 	switch n.Type {
 	case "file":
-		return "nota"
+		return i18n.T(i18n.CanvasKindNote)
 	case "link":
-		return "link"
+		return i18n.T(i18n.CanvasKindLink)
 	case "group":
-		return "grupo"
+		return i18n.T(i18n.CanvasKindGroup)
 	}
-	return "texto"
+	return i18n.T(i18n.CanvasKindText)
 }
 
 // canvasNodeTitle is a node's one-line name (file nodes: the note's
@@ -1057,7 +1057,7 @@ func (m Model) drawGroup(p *notePane, g *cgrid, n canvas.Node, r [4]int, focused
 	g.box(r[0], r[1], r[2], r[3], b, st, false)
 	label := n.Label
 	if label == "" {
-		label = "grupo"
+		label = i18n.T(i18n.CanvasKindGroup)
 	}
 	lst := g.style("grouplabel/"+n.Color, func() lipgloss.Style {
 		return lipgloss.NewStyle().Foreground(colorOr(n.Color, t.Secondary)).Bold(true)
