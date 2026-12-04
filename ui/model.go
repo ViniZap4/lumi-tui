@@ -52,6 +52,10 @@ type Item struct {
 	IsFolder bool
 	Path     string
 	Note     *domain.Note
+	// kind is the note kind when kindKnown (set by the listing, so a
+	// row never stats its file while drawing).
+	kind      noteKind
+	kindKnown bool
 }
 
 // Model is the main Bubbletea model for the TUI.
@@ -204,6 +208,8 @@ type Model struct {
 	pendingSelect string
 	// prose caches rendered markdown previews (shared across copies).
 	prose *proseCache
+	// vc caches listings and marks the explorer draws (dircache.go).
+	vc *viewCache
 	// trans caches note transclusions' link resolutions and renders.
 	trans *transCache
 
@@ -308,6 +314,7 @@ func newBaseModel(rootDir string) Model {
 		paneNav:       cfg.PaneNav,
 		mouseOn:       cfg.Mouse,
 		prose:         newProseCache(),
+		vc:            newViewCache(),
 		trans:         newTransCache(),
 		mo:            newMotion(cfg.ReduceMotion),
 	}

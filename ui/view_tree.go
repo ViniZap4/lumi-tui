@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
-	"github.com/vinizap/lumi/tui-client/filesystem"
 	"github.com/vinizap/lumi/tui-client/theme"
 )
 
@@ -329,7 +328,7 @@ func (m Model) renderCenterCol(width, height int) string {
 		end = len(m.items)
 	}
 
-	dups := dupTitles(m.items)
+	dups := m.vc.dups(m.items)
 	for i := start; i < end; i++ {
 		item := m.items[i]
 		s.WriteString(m.renderCenterRow(item, innerWidth, i == m.cursor, dups[i]))
@@ -465,8 +464,7 @@ func (m Model) renderFolderPreview(item Item, width, height, innerWidth int) str
 		Render(" " + header))
 	s.WriteString("\n\n")
 
-	subFolders, _ := filesystem.ListFolders(item.Path)
-	folderNotes, _ := filesystem.ListNotes(item.Path)
+	subFolders, folderNotes := m.vc.folderPeek(item.Path)
 	total := len(subFolders) + len(folderNotes)
 
 	if total == 0 {
@@ -492,18 +490,18 @@ func (m Model) renderFolderPreview(item Item, width, height, innerWidth int) str
 		if count >= maxPreview {
 			break
 		}
-		name := truncate("▸ "+f.Name+"/", innerWidth-2)
+		name := truncate("▸ "+f+"/", innerWidth-2)
 		s.WriteString(lipgloss.NewStyle().
 			Foreground(secondaryColor).
 			Render("  " + name))
 		s.WriteByte('\n')
 		count++
 	}
-	for _, n := range folderNotes {
+	for _, p := range folderNotes {
 		if count >= maxPreview {
 			break
 		}
-		name := truncate(kindOf(n.Path).glyph()+" "+n.Title, innerWidth-2)
+		name := truncate(kindOf(p).glyph()+" "+m.vc.noteTitle(item.Path, p), innerWidth-2)
 		s.WriteString(lipgloss.NewStyle().
 			Foreground(theme.Current.TextDim).
 			Render("  " + name))

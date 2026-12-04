@@ -46,7 +46,12 @@ func ReadNote(path string) (*domain.Note, error) {
 	if err != nil {
 		return nil, err
 	}
+	return ParseNote(path, data)
+}
 
+// ParseNote is ReadNote on bytes already read from path (a caller that
+// also needs the raw head reads the file once).
+func ParseNote(path string, data []byte) (*domain.Note, error) {
 	note := &domain.Note{Path: path}
 
 	if IsCanvas(path) {

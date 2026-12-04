@@ -290,7 +290,7 @@ func (m Model) parentItems() []Item {
 	if m.currentDir == m.rootDir {
 		return nil
 	}
-	return listDir(filepath.Dir(m.currentDir), m.showHidden)
+	return m.vc.list(filepath.Dir(m.currentDir), m.showHidden)
 }
 
 func (m Model) updateParentPane(key string) (Model, tea.Cmd, bool) {

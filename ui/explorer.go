@@ -3,8 +3,11 @@ package ui
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"unicode"
 
 	"github.com/vinizap/lumi/tui-client/filesystem"
@@ -24,14 +27,18 @@ func (p Pane) String() string {
 }
 
 // listDir lists a folder for the explorer: folders first, then notes,
-// each sorted by file name. Dot entries only when showHidden.
+// each sorted by file name. Dot entries only when showHidden. Notes are
+// read in parallel (a 10k-note folder is bound by open(2), not by
+// parsing) and each item carries its kind, so drawing a row never
+// touches the disk.
 func listDir(dir string, showHidden bool) []Item {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil
 	}
 	sort.Slice(entries, func(i, j int) bool { return entries[i].Name() < entries[j].Name() })
-	var folders, notes []Item
+	var folders []Item
+	var files []string
 	for _, e := range entries {
 		name := e.Name()
 		if strings.HasPrefix(name, ".") && !showHidden {
@@ -42,16 +49,60 @@ func listDir(dir string, showHidden bool) []Item {
 			folders = append(folders, Item{Name: name, IsFolder: true, Path: full})
 			continue
 		}
-		if !filesystem.IsNoteFile(name) {
-			continue
+		if filesystem.IsNoteFile(name) {
+			files = append(files, full)
 		}
-		n, _ := filesystem.ReadNote(full)
-		if n == nil {
-			continue
+	}
+	read := make([]Item, len(files))
+	parallelEach(len(files), func(i int) { read[i], _ = readItem(files[i]) })
+	notes := read[:0]
+	for _, it := range read {
+		if it.Note != nil {
+			notes = append(notes, it)
 		}
-		notes = append(notes, Item{Name: n.Title, Path: full, Note: n})
 	}
 	return append(folders, notes...)
+}
+
+// readItem reads one note file into an explorer item (ok=false when
+// unreadable), reading the file once for both the note and its kind.
+func readItem(full string) (Item, bool) {
+	data, err := os.ReadFile(full)
+	if err != nil {
+		return Item{}, false
+	}
+	n, _ := filesystem.ParseNote(full, data)
+	if n == nil {
+		return Item{}, false
+	}
+	return Item{Name: n.Title, Path: full, Note: n, kind: kindOfData(full, data), kindKnown: true}, true
+}
+
+// parallelEach runs f(0..n-1) on a few workers (inline when small).
+func parallelEach(n int, f func(i int)) {
+	workers := min(runtime.GOMAXPROCS(0)*2, 16)
+	if n < 64 || workers < 2 {
+		for i := 0; i < n; i++ {
+			f(i)
+		}
+		return
+	}
+	var next atomic.Int64
+	var wg sync.WaitGroup
+	for w := 0; w < workers; w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for {
+				i := int(next.Add(1)) - 1
+				if i >= n {
+					return
+				}
+				f(i)
+			}
+		}()
+	}
+	wg.Wait()
 }
 
 // fuzzyScore scores query against s (case-insensitive subsequence).

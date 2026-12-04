@@ -63,12 +63,18 @@ func (k noteKind) glyph() string {
 func (k noteKind) String() string { return kindNames[k] }
 
 type kindEntry struct {
-	mod  time.Time
-	size int64
-	kind noteKind
+	mod     time.Time
+	size    int64
+	kind    noteKind
+	checked time.Time
 }
 
 var kindCache sync.Map // path → kindEntry
+
+// kindFresh is how long a cached kind is trusted without a stat: a
+// frame never pays a syscall per row, and a file that turns into a
+// board shows its new glyph within a second.
+const kindFresh = time.Second
 
 // kindOf is the kind of the note at path (cached by mtime and size;
 // a board is detected from the frontmatter in the first 4 KB).
@@ -76,27 +82,47 @@ func kindOf(path string) noteKind {
 	if isCanvasPath(path) {
 		return kindCanvas
 	}
+	now := time.Now()
+	var prev kindEntry
+	var had bool
+	if v, ok := kindCache.Load(path); ok {
+		prev, had = v.(kindEntry), true
+		if now.Sub(prev.checked) < kindFresh {
+			return prev.kind
+		}
+	}
 	st, err := os.Stat(path)
 	if err != nil {
 		return kindMarkdown
 	}
-	if v, ok := kindCache.Load(path); ok {
-		e := v.(kindEntry)
-		if e.mod.Equal(st.ModTime()) && e.size == st.Size() {
-			return e.kind
-		}
+	if had && prev.mod.Equal(st.ModTime()) && prev.size == st.Size() {
+		prev.checked = now
+		kindCache.Store(path, prev)
+		return prev.kind
 	}
 	k := kindMarkdown
 	if f, err := os.Open(path); err == nil {
 		head := make([]byte, 4096)
 		n, _ := io.ReadFull(f, head)
 		f.Close()
-		if kanban.IsBoard(string(head[:n])) {
-			k = kindKanban
-		}
+		k = kindOfData(path, head[:n])
 	}
-	kindCache.Store(path, kindEntry{mod: st.ModTime(), size: st.Size(), kind: k})
+	kindCache.Store(path, kindEntry{mod: st.ModTime(), size: st.Size(), kind: k, checked: now})
 	return k
+}
+
+// kindOfData is the kind of a note whose head (or whole file) is data.
+func kindOfData(path string, data []byte) noteKind {
+	if isCanvasPath(path) {
+		return kindCanvas
+	}
+	if len(data) > 4096 {
+		data = data[:4096]
+	}
+	if kanban.IsBoard(string(data)) {
+		return kindKanban
+	}
+	return kindMarkdown
 }
 
 // itemKind is an explorer item's kind (folders are markdown here; the
@@ -104,6 +130,9 @@ func kindOf(path string) noteKind {
 func itemKind(it Item) noteKind {
 	if it.IsFolder {
 		return kindMarkdown
+	}
+	if it.kindKnown {
+		return it.kind
 	}
 	return kindOf(it.Path)
 }

@@ -115,6 +115,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil // a listing for a folder we already left
 		}
 		m.allItems = msg.items
+		m.vc.reset()
 		if m.filter != "" {
 			m.applyFilter()
 		} else {
