@@ -180,7 +180,7 @@ func (m Model) renderPane(p *notePane, w, h int, origin bool) []string {
 	case p.proj != nil:
 		view = i18n.T(i18n.CorePaneProject)
 		if p.proj.tab != tabHome {
-			view += " · " + strings.ToLower(projTabLabels[p.proj.tab])
+			view += " · " + strings.ToLower(projTabLabel(p.proj.tab))
 		}
 	}
 	right := lipgloss.NewStyle().Foreground(t.TextDim).Render(view + " ")

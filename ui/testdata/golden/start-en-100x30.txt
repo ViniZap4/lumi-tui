@@ -13,7 +13,7 @@
              ▤ Plano                                                    Beta · just now
 
             Books
-            Alpha                       Local · este aparelho
+            Alpha                       Local · this device
             ▫ not linked · 4 notes     ▫ Alpha                         local   just now
             this device                ▫ Beta                          local   just now
                                         ana · lumi.example
@@ -27,4 +27,4 @@
 
 
  q quit   Esc book   j k move   Tab section   ⏎ l open   x check   / filter   b book's recent   …
- INÍCIO  Início                                                                 ▫ not linked  Alpha
+ HOME  Home                                                                     ▫ not linked  Alpha

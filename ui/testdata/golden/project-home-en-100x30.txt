@@ -1,5 +1,5 @@
- ◫ 001  este aparelho ▫ ▾
- ≡ notas  ▤ App                                                                             projeto
+ ◫ 001  this device ▫ ▾
+ ≡ notes  ▤ App                                                                             project
  1 Project  2 Backlog  3 Sprint  4 Roadmap  5 Issues  6 Reports
  APP · App
  issues 1 open · 0 done · backlog 1
@@ -27,4 +27,4 @@
 
 
  j k move   ⏎ o open   x done   a new issue   1–6 tabs   ]v [v tab   ⏎ o open   gS status   …
- PROJETO  ▤ ~/project.md                                                                      local
+ PROJECT  ▤ ~/project.md                                                                      local

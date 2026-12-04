@@ -4,12 +4,12 @@
 │──────────────────────────────────────────────────────────│
 │ This device                                              │─────────────────────────────╮
 │ › ▫ Diário           open         0 notes             g1 │                             │
-│ ana@lumi.a.dev ◌ precisa entrar                          │─────────────────────────────│
+│ ana@lumi.a.dev ◌ sign-in needed                          │─────────────────────────────│
 │   ● Trabalho                    no folder             g2 │                             │
 │   ● Projetos                    no folder             g4 │                             │
-│ bia@notes.b.org ◌ precisa entrar                         │                             │
+│ bia@notes.b.org ◌ sign-in needed                         │                             │
 │   ● Família                     no folder             g3 │                             │
-│ ana@notes.b.org ◌ precisa entrar                         │                             │
+│ ana@notes.b.org ◌ sign-in needed                         │                             │
 │   ● Receitas                    no folder             g5 │                             │
 │──────────────────────────────────────────────────────────│                             │
 │   + New book                                             │                             │
@@ -21,10 +21,10 @@
           │                                       │                                      │
           │                                       │                                      │
           │                                                                              │
-          │ ⏎ open here  ⌃v ⌃s open in split  j k move  h l folder  / filter  …  0 itens │
+          │ ⏎ open here  ⌃v ⌃s open in split  j k move  h l folder  / filter  …  0 items │
           ╰──────────────────────────────────────────────────────────────────────────────╯
 
 
 
 
- BOOKS  livros                                                                 ▫ not linked  Diário
+ BOOKS  books                                                                  ▫ not linked  Diário

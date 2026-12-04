@@ -1,5 +1,5 @@
- ◫ 001  este aparelho ▫ ▾
- ≡ notas  ▥ Sprint                                                                  board · editing
+ ◫ 001  this device ▫ ▾
+ ≡ notes  ▥ Sprint                                                                  board · editing
   Backlog                      5 │ Fazendo                  3/2 ! │ Revisão                      0 ›
  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━│────────────────────────────────│────────────────────────────────
  ▌ • Revisar o fluxo de login com│  ◐ Canvas no terminal          │ ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌

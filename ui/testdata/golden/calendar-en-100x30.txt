@@ -1,5 +1,5 @@
- ◫ 001  este aparelho ▫ ▾
- ≡ notas  ▤ Two                                                           Nov 20, 2026 · calendário
+ ◫ 001  this device ▫ ▾
+ ≡ notes  ▤ Two                                                             Nov 20, 2026 · calendar
  Calendar · December 2026                                                                  book 001
 Sun           Mon           Tue           Wed           Thu           Fri           Sat
 29            30             1             2             3             4             5
@@ -27,4 +27,4 @@ Sun           Mon           Tue           Wed           Thu           Fri       
 
 
  h l day   j k week / hour   H L month / week   t today   m w d month · week · day   Tab item   …
- CALENDÁRIO  ▤ ~/two.md                                                                       local
+ CALENDAR  ▤ ~/two.md                                                                         local

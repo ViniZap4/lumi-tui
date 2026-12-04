@@ -1,4 +1,4 @@
- ◫ 002  este aparelho ▫ ▾
+ ◫ 002  this device ▫ ▾
  Settings                                                                                  / filter
 ────────────────────────────────────────────────────────────────────────────────────────────────────
  1 General          │ Appearance
@@ -27,4 +27,4 @@
                     │ ┃ A callout.
                     │
  q close   j k move   h l change   ⏎ toggle   / filter   r default   Tab section
- AJUSTES                                                                                      local
+ SETTINGS                                                                                     local

@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/vinizap/lumi/tui-client/i18n"
 )
 
 // Keymap parity with the web and the Mac (SPEC-KEYMAP Início keyboard
@@ -145,7 +147,7 @@ func calModel(t testing.TB) (Model, *[]string, *[]string) {
 	m.cfg.ReduceMotion = true
 	m = openNamed(t, m, "Two")
 	m = keys(t, m, " ", "d", "c")
-	if m.ws.focus.cal == nil || m.legendContext() != CtxCalendar || m.modeName() != "CALENDÁRIO" {
+	if m.ws.focus.cal == nil || m.legendContext() != CtxCalendar || m.modeName() != i18n.T(i18n.CoreModeCalendar) {
 		t.Fatalf("Space d c did not open the calendar in the pane: %v", m.legendContext())
 	}
 	return m, calls, ops
