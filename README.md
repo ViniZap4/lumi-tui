@@ -106,6 +106,13 @@ Built with [Go](https://golang.org) and [Bubbletea](https://github.com/charmbrac
   stable exit codes, `lumi undo`); boards and task toggles in the TUI use
   the same canonical `lumi-ops/1` planners as every other client
 - Inline images in the reader (timg/chafa/viu), wiki-links, 12 themes
+- Portuguese (Brazil) and English: Settings → Geral → "Idioma / Language"
+  (Automático follows `LANG`: pt-BR when it starts with `pt`, else
+  English), `language: auto|pt-BR|en` in `~/.config/lumi/config.yaml`,
+  `LUMI_LANG`, or `--lang pt-BR|en` on any command. `--json` and piped
+  output never change with the language. Copy lives in `i18n/` (typed
+  keys, one pt-BR/en pair per message, a parity test and a guard test
+  against new hard-coded pt-BR strings in `ui/`)
 
 ## Build & Run
 
