@@ -41,5 +41,5 @@
                         │
                         │
                         │
- j k mover   h l mudar   ⏎ alternar   / filtrar   r padrão   q fechar   Tab seção
+ q fechar   j k mover   h l mudar   ⏎ alternar   / filtrar   r padrão   Tab seção
  AJUSTES                                                                                                                                                  local

@@ -189,6 +189,11 @@ func (m Model) updateMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		} else if wheel < 0 {
 			m.configMoveUp()
 		}
+		// a click on a section in the left column opens it
+		if i := msg.Y - 2; press && wheel == 0 && msg.X < settingsLeftWidth(m.width) && i >= 0 && i < len(settingsSections) && !m.set.editing {
+			m.set.filter, m.set.filtering = "", false
+			m.configCursor = m.firstInSection(settingsSections[i].id)
+		}
 		return m, nil
 	}
 	// the empty book view: a click opens the explorer

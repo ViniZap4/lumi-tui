@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 	"github.com/vinizap/lumi/tui-client/config"
 	"github.com/vinizap/lumi/tui-client/theme"
 )
@@ -284,5 +285,27 @@ func TestSettingsMonoKeepsTheCursor(t *testing.T) {
 	defer func() { mono = false }()
 	if !strings.Contains(stripAnsi(m.View()), "▸ Ao abrir o lumi") {
 		t.Fatal("the focused row needs its marker without colour")
+	}
+}
+
+func TestSettingsMouseAndNarrow(t *testing.T) {
+	m := settingsAt(t, 80, 24)
+	nx, _ := m.Update(tea.MouseMsg{X: 3, Y: 2 + 4, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft})
+	m = nx.(Model)
+	if m.settingsSection() != "teclado" {
+		t.Fatalf("click on section 5 → %s", m.settingsSection())
+	}
+	for _, w := range []int{50, 64, 80, 120} {
+		nx, _ := m.Update(tea.WindowSizeMsg{Width: w, Height: 24})
+		v := stripAnsi(nx.(Model).View())
+		lines := strings.Split(v, "\n")
+		if len(lines) != 24 {
+			t.Errorf("%d cols: %d lines", w, len(lines))
+		}
+		for i, l := range lines {
+			if lw := lipgloss.Width(l); lw > w {
+				t.Errorf("%d cols: line %d is %d wide: %q", w, i, lw, l)
+			}
+		}
 	}
 }

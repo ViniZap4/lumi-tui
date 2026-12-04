@@ -210,8 +210,8 @@ func legendFor(ctx LegendContext, pending string) []LegendItem {
 		}
 	case CtxSettings:
 		return []LegendItem{
-			{"j k", "mover"}, {"h l", "mudar"}, {"⏎", "alternar"}, {"/", "filtrar"},
-			{"r", "padrão"}, {"q", "fechar"}, {"Tab", "seção"},
+			{"q", "fechar"}, {"j k", "mover"}, {"h l", "mudar"}, {"⏎", "alternar"},
+			{"/", "filtrar"}, {"r", "padrão"}, {"Tab", "seção"},
 		}
 	case CtxSettingsEdit:
 		return []LegendItem{{"⏎", "salvar"}, {"Esc", "cancelar"}, {"⌃u", "apagar tudo"}, {"⌃w", "apagar palavra"}}

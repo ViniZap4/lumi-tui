@@ -20,5 +20,5 @@
                     │
                     │
                     │
- j k mover   h l mudar   ⏎ alternar   / filtrar   r padrão   q fechar   …
+ q fechar   j k mover   h l mudar   ⏎ alternar   / filtrar   r padrão   …
  AJUSTES                                                                  local

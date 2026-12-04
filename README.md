@@ -33,7 +33,7 @@ Built with [Go](https://golang.org) and [Bubbletea](https://github.com/charmbrac
 - Motion that feels alive (harmonica springs): the overlay grows from the
   centre, rows stagger in, new panes slide open, toasts slide, the mode pill
   morphs, the sync dot breathes while syncing and pulses on a remote change.
-  Frames tick only while something moves; Settings → "Reduce motion" or
+  Frames tick only while something moves; Ajustes → Aparência → "Movimento" or
   `NO_MOTION=1` / `REDUCE_MOTION=1` turn it off
 - Prose preview: glamour + chroma highlighting, task boxes, tables,
   `> [!note]` callouts as coloured boxes, footnotes, ```` ```mermaid ````
@@ -42,6 +42,15 @@ Built with [Go](https://golang.org) and [Bubbletea](https://github.com/charmbrac
 - Command legend (which-key for `g`/`z`/counts) above a status line with the
   book's sync state and pending pushes
 - Mouse: click selects, double-click opens, wheel scrolls (toggle in settings)
+- Ajustes (`,`, `:settings [seção]`): sections on the left (Geral,
+  Aparência, Editor, Leitura, Teclado e Vim, Livros e contas,
+  Sincronização, IA, Sobre), each setting with its value, a one-line
+  explanation and its default. `j k` move, `Tab`/`1–9` change section,
+  `h l` change, `space`/`⏎` toggle or edit inline (validated), `r`
+  restores the default, `/` filters every setting, `q`/`Esc` close. Each
+  change is saved at once to `~/.config/lumi/config.yaml` (the TUI's own
+  file; the Mac app keeps `apple.yaml`), the theme previews live, and a
+  local book's `.lumi/book.yaml` opens from "Livros e contas"
 - Offline-safe sync: 3-way `/diff` pushes guarded by the note's `crdt_epoch`
   (a recreated note never absorbs an old offline edit; it is kept as
   "(conflito offline)")
@@ -50,7 +59,7 @@ Built with [Go](https://golang.org) and [Bubbletea](https://github.com/charmbrac
   system clipboard / OSC 52, `.`, undo/redo, visual `v V ⌃v`, search, `:s`
   with ranges, macros, `jj`-style escape sequences, a safe
   `~/.config/lumi/vimrc` subset) and your `$VISUAL`/`$EDITOR`.
-  Settings → "Editor padrão" picks what `i`/`e` open; `E` and `:edit!`
+  Ajustes → Editor → "Editor padrão" picks what `i`/`e` open; `E` and `:edit!`
   open the other. Both save through the epoch-checked 3-way push.
 - Views: prose reader with a read-only vim cursor (`h j k l w b e 0 $ gg G`,
   counts, `/ n N`, `v V ⌃v` selection, `y`/`yy` to the clipboard; `⏎/gf`

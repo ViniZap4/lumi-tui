@@ -51,13 +51,7 @@ func (m Model) renderConfig() string {
 	rule := lipgloss.NewStyle().Foreground(t.Separator).Render(strings.Repeat("─", w))
 
 	bodyH := max(1, h-2)
-	leftW := 20
-	if w >= 120 {
-		leftW = 24
-	}
-	if w < 64 {
-		leftW = 0 // narrow: the section name heads the pane instead
-	}
+	leftW := settingsLeftWidth(w)
 	var body string
 	if leftW == 0 {
 		body = m.renderSettingsPane(w-2, bodyH)
@@ -73,6 +67,18 @@ func (m Model) renderConfig() string {
 		body = lipgloss.JoinHorizontal(lipgloss.Top, left, strings.Join(sepLines, "\n"), m.renderSettingsPane(paneW, bodyH))
 	}
 	return header + "\n" + rule + "\n" + body
+}
+
+// settingsLeftWidth is the section column's width (0: too narrow, the
+// section name heads the pane instead).
+func settingsLeftWidth(w int) int {
+	switch {
+	case w < 64:
+		return 0
+	case w >= 120:
+		return 24
+	}
+	return 20
 }
 
 func indentBlock(s, pad string) string {
