@@ -3,6 +3,7 @@ package ui
 import (
 	"errors"
 	"flag"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"io"
 	"net"
 	"net/http"
@@ -46,6 +47,10 @@ func TestMain(m *testing.M) {
 	// Motion off by default so renders are the settled frames; the
 	// motion tests turn it back on with t.Setenv.
 	os.Setenv("REDUCE_MOTION", "1")
+	// Copy is pinned to pt-BR so goldens never follow the developer's
+	// locale; English goldens switch with withLang.
+	os.Setenv("LUMI_LANG", "pt-BR")
+	i18n.Set(i18n.PtBR)
 	lipgloss.SetColorProfile(termenv.Ascii)
 	// Never touch the real clipboard, terminal or browser from tests.
 	systemClipboard = &vim.MemClipboard{}

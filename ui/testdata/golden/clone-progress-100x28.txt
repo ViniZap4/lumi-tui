@@ -23,6 +23,6 @@
 │                  │                                    │                                          │
 │                  │                                    │                                          │
 │                                                                                                  │
-│ ⏎ confirm  Esc cancel  ⌃u clear                                                          0 itens │
+│ ⏎ confirmar  Esc cancelar  ⌃u limpar                                                     0 itens │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
  CLONE  ~                                                                       ▫ não ligado  Notas

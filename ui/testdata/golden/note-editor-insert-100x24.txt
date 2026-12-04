@@ -20,5 +20,5 @@
  ~
  ~
  ~
- Esc normal   ⌃w delete word   ⌃r x insert register   ⌃t ⌃d indent
+ Esc normal   ⌃w apagar palavra   ⌃r x inserir registrador   ⌃t ⌃d indentar
  INSERT  ▤ ~/one.md · Ln 3 Col 6                                                              local

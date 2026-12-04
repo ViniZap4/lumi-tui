@@ -20,5 +20,5 @@
  ~                      │                        ┃ ~                       │
  ~                      │                        ┃ ~                       │
  ~                      │                        ┃ ~                       │
- i a o insert   v V ⌃v visual   :w save   :q reader   u ⌃r undo/redo   gf ⏎ follow link   …
+ i a o inserir   v V ⌃v visual   :w salvar   :q leitura   u ⌃r desfazer/refazer   - explorador   …
  NORMAL  ▤ ~/one.md · Ln 3 Col 5 · 2 painéis                                                  local

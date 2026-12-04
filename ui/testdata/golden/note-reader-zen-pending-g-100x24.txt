@@ -20,5 +20,5 @@
 
 
 
- gg top   gf follow link   gx open URL / diagram   gb books   gs sync details   ga accounts
+ gg topo   gf seguir link   gx abrir URL / diagrama   gb livros   gs sincronização   ga contas
  READ  ▤ ~/one.md · Ln 1 Col 1 · 100%                                                      g  local

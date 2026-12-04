@@ -24,6 +24,7 @@ package ui
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"io/fs"
 	"os"
 	"path"
@@ -1723,25 +1724,25 @@ func projLegend(tab int, plan bool) []LegendItem {
 	var first []LegendItem
 	switch tab {
 	case tabBacklog, tabSprint:
-		first = []LegendItem{{"h l", "raia"}, {"j k", "cartão"}, {"H L J K", "mover"}, {"x", "concluir"}, {"a", "nova issue"}}
+		first = []LegendItem{{"h l", i18n.LgSwimlane}, {"j k", i18n.LgCard}, {"H L J K", i18n.LgMove}, {"x", i18n.LgDone}, {"a", i18n.LgNewIssue}}
 		if tab == tabBacklog {
-			first = append(first, LegendItem{"p P", "planejar"})
+			first = append(first, LegendItem{"p P", i18n.LgPlan})
 			if plan {
-				first[3] = LegendItem{"x", "escolher"}
+				first[3] = LegendItem{"x", i18n.LgChoose}
 			}
 		}
 	case tabRoadmap:
-		first = []LegendItem{{"j k", "linha"}, {"h l", "mover datas"}, {"H L", "mover fim"}, {"+ -", "zoom"}, {"t", "hoje"}, {"a", "novo marco"}}
+		first = []LegendItem{{"j k", i18n.LgRow}, {"h l", i18n.LgMoveDates}, {"H L", i18n.LgMoveEnd}, {"+ -", i18n.LgZoom}, {"t", i18n.LgToday}, {"a", i18n.LgNewMilestone}}
 	case tabIssues:
-		first = []LegendItem{{"h l", "coluna"}, {"⏎ e", "editar célula"}, {"s S", "ordenar"}, {"gr", "agrupar"}, {"x", "concluir"}, {"a", "nova issue"}}
+		first = []LegendItem{{"h l", i18n.LgColumn}, {"⏎ e", i18n.LgEditCell}, {"s S", i18n.LgSort}, {"gr", i18n.LgGroup}, {"x", i18n.LgDone}, {"a", i18n.LgNewIssue}}
 	case tabReports:
-		first = []LegendItem{{"h l", "gráfico"}, {"t", "tabela"}}
+		first = []LegendItem{{"h l", i18n.LgChart}, {"t", i18n.LgTable}}
 	default:
-		first = []LegendItem{{"j k", "mover"}, {"⏎ o", "abrir"}, {"x", "concluir"}, {"a", "nova issue"}}
+		first = []LegendItem{{"j k", i18n.LgMove}, {"⏎ o", i18n.LgOpen}, {"x", i18n.LgDone}, {"a", i18n.LgNewIssue}}
 	}
-	rest := []LegendItem{{"1–6", "abas"}, {"]v [v", "aba"}, {"⏎ o", "abrir"}, {"gS", "status"}, {"dd", "arquivar"},
-		{"u ⌃r .", "desfazer · refazer · repetir"}, {":", "comandos"}, {"/", "filtrar"}, {"V", "selecionar"},
-		{"yy", "copiar link"}, {"f F", "dicas"}, {"q", "nota"}, {"?", "teclas"}}
+	rest := []LegendItem{{"1–6", i18n.LgTabs}, {"]v [v", i18n.LgTab}, {"⏎ o", i18n.LgOpen}, {"gS", i18n.LgStatus}, {"dd", i18n.LgArchive},
+		{"u ⌃r .", i18n.LgUndoRedoRepeat}, {":", i18n.LgCommands}, {"/", i18n.LgFilter}, {"V", i18n.LgSelect},
+		{"yy", i18n.LgCopyLink}, {"f F", i18n.LgHints}, {"q", i18n.LgNote}, {"?", i18n.LgKeys}}
 	return append(first, rest...)
 }
 

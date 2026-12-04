@@ -26,5 +26,5 @@
 
 
 
- j k move   ⏎ sign in / open   a add server   n new account   s sign out here   r check server   …
+ j k mover   ⏎ entrar / abrir   a adicionar servidor   n nova conta   s sair aqui   b livros   …
  ACCOUNTS  ~ · 1/4                                                                            local

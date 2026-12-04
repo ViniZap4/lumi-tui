@@ -19,6 +19,6 @@
 │                                       │                                      │
 │                                       │                                      │
 │                                                                              │
-│ ⏎ open here  ⌃v ⌃s open in split  j k move  h l folder  / filter  …  0 itens │
+│ ⏎ abrir aqui  ⌃v ⌃s abrir ao lado  j k mover  h l pasta  a novo  …   0 itens │
 ╰──────────────────────────────────────────────────────────────────────────────╯
  BOOKS  livros                                             ▫ não ligado  Diário

@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"path/filepath"
 	"strings"
 
@@ -222,7 +223,7 @@ func (m Model) renderLegendRow() string {
 		// the overlay's own footer carries the legend (float_mouse.go)
 		return padVisual("", m.width)
 	}
-	hintLegend := []LegendItem{{"a–z", "o rótulo abre"}, {"⌫", "apagar letra"}, {"Esc", "sair das dicas"}}
+	hintLegend := []LegendItem{{"a–z", i18n.LgLabelOpens}, {"⌫", i18n.LgDeleteLetter}, {"Esc", i18n.LgLeaveHints}}
 	if pv := m.focusedProj(); pv != nil && m.legendContext() == CtxProject {
 		if pv.hints.on {
 			return renderLegendLine(hintLegend, m.width)

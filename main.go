@@ -4,6 +4,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"os"
 	"path/filepath"
 	"strings"
@@ -61,6 +62,7 @@ Usage:
   lumi ai token|pending|approve|deny|policy|consent …   AI tokens, approvals, book policy, consent
   lumi --reduce-motion ...   no highlight beats or spinner frames (also REDUCE_MOTION=1 or the setting)
   lumi [dir|note] | cmd      piped: plain text (one "path<TAB>title" line per note, or the note itself)
+  lumi --lang pt-BR|en|auto ...   interface language (also config language:, LUMI_LANG, LANG)
   lumi --help, -h            show this help
   lumi --version, -v         print version
 
@@ -70,6 +72,11 @@ note already had frontmatter or you explicitly add metadata from the UI.
 `
 
 func main() {
+	// Interface language: --lang (any command) > config `language` >
+	// LUMI_LANG / LC_ALL / LC_MESSAGES / LANG.
+	os.Args = append(os.Args[:1], takeLang(os.Args[1:])...)
+	i18n.Apply(config.Load().Language)
+
 	// Subcommand dispatch happens before parseArgs so `lumi <subcommand>` is
 	// not mis-parsed as `lumi <directory>`.
 	if len(os.Args) >= 2 {
@@ -344,6 +351,29 @@ func validateDir(dir string) (string, string, int, bool) {
 		return "", "", 1, false
 	}
 	return dir, "", 0, true
+}
+
+// takeLang removes `--lang X` / `--lang=X` (before any `--`) from args
+// and forces that language (auto | pt-BR | en) for the whole run.
+func takeLang(args []string) []string {
+	out := make([]string, 0, len(args))
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if a == "--" {
+			return append(out, args[i:]...)
+		}
+		if v, ok := strings.CutPrefix(a, "--lang="); ok {
+			i18n.Force(v)
+			continue
+		}
+		if a == "--lang" && i+1 < len(args) {
+			i18n.Force(args[i+1])
+			i++
+			continue
+		}
+		out = append(out, a)
+	}
+	return out
 }
 
 // takeReduceMotion removes --reduce-motion from args and turns motion

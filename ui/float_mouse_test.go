@@ -120,10 +120,10 @@ func TestExplorerFooterLegendIsClickable(t *testing.T) {
 	m := explorerOverNote(t, "Two")
 	r := m.overlayRect()
 	foot, spans := m.explorerFooter(r.w - 2)
-	if !strings.Contains(stripAnsi(foot), "⏎ open here") || !strings.HasSuffix(strings.TrimRight(stripAnsi(foot), " "), "5 itens") {
+	if !strings.Contains(stripAnsi(foot), "⏎ abrir aqui") || !strings.HasSuffix(strings.TrimRight(stripAnsi(foot), " "), "5 itens") {
 		t.Fatalf("footer %q", stripAnsi(foot))
 	}
-	if v := stripAnsi(m.View()); !strings.Contains(v, "⌃v ⌃s open in split") {
+	if v := stripAnsi(m.View()); !strings.Contains(v, "⌃v ⌃s abrir ao lado") {
 		t.Fatalf("footer not drawn:\n%s", v)
 	}
 	// clicking "/ filter" presses /
@@ -136,7 +136,7 @@ func TestExplorerFooterLegendIsClickable(t *testing.T) {
 		t.Fatal("footer click on / filter did not start the filter")
 	}
 	m = keys(t, m, "esc", "g", "g")
-	// clicking "⌃v ⌃s open in split" opens a vertical split
+	// clicking "⌃v ⌃s abrir ao lado" opens a vertical split
 	m = moveTo(t, m, "Two")
 	_, spans = m.explorerFooter(r.w - 2)
 	for _, s := range spans {

@@ -20,5 +20,5 @@
              ╰────────────────────────────────────────────────────────────────────────╯
 
 
- ⏎ open   ⌃w f open in split   j k scroll   Esc close
+ ⏎ abrir   ⌃w f abrir ao lado   j k rolar   Esc fechar
  LINK  ▤ ~/one.md · Ln 4 Col 5 · 100%                                                         local

@@ -232,7 +232,7 @@ func (m Model) explorerFooter(width int) (string, []footSpan) {
 			x += gap
 		}
 		it := items[i]
-		b.WriteString(keySt.Render(it.Keys) + " " + descSt.Render(it.Label))
+		b.WriteString(keySt.Render(it.Keys) + " " + descSt.Render(it.Text()))
 		tok := strings.Fields(it.Keys)
 		if len(tok) > 0 {
 			spans = append(spans, footSpan{x, x + widths[i], legendKeys(tok[0])})

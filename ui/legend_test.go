@@ -75,11 +75,11 @@ func TestLegendFollowsModel(t *testing.T) {
 	// the floating explorer's footer carries the legend
 	foot := func(m Model) string { f, _ := m.explorerFooter(m.width - 2); return f }
 	m = keys(t, m, "g")
-	if row := stripAnsi(foot(m)); !strings.Contains(row, "gb books") || !strings.Contains(row, "gs sync details") {
+	if row := stripAnsi(foot(m)); !strings.Contains(row, "gb livros") || !strings.Contains(row, "gs sincronização") {
 		t.Fatalf("which-key row = %q", row)
 	}
 	m = keys(t, m, "esc")
-	if row := stripAnsi(foot(m)); !strings.Contains(row, "j k move") {
+	if row := stripAnsi(foot(m)); !strings.Contains(row, "j k mover") {
 		t.Fatalf("explorer row = %q", row)
 	}
 }

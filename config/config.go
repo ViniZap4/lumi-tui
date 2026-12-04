@@ -66,6 +66,10 @@ type Config struct {
 	// "last_folder" (the explorer in the last note's folder, that note
 	// selected) or "last_note" (the last note and its pane layout).
 	OnBookOpen string
+	// Language is the UI language (owner i18n glossary 2026-12-04):
+	// "auto" (default: pt-BR when the locale starts with pt, else
+	// English), "pt-BR" or "en".
+	Language string
 }
 
 // Who paints the screen background (config `background`).
@@ -86,6 +90,13 @@ const (
 	OnBookOpenRoot       = "root"
 	OnBookOpenLastFolder = "last_folder"
 	OnBookOpenLastNote   = "last_note"
+)
+
+// UI languages (config `language`).
+const (
+	LanguageAuto = "auto"
+	LanguagePtBR = "pt-BR"
+	LanguageEn   = "en"
 )
 
 // Link formats (config `link_format`, ops ctx.link_style).
@@ -133,6 +144,7 @@ func Defaults() *Config {
 		LinkFormat:      LinkFormatMarkdown,
 		OnLaunch:        OnLaunchHome,
 		OnBookOpen:      OnBookOpenRoot,
+		Language:        LanguageAuto,
 	}
 }
 
@@ -278,6 +290,15 @@ func Load() *Config {
 			case OnBookOpenRoot, OnBookOpenLastFolder, OnBookOpenLastNote:
 				cfg.OnBookOpen = value
 			}
+		case "language":
+			switch strings.ToLower(value) {
+			case "auto":
+				cfg.Language = LanguageAuto
+			case "pt-br", "pt_br", "pt":
+				cfg.Language = LanguagePtBR
+			case "en", "en-us", "en_us":
+				cfg.Language = LanguageEn
+			}
 		case "web_origins":
 			for _, pair := range strings.Fields(value) {
 				if k, v, ok := strings.Cut(pair, "="); ok && strings.HasPrefix(v, "http") {
@@ -365,11 +386,14 @@ on_launch: %s
 # Opening a book: root (explorer at the book root), last_folder (explorer
 # in the last note's folder) or last_note (the last note and its layout)
 on_book_open: %s
+
+# Interface language: auto (pt-BR when the system locale is pt, else English), pt-BR or en
+language: %s
 `, editorCmd, c.ThemeMode, c.DarkTheme, c.LightTheme, orDefault(c.Background, BackgroundAuto), showLn, c.CursorStyle, c.PreviewLines, c.SearchType,
 		b(c.ShowPreview), b(c.ShowLegend), b(c.PaneNav), b(c.Mouse), b(c.ShowHidden), b(c.Zen),
 		orDefault(c.DefaultEditor, "internal"), orDefault(c.OpenIn, "reader"), strings.Join(c.EscapeSequences, ","),
 		c.EscapeTimeoutMs, b(c.Vimrc), b(c.Autosave), c.AutosaveMs, b(c.ClipboardSync), b(c.ReduceMotion), c.webOrigins(),
-		orDefault(c.BooksDir, "~/lumi"), orDefault(c.LinkFormat, LinkFormatMarkdown), orDefault(c.OnLaunch, OnLaunchHome), orDefault(c.OnBookOpen, OnBookOpenRoot))
+		orDefault(c.BooksDir, "~/lumi"), orDefault(c.LinkFormat, LinkFormatMarkdown), orDefault(c.OnLaunch, OnLaunchHome), orDefault(c.OnBookOpen, OnBookOpenRoot), orDefault(c.Language, LanguageAuto))
 
 	return os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte(content), 0644)
 }

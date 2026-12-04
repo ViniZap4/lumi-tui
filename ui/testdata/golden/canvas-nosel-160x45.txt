@@ -41,5 +41,5 @@
 
 
  sem seleção · hjkl movem a vista · Tab seleciona                                                                                                     zoom 100%
- Tab hjkl node   ←↓↑→ pan   + _ zoom   0 fit   ⏎ gf open   K card   Esc deselect   gO outline   ⌃w f in split   gx open link   zv JSON source   - explorer   …
+ Tab hjkl nó   ←↓↑→ rolar   + _ zoom   0 ajustar   ⏎ gf abrir   K cartão   Esc desmarcar   gO estrutura   ⌃w f em divisão   gx abrir o link   - explorador   …
  CANVAS  ◈ ~/plan.canvas · sem seleção · hjkl movem a vista · Tab seleciona                                                                               local

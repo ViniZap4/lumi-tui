@@ -19,6 +19,6 @@
 │                  │                                    │                                          │
 │                  │                                    │                                          │
 │                                                                                                  │
-│ ⏎ open here  ⌃v ⌃s open in split  j k move  h l folder  Esc q close  / filter  a new  …  4 itens │
+│ ⏎ abrir aqui  ⌃v ⌃s abrir ao lado  j k mover  h l pasta  Esc q fechar  / filtrar  …      4 itens │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
  EXPLORE  ~ · 3/4                                                                             local

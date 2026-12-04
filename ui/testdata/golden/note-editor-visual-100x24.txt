@@ -20,5 +20,5 @@
  ~
  ~
  ~
- y copy   h j k l extend   w b e word   Esc normal
+ y copiar   h j k l estender   w b e palavra   Esc normal
  VISUAL  ▤ ~/one.md · Ln 3 Col 6                                                              local

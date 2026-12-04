@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
@@ -60,29 +61,33 @@ const (
 )
 
 var legendNoteG = []LegendItem{
-	{"gg", "top"}, {"gf", "follow link"}, {"gx", "open URL / diagram"}, {"gb", "books"}, {"gs", "sync details"}, {"ga", "accounts"},
+	{"gg", i18n.LgTop}, {"gf", i18n.LgFollowLink}, {"gx", i18n.LgOpenURLDiagram}, {"gb", i18n.LgBooks}, {"gs", i18n.LgSyncDetails}, {"ga", i18n.LgAccounts},
 }
 
-var legendNoteZ = []LegendItem{{"zv", "next view"}}
+var legendNoteZ = []LegendItem{{"zv", i18n.LgNextView}}
 
 // legendWindow is the Ctrl-w which-key list (SPEC-PARTE2 §3).
 var legendWindow = []LegendItem{
-	{"v", "vertical split"}, {"s", "horizontal split"}, {"q", "close pane"}, {"o", "only this"},
-	{"h j k l", "move"}, {"w p", "next / previous"}, {"f F", "link in split"}, {"z", "zoom"}, {"=", "equalise"},
+	{"v", i18n.LgVSplit}, {"s", i18n.LgHSplit}, {"q", i18n.LgClosePane}, {"o", i18n.LgOnlyThis},
+	{"h j k l", i18n.LgMove}, {"w p", i18n.LgNextPrev}, {"f F", i18n.LgLinkInSplit}, {"z", i18n.LgZoom}, {"=", i18n.LgEqualise},
 }
 
 // LegendItem is one "keys label" pair.
 type LegendItem struct {
-	Keys, Label string
+	Keys  string
+	Label i18n.Key // translated at display time (Text)
 }
 
+// Text is the label in the current language.
+func (it LegendItem) Text() string { return i18n.T(it.Label) }
+
 var legendG = []LegendItem{
-	{"gg", "top"}, {"ge", "bottom"}, {"gh", "book root"}, {"gb", "books"},
-	{"gs", "sync details"}, {"ga", "accounts"}, {"g1–9", "book n"},
+	{"gg", i18n.LgTop}, {"ge", i18n.LgBottom}, {"gh", i18n.LgBookRoot}, {"gb", i18n.LgBooks},
+	{"gs", i18n.LgSyncDetails}, {"ga", i18n.LgAccounts}, {"g1–9", i18n.LgBookN},
 }
 
 var legendZ = []LegendItem{
-	{"zp", "preview"}, {"zh", "book root"},
+	{"zp", i18n.LgPreview}, {"zh", i18n.LgBookRoot},
 }
 
 // legendFor returns the items for ctx with pending input (a chord
@@ -98,7 +103,7 @@ func legendFor(ctx LegendContext, pending string) []LegendItem {
 			return legendZ
 		}
 		if count != "" {
-			return []LegendItem{{count + "j", "down " + count}, {count + "k", "up " + count}, {"Esc", "cancel"}}
+			return []LegendItem{{count + "j", i18n.LgDown}, {count + "k", i18n.LgUp}, {"Esc", i18n.LgCancel}}
 		}
 	}
 	switch ctx {
@@ -115,136 +120,136 @@ func legendFor(ctx LegendContext, pending string) []LegendItem {
 		return legendWindow
 	case CtxEditor:
 		return []LegendItem{
-			{"i a o", "insert"}, {"v V ⌃v", "visual"}, {":w", "save"}, {":q", "reader"}, {"u ⌃r", "undo/redo"},
-			{"gf ⏎", "follow link"}, {"K", "link card"}, {"-", "explorer"}, {"⌃w", "panes"}, {":edit!", "$EDITOR"},
-			{":preview", "split preview"}, {"zv", "next view"}, {"/ n", "search"}, {". ", "repeat"},
+			{"i a o", i18n.LgInsert}, {"v V ⌃v", i18n.LgVisual}, {":w", i18n.LgSave}, {":q", i18n.LgReader}, {"u ⌃r", i18n.LgUndoRedo},
+			{"gf ⏎", i18n.LgFollowLink}, {"K", i18n.LgLinkCard}, {"-", i18n.LgExplorer}, {"⌃w", i18n.LgPanes}, {":edit!", i18n.LgEditorEnv},
+			{":preview", i18n.LgSplitPreview}, {"zv", i18n.LgNextView}, {"/ n", i18n.LgSearch}, {". ", i18n.LgRepeat},
 		}
 	case CtxInsert:
-		return []LegendItem{{"Esc", "normal"}, {"⌃w", "delete word"}, {"⌃r x", "insert register"}, {"⌃t ⌃d", "indent"}}
+		return []LegendItem{{"Esc", i18n.LgNormal}, {"⌃w", i18n.LgDeleteWord}, {"⌃r x", i18n.LgInsertRegister}, {"⌃t ⌃d", i18n.LgIndent}}
 	case CtxCmdline:
-		return []LegendItem{{"⏎", "run"}, {"Esc", "cancel"}, {"↑ ↓", "history"}, {"⌃r x", "register"}}
+		return []LegendItem{{"⏎", i18n.LgRun}, {"Esc", i18n.LgCancel}, {"↑ ↓", i18n.LgHistory}, {"⌃r x", i18n.LgRegister}}
 	case CtxBoard:
 		return []LegendItem{
-			{"h l", "column"}, {"j k", "card"}, {"H L", "move ←→"}, {"J K", "move ↑↓"}, {"a o O", "new card"},
-			{"⏎ i", "edit card"}, {"x", "done"}, {"dd", "delete"}, {"A", "new column"}, {"r", "rename column"},
-			{"< >", "move column"}, {"gh", "details"}, {"za", "fold column"}, {"/", "filter"}, {"u ⌃r", "undo/redo"},
-			{"Esc q", "reading"}, {"zv", "source"}, {"-", "explorer"}, {"⌃w", "panes"},
+			{"h l", i18n.LgLane}, {"j k", i18n.LgCard}, {"H L", i18n.LgMoveLR}, {"J K", i18n.LgMoveUD}, {"a o O", i18n.LgNewCard},
+			{"⏎ i", i18n.LgEditCard}, {"x", i18n.LgDone}, {"dd", i18n.LgDelete}, {"A", i18n.LgNewLane}, {"r", i18n.LgRenameLane},
+			{"< >", i18n.LgMoveLane}, {"gh", i18n.LgDetails}, {"za", i18n.LgFoldLane}, {"/", i18n.LgFilter}, {"u ⌃r", i18n.LgUndoRedo},
+			{"Esc q", i18n.LgReading}, {"zv", i18n.LgSource}, {"-", i18n.LgExplorer}, {"⌃w", i18n.LgPanes},
 		}
 	case CtxBoardRead:
 		return []LegendItem{
-			{"h l", "column"}, {"j k Tab", "card"}, {"⏎ K", "details / link"}, {"H L J", "move card"},
-			{"x", "done"}, {"i e", "edit board"}, {"za", "fold column"}, {"/", "filter"}, {"zv", "edit → source"},
-			{"-", "explorer"}, {"⌃w", "panes"}, {"q", "close"},
+			{"h l", i18n.LgLane}, {"j k Tab", i18n.LgCard}, {"⏎ K", i18n.LgDetailsLink}, {"H L J", i18n.LgMoveCard},
+			{"x", i18n.LgDone}, {"i e", i18n.LgEditBoard}, {"za", i18n.LgFoldLane}, {"/", i18n.LgFilter}, {"zv", i18n.LgEditSource},
+			{"-", i18n.LgExplorer}, {"⌃w", i18n.LgPanes}, {"q", i18n.LgClose},
 		}
 	case CtxCanvas:
 		return []LegendItem{
-			{"Tab hjkl", "node"}, {"←↓↑→", "pan"}, {"+ _", "zoom"}, {"0", "fit"}, {"⏎ gf", "open"},
-			{"K", "card"}, {"Esc", "deselect"}, {"gO", "outline"}, {"⌃w f", "in split"}, {"gx", "open link"},
-			{"zv", "JSON source"}, {"i", "edit (app/web)"}, {"-", "explorer"}, {"⌃w", "panes"}, {"q", "close"},
+			{"Tab hjkl", i18n.LgNode}, {"←↓↑→", i18n.LgPan}, {"+ _", i18n.LgZoom}, {"0", i18n.LgFit}, {"⏎ gf", i18n.LgOpen},
+			{"K", i18n.LgCard}, {"Esc", i18n.LgDeselect}, {"gO", i18n.LgOutline}, {"⌃w f", i18n.LgInSplit}, {"gx", i18n.LgOpenLink},
+			{"zv", i18n.LgJSONSource}, {"i", i18n.LgEditAppWeb}, {"-", i18n.LgExplorer}, {"⌃w", i18n.LgPanes}, {"q", i18n.LgClose},
 		}
 	case CtxFloat:
 		return []LegendItem{
-			{"⏎", "open here"}, {"⌃v ⌃s", "open in split"}, {"j k", "move"}, {"h l", "folder"},
-			{"Esc q", "close"}, {"/", "filter"}, {"a", "new"}, {"r", "rename"}, {"d", "delete"},
-			{"e i", "edit"}, {"y p", "copy"}, {"m", "move"}, {"gb", "books"}, {"space", "commands"},
-			{"?", "keys"}, {"gg G", "top/end"}, {"H L", "history"}, {"zp", "preview col"},
-			{"⌃d ⌃u", "half page"}, {".", "hidden"}, {"R", "refresh"}, {"[ ]", "prev/next book"},
-			{"⌃h ⌃l", "panes"}, {"gs", "sync"}, {",", "settings"},
+			{"⏎", i18n.LgOpenHere}, {"⌃v ⌃s", i18n.LgOpenInSplit}, {"j k", i18n.LgMove}, {"h l", i18n.LgFolder},
+			{"Esc q", i18n.LgClose}, {"/", i18n.LgFilter}, {"a", i18n.LgNew}, {"r", i18n.LgRename}, {"d", i18n.LgDelete},
+			{"e i", i18n.LgEdit}, {"y p", i18n.LgCopy}, {"m", i18n.LgMove}, {"gb", i18n.LgBooks}, {"space", i18n.LgCommands},
+			{"?", i18n.LgKeys}, {"gg G", i18n.LgTopEnd}, {"H L", i18n.LgHistory}, {"zp", i18n.LgPreviewCol},
+			{"⌃d ⌃u", i18n.LgHalfPage}, {".", i18n.LgHidden}, {"R", i18n.LgRefresh}, {"[ ]", i18n.LgPrevNextBook},
+			{"⌃h ⌃l", i18n.LgPanes}, {"gs", i18n.LgSync}, {",", i18n.LgSettings},
 		}
 	case CtxCard:
-		return []LegendItem{{"x", "conclui"}, {"i", "edita"}, {"⏎ o", "abre o link"}, {"j k", "rola"}, {"Esc q", "fecha"}}
+		return []LegendItem{{"x", i18n.LgDone}, {"i", i18n.LgEdit}, {"⏎ o", i18n.LgOpenLink}, {"j k", i18n.LgScroll}, {"Esc q", i18n.LgClose}}
 	case CtxHover:
-		return []LegendItem{{"⏎", "open"}, {"⌃w f", "open in split"}, {"j k", "scroll"}, {"Esc", "close"}}
+		return []LegendItem{{"⏎", i18n.LgOpen}, {"⌃w f", i18n.LgOpenInSplit}, {"j k", i18n.LgScroll}, {"Esc", i18n.LgClose}}
 	case CtxAccounts:
-		return []LegendItem{{"j k", "move"}, {"⏎", "sign in / open"}, {"a", "add server"}, {"n", "new account"},
-			{"s", "sign out here"}, {"S", "sign out on this Mac"}, {"v", "link with Lumi.app"},
-			{"d D", "remove account/server"}, {"c L", "clone / link book folder"}, {"r", "check server"},
-			{"w", "web address"}, {"b", "books"}, {"Esc", "back"}}
+		return []LegendItem{{"j k", i18n.LgMove}, {"⏎", i18n.LgSignInOpen}, {"a", i18n.LgAddServer}, {"n", i18n.LgNewAccount},
+			{"s", i18n.LgSignOutHere}, {"S", i18n.LgSignOutMac}, {"v", i18n.LgLinkLumiApp},
+			{"d D", i18n.LgRemoveAccountServer}, {"c L", i18n.LgCloneLinkBookFolder}, {"r", i18n.LgCheckServer},
+			{"w", i18n.LgWebAddress}, {"b", i18n.LgBooks}, {"Esc", i18n.LgBack}}
 	case CtxLogin:
-		return []LegendItem{{"⏎", "sign in"}, {"Tab ⇧Tab", "field"}, {"⌃t", "show/hide password"}, {"Esc", "cancel"}}
+		return []LegendItem{{"⏎", i18n.LgSignIn}, {"Tab ⇧Tab", i18n.LgField}, {"⌃t", i18n.LgShowHidePassword}, {"Esc", i18n.LgCancel}}
 	case CtxClone:
-		return []LegendItem{{"⏎", "confirm"}, {"Esc", "cancel"}, {"⌃u", "clear"}}
+		return []LegendItem{{"⏎", i18n.LgConfirm}, {"Esc", i18n.LgCancel}, {"⌃u", i18n.LgClear}}
 	case CtxSplitPre:
 		return []LegendItem{
-			{"h j k l", "cursor"}, {"w b e", "word"}, {"v V", "select"}, {"y yy", "copy"}, {"⏎ gf", "follow link"},
-			{"Tab", "next link"}, {"/ n", "search"}, {"q Esc ⌃h", "back to editor"},
+			{"h j k l", i18n.LgCursor}, {"w b e", i18n.LgWord}, {"v V", i18n.LgSelect}, {"y yy", i18n.LgCopy}, {"⏎ gf", i18n.LgFollowLink},
+			{"Tab", i18n.LgNextLink}, {"/ n", i18n.LgSearch}, {"q Esc ⌃h", i18n.LgBackToEditor},
 		}
 	case CtxParent:
 		return []LegendItem{
-			{"j k", "move"}, {"l ⏎", "enter"}, {"h", "up"}, {"⌃l Esc", "list"},
-			{"space", "commands"}, {"?", "keys"},
+			{"j k", i18n.LgMove}, {"l ⏎", i18n.LgEnter}, {"h", i18n.LgUp}, {"⌃l Esc", i18n.LgList},
+			{"space", i18n.LgCommands}, {"?", i18n.LgKeys},
 		}
 	case CtxPreview:
 		return []LegendItem{
-			{"j k", "scroll"}, {"⌃d ⌃u", "half page"}, {"gg G", "top/end"}, {"⏎ l", "open"},
-			{"e i", "edit"}, {"⌃h Esc", "list"}, {"space", "commands"}, {"?", "keys"},
+			{"j k", i18n.LgScroll}, {"⌃d ⌃u", i18n.LgHalfPage}, {"gg G", i18n.LgTopEnd}, {"⏎ l", i18n.LgOpen},
+			{"e i", i18n.LgEdit}, {"⌃h Esc", i18n.LgList}, {"space", i18n.LgCommands}, {"?", i18n.LgKeys},
 		}
 	case CtxReader:
 		return []LegendItem{
-			{"h j k l", "cursor"}, {"v V ⌃v", "select"}, {"y yy", "copy"}, {"⏎ gf", "follow link"},
-			{"Tab", "next link"}, {"K", "link card"}, {"x", "toggle task"}, {"i", "edit"}, {"-", "explorer"},
-			{"/ n", "search"}, {"w b e", "word"}, {"gg G", "top/end"}, {"d u", "half page"}, {"q", "close"},
-			{"⌃w f F", "link in split"}, {"gx", "open URL"}, {"E", "other editor"}, {"zv", "next view"},
-			{"⌃w", "panes"}, {"space", "commands"}, {"?", "keys"}, {"[ ]", "prev/next book"}, {",", "settings"},
+			{"h j k l", i18n.LgCursor}, {"v V ⌃v", i18n.LgSelect}, {"y yy", i18n.LgCopy}, {"⏎ gf", i18n.LgFollowLink},
+			{"Tab", i18n.LgNextLink}, {"K", i18n.LgLinkCard}, {"x", i18n.LgToggleTask}, {"i", i18n.LgEdit}, {"-", i18n.LgExplorer},
+			{"/ n", i18n.LgSearch}, {"w b e", i18n.LgWord}, {"gg G", i18n.LgTopEnd}, {"d u", i18n.LgHalfPage}, {"q", i18n.LgClose},
+			{"⌃w f F", i18n.LgLinkInSplit}, {"gx", i18n.LgOpenURL}, {"E", i18n.LgOtherEditor}, {"zv", i18n.LgNextView},
+			{"⌃w", i18n.LgPanes}, {"space", i18n.LgCommands}, {"?", i18n.LgKeys}, {"[ ]", i18n.LgPrevNextBook}, {",", i18n.LgSettings},
 		}
 	case CtxReadVisual:
-		return []LegendItem{{"y", "copy"}, {"h j k l", "extend"}, {"w b e", "word"}, {"o", "other end"}, {"Esc", "cancel"}}
+		return []LegendItem{{"y", i18n.LgCopy}, {"h j k l", i18n.LgExtend}, {"w b e", i18n.LgWord}, {"o", i18n.LgOtherEnd}, {"Esc", i18n.LgCancel}}
 	case CtxVisual:
-		return []LegendItem{{"y", "copy"}, {"h j k l", "extend"}, {"w b e", "word"}, {"Esc", "normal"}}
+		return []LegendItem{{"y", i18n.LgCopy}, {"h j k l", i18n.LgExtend}, {"w b e", i18n.LgWord}, {"Esc", i18n.LgNormal}}
 	case CtxFilter:
-		return []LegendItem{{"⏎", "manter filtro"}, {"↑ ↓", "mover"}, {"Esc", "limpar"}, {"n N", "próximo/anterior (após ⏎)"}}
+		return []LegendItem{{"⏎", i18n.LgKeepFilter}, {"↑ ↓", i18n.LgMove}, {"Esc", i18n.LgClear}, {"n N", i18n.LgNextPrevAfterEnter}}
 	case CtxPrompt:
-		return []LegendItem{{"⏎", "confirm"}, {"Esc", "cancel"}, {"a/b/name", "in folders"}, {"dir/", "folder"}, {"/x", "from root"}}
+		return []LegendItem{{"⏎", i18n.LgConfirm}, {"Esc", i18n.LgCancel}, {"a/b/name", i18n.LgInFolders}, {"dir/", i18n.LgFolder}, {"/x", i18n.LgFromRoot}}
 	case CtxConfirm:
-		return []LegendItem{{"y ⏎", "confirm"}, {"n Esc", "cancel"}}
+		return []LegendItem{{"y ⏎", i18n.LgConfirm}, {"n Esc", i18n.LgCancel}}
 	case CtxPalette:
-		return []LegendItem{{"↑ ↓ ⌃n ⌃p", "select"}, {"⏎", "run"}, {"Esc", "close"}, {":", "commands only"}, {"Tab", "next"}}
+		return []LegendItem{{"↑ ↓ ⌃n ⌃p", i18n.LgSelect}, {"⏎", i18n.LgRun}, {"Esc", i18n.LgClose}, {":", i18n.LgCommandsOnly}, {"Tab", i18n.LgNext}}
 	case CtxBooks:
 		// the book switcher (switcher.go), pt-BR like the web's
 		return []LegendItem{
-			{"j k", "mover"}, {"⏎", "abrir"}, {"Tab", "lista"}, {"/", "filtrar"}, {"Esc", "fechar"},
-			{"g1–9", "livro n"}, {"[ ]", "anterior/próximo"}, {"a", "novo livro"}, {"f F", "dicas"},
-			{"c L", "clonar · ligar pasta"}, {"J K", "ordem"}, {"gg G", "início/fim"}, {"q", "fechar (lista)"},
+			{"j k", i18n.LgMove}, {"⏎", i18n.LgOpen}, {"Tab", i18n.LgListTab}, {"/", i18n.LgFilter}, {"Esc", i18n.LgClose},
+			{"g1–9", i18n.LgBookN}, {"[ ]", i18n.LgPrevNext}, {"a", i18n.LgNewBook}, {"f F", i18n.LgHints},
+			{"c L", i18n.LgCloneLinkFolder}, {"J K", i18n.LgOrder}, {"gg G", i18n.LgTopEnd}, {"q", i18n.LgCloseList},
 		}
 	case CtxSettings:
 		return []LegendItem{
-			{"q", "fechar"}, {"j k", "mover"}, {"h l", "mudar"}, {"⏎", "alternar"},
-			{"/", "filtrar"}, {"r", "padrão"}, {"Tab", "seção"},
+			{"q", i18n.LgClose}, {"j k", i18n.LgMove}, {"h l", i18n.LgChange}, {"⏎", i18n.LgToggle},
+			{"/", i18n.LgFilter}, {"r", i18n.LgDefault}, {"Tab", i18n.LgSection},
 		}
 	case CtxSettingsEdit:
-		return []LegendItem{{"⏎", "salvar"}, {"Esc", "cancelar"}, {"⌃u", "apagar tudo"}, {"⌃w", "apagar palavra"}}
+		return []LegendItem{{"⏎", i18n.LgSave}, {"Esc", i18n.LgCancel}, {"⌃u", i18n.LgClearAll}, {"⌃w", i18n.LgDeleteWord}}
 	case CtxSettingsFind:
-		return []LegendItem{{"⏎", "manter filtro"}, {"↑ ↓", "mover"}, {"Esc", "limpar"}}
+		return []LegendItem{{"⏎", i18n.LgKeepFilter}, {"↑ ↓", i18n.LgMove}, {"Esc", i18n.LgClear}}
 	case CtxHelp:
-		return []LegendItem{{"j k", "scroll"}, {"q Esc ?", "close"}}
+		return []LegendItem{{"j k", i18n.LgScroll}, {"q Esc ?", i18n.LgClose}}
 	case CtxDetails:
-		return []LegendItem{{"any key", "close"}}
+		return []LegendItem{{"any key", i18n.LgClose}}
 	case CtxStart:
 		return []LegendItem{
-			{"q", "sair"}, {"Esc", "livro"},
-			{"j k", "mover"}, {"Tab", "seção"}, {"⏎ l", "abrir"}, {"x", "marcar"}, {"/", "filtrar"},
-			{"b", "recentes do livro"}, {"o", "abrir em divisão"}, {"f F", "dicas"}, {"m", "menu"}, {"gS", "status"},
-			{"gb", "livros"}, {"gg G", "início/fim"}, {"⌃d ⌃u", "meia página"},
-			{"a", "nova nota"}, {"space", "comandos"},
+			{"q", i18n.LgQuit}, {"Esc", i18n.LgBook},
+			{"j k", i18n.LgMove}, {"Tab", i18n.LgSection}, {"⏎ l", i18n.LgOpen}, {"x", i18n.LgCheck}, {"/", i18n.LgFilter},
+			{"b", i18n.LgBookRecents}, {"o", i18n.LgOpenInSplit}, {"f F", i18n.LgHints}, {"m", i18n.LgMenu}, {"gS", i18n.LgStatus},
+			{"gb", i18n.LgBooks}, {"gg G", i18n.LgTopEnd}, {"⌃d ⌃u", i18n.LgHalfPage},
+			{"a", i18n.LgNewNote}, {"space", i18n.LgCommands},
 		}
 	case CtxCalendar:
 		return []LegendItem{
-			{"h l", "dia"}, {"j k", "semana / hora"}, {"H L", "mês / semana"}, {"t", "hoje"}, {"m w d", "mês · semana · dia"},
-			{"Tab", "item"}, {"⏎", "abrir"}, {"o", "ao lado"}, {"a", "nova tarefa"}, {"x", "concluir"},
-			{"> <", "±1 dia"}, {"+ -", "±15 min"}, {"/", "filtrar"}, {"b", "todos os livros"}, {"z", "24 h"},
-			{"f F", "dicas"}, {"q", "fechar"}, {"?", "teclas"},
+			{"h l", i18n.LgDay}, {"j k", i18n.LgWeekHour}, {"H L", i18n.LgMonthWeek}, {"t", i18n.LgToday}, {"m w d", i18n.LgMonthWeekDay},
+			{"Tab", i18n.LgItem}, {"⏎", i18n.LgOpen}, {"o", i18n.LgBeside}, {"a", i18n.LgNewTask}, {"x", i18n.LgDone},
+			{"> <", i18n.LgPlusMinusDay}, {"+ -", i18n.LgPlusMinus15}, {"/", i18n.LgFilter}, {"b", i18n.LgAllBooks}, {"z", i18n.Lg24h},
+			{"f F", i18n.LgHints}, {"q", i18n.LgClose}, {"?", i18n.LgKeys},
 		}
 	case CtxProject:
 		return []LegendItem{
-			{"1–6", "abas"}, {"]v [v", "aba"}, {"j k", "mover"}, {"⏎ o", "abrir"}, {"x", "concluir"}, {"e", "editar"},
-			{"a", "adicionar"}, {"dd", "arquivar"}, {"H L J K", "mover cartão"}, {"p P", "planejar"}, {"gS", "status"},
-			{"u ⌃r .", "desfazer · refazer · repetir"}, {":", "comandos"}, {"/", "filtrar"}, {"V", "selecionar"},
-			{"yy", "copiar link"}, {"q", "nota"}, {"?", "teclas"},
+			{"1–6", i18n.LgTabs}, {"]v [v", i18n.LgTab}, {"j k", i18n.LgMove}, {"⏎ o", i18n.LgOpen}, {"x", i18n.LgDone}, {"e", i18n.LgEdit},
+			{"a", i18n.LgAdd}, {"dd", i18n.LgArchive}, {"H L J K", i18n.LgMoveCard}, {"p P", i18n.LgPlan}, {"gS", i18n.LgStatus},
+			{"u ⌃r .", i18n.LgUndoRedoRepeat}, {":", i18n.LgCommands}, {"/", i18n.LgFilter}, {"V", i18n.LgSelect},
+			{"yy", i18n.LgCopyLink}, {"q", i18n.LgNote}, {"?", i18n.LgKeys},
 		}
 	case CtxHome:
 		return []LegendItem{
-			{"-", "explorador"}, {"q", "início (q de novo sai)"}, {"gb", "livros"}, {"/", "buscar"},
-			{"space", "comandos"}, {"?", "atalhos"}, {",", "ajustes"},
+			{"-", i18n.LgExplorer}, {"q", i18n.LgHomeQQuits}, {"gb", i18n.LgBooks}, {"/", i18n.LgSearch},
+			{"space", i18n.LgCommands}, {"?", i18n.LgKeys}, {",", i18n.LgSettings},
 		}
 	}
 	return nil
@@ -293,7 +298,7 @@ func fitLegend(widths []int, available, gap, reserve int) (shown []int, overflow
 }
 
 func legendItemWidth(it LegendItem) int {
-	return runewidth.StringWidth(it.Keys) + 1 + runewidth.StringWidth(it.Label)
+	return runewidth.StringWidth(it.Keys) + 1 + runewidth.StringWidth(it.Text())
 }
 
 // renderLegendLine renders items into exactly width columns.
@@ -309,7 +314,7 @@ func renderLegendLine(items []LegendItem, width int) string {
 	descStyle := lipgloss.NewStyle().Foreground(mutedColor)
 	var parts []string
 	for _, i := range shown {
-		parts = append(parts, keyStyle.Render(items[i].Keys)+" "+descStyle.Render(items[i].Label))
+		parts = append(parts, keyStyle.Render(items[i].Keys)+" "+descStyle.Render(items[i].Text()))
 	}
 	line := " " + strings.Join(parts, strings.Repeat(" ", gap))
 	if overflow {

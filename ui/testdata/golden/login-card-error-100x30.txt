@@ -26,5 +26,5 @@
 
 
 
- ⏎ sign in   Tab ⇧Tab field   ⌃t show/hide password   Esc cancel
+ ⏎ entrar   Tab ⇧Tab campo   ⌃t mostrar/ocultar senha   Esc cancelar
  SIGN IN  ~ · 1/4                                                                             local

@@ -81,3 +81,20 @@ func TestOnLaunchParseAndRoundTrip(t *testing.T) {
 		t.Fatalf("bogus value → %q", got)
 	}
 }
+
+func TestLanguageParseAndRoundTrip(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	if c := Load(); c.Language != LanguageAuto {
+		t.Fatalf("default %q", c.Language)
+	}
+	for _, v := range []string{LanguageEn, LanguagePtBR, LanguageAuto} {
+		c := Load()
+		c.Language = v
+		if err := c.Save(); err != nil {
+			t.Fatal(err)
+		}
+		if got := Load().Language; got != v {
+			t.Fatalf("saved %q, got %q", v, got)
+		}
+	}
+}
