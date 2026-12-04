@@ -23,6 +23,9 @@ func ProgramOptionsTap(in io.Reader, out *os.File, tap func([]byte)) []tea.Progr
 	opts := []tea.ProgramOption{tea.WithAltScreen(), tea.WithReportFocus()}
 	if in != nil {
 		opts = append(opts, tea.WithInput(in))
+	} else if !term.IsTerminal(int(os.Stdin.Fd())) {
+		// keys from the terminal even when stdin is a pipe
+		opts = append(opts, tea.WithInputTTY())
 	}
 	if out == nil {
 		out = os.Stdout

@@ -58,7 +58,8 @@ Usage:
   lumi help op [<name>]                  operations, arguments and exit codes
   lumi mcp [--read-only] [--book B]      MCP server on stdio (claude mcp add lumi -- lumi mcp)
   lumi ai token|pending|approve|deny|policy|consent …   AI tokens, approvals, book policy, consent
-  lumi --reduce-motion ...   no animation frames (also REDUCE_MOTION=1 or the setting)
+  lumi --reduce-motion ...   no highlight beats or spinner frames (also REDUCE_MOTION=1 or the setting)
+  lumi [dir|note] | cmd      piped: plain text (one "path<TAB>title" line per note, or the note itself)
   lumi --help, -h            show this help
   lumi --version, -v         print version
 
@@ -166,6 +167,11 @@ func main() {
 			}
 		}
 	}
+	// Not a terminal (a pipe, a file): plain text, never the interface.
+	if !stdoutIsTerminal() {
+		os.Exit(runPiped(rootDir, initialNote, os.Stdout, os.Stderr))
+	}
+
 	if splash && initialNote == "" && !startHome {
 		var withFolder []books.Book
 		for _, b := range store.Registry.Books {
