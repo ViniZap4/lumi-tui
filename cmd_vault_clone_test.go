@@ -204,7 +204,7 @@ func TestRunVaultCloneCmdMissingAccount(t *testing.T) {
 	if code == 0 {
 		t.Fatalf("expected non-zero exit")
 	}
-	if !strings.Contains(stderr.String(), "no signed-in account") {
+	if !strings.Contains(stderr.String(), "nenhuma conta conectada") {
 		t.Errorf("stderr missing missing-account hint:\n%s", stderr.String())
 	}
 }

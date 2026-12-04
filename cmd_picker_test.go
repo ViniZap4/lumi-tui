@@ -154,7 +154,7 @@ func TestVaultPickerQCancels(t *testing.T) {
 func TestVaultPickerViewRendersAllRows(t *testing.T) {
 	m := newVaultPickerModel(sampleVaults())
 	out := m.View()
-	for _, want := range []string{"work", "personal", "side", "/home/u/work", "alice@", "Pick a book"} {
+	for _, want := range []string{"work", "personal", "side", "/home/u/work", "alice@", "Escolha um livro"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("view missing %q\n---\n%s", want, out)
 		}

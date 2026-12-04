@@ -38,7 +38,7 @@ func runAccountsCmd(args []string, stdout, stderr io.Writer) int {
 		case "--verify":
 			verify = true
 		default:
-			fmt.Fprintf(stderr, "Error: unknown flag %q\n\n", a)
+			fmt.Fprintf(stderr, i18n.T(i18n.CliErrUnknownFlag), a)
 			fmt.Fprint(stderr, accountsUsage())
 			return 64
 		}
@@ -46,19 +46,19 @@ func runAccountsCmd(args []string, stdout, stderr io.Writer) int {
 
 	file, err := account.Load()
 	if err != nil {
-		fmt.Fprintf(stderr, "Error reading accounts file: %v\n", err)
+		fmt.Fprintf(stderr, i18n.T(i18n.CliErrReadAccountsFile), err)
 		return 1
 	}
 	if len(file.Accounts) == 0 {
 		path, _ := account.Path()
-		fmt.Fprintf(stdout, "No accounts. Sign in with: lumi login <server-url>\n(file: %s)\n", path)
+		fmt.Fprintf(stdout, i18n.T(i18n.CliNoAccountsFile), path)
 		return 0
 	}
 	exitCode := 0
 	for _, a := range file.Accounts {
-		status := "signed in"
+		status := i18n.T(i18n.CliAcctSignedIn)
 		if a.Token == "" {
-			status = "needs sign-in (lumi login, or lumi accounts link with Lumi.app open)"
+			status = i18n.T(i18n.CliAcctNeedsSignIn)
 			exitCode = 2
 		} else if a.IsExpired() {
 			status = "expired"
@@ -69,7 +69,7 @@ func runAccountsCmd(args []string, stdout, stderr io.Writer) int {
 			if active {
 				status = "active"
 			} else {
-				status = "dead — " + msg
+				status = i18n.T(i18n.CliAcctDead, msg)
 				exitCode = 2
 			}
 		}
@@ -83,10 +83,10 @@ func runAccountsCmd(args []string, stdout, stderr io.Writer) int {
 			status,
 		)
 		if display != a.Username {
-			fmt.Fprintf(stdout, "  display name: %s\n", display)
+			fmt.Fprintf(stdout, i18n.T(i18n.CliAcctDisplayName), display)
 		}
 		if !a.ExpiresAt.IsZero() {
-			fmt.Fprintf(stdout, "  token expires: %s\n", a.ExpiresAt.Format(time.RFC3339))
+			fmt.Fprintf(stdout, i18n.T(i18n.CliAcctTokenExpires), a.ExpiresAt.Format(time.RFC3339))
 		}
 	}
 	return exitCode
@@ -104,7 +104,7 @@ func verifyAccount(a account.Account) (bool, string) {
 	defer cancel()
 	if _, err := client.CurrentUser(ctx); err != nil {
 		if errors.Is(err, account.ErrUnauthorized) {
-			return false, "401 (token invalid or expired)"
+			return false, i18n.T(i18n.CliAcct401)
 		}
 		return false, err.Error()
 	}
@@ -139,23 +139,23 @@ func redactURLPath(raw string) string {
 func runAccountsLink(args []string, stdout, stderr io.Writer) int {
 	rest, username, err := splitAccountFlag(args)
 	if err != nil {
-		fmt.Fprintf(stderr, "Error: %v\n", err)
+		fmt.Fprintf(stderr, i18n.T(i18n.CliErrorV), err)
 		return 64
 	}
 	file, err := account.Load()
 	if err != nil {
-		fmt.Fprintf(stderr, "Error reading accounts file: %v\n", err)
+		fmt.Fprintf(stderr, i18n.T(i18n.CliErrReadAccountsFile), err)
 		return 1
 	}
 	var targets []account.Account
 	if len(rest) > 0 {
 		acc, err := file.Resolve(rest[0], username)
 		if err != nil {
-			fmt.Fprintf(stderr, "Error: %v (see 'lumi accounts')\n", err)
+			fmt.Fprintf(stderr, i18n.T(i18n.CliErrSeeAccounts), err)
 			return 1
 		}
 		if acc.Token != "" {
-			fmt.Fprintf(stdout, "Already signed in as %s on %s.\n", acc.Username, acc.Server)
+			fmt.Fprintf(stdout, i18n.T(i18n.CliAcctAlreadySignedIn), acc.Username, acc.Server)
 			return 0
 		}
 		targets = []account.Account{*acc}
@@ -166,7 +166,7 @@ func runAccountsLink(args []string, stdout, stderr io.Writer) int {
 			}
 		}
 		if len(targets) == 0 {
-			fmt.Fprintln(stdout, "Every account is signed in on this terminal.")
+			fmt.Fprintln(stdout, i18n.T(i18n.CliAcctAllSignedIn))
 			return 0
 		}
 	}
@@ -178,7 +178,7 @@ func runAccountsLink(args []string, stdout, stderr io.Writer) int {
 			code = c
 			continue
 		}
-		fmt.Fprintf(stdout, "Signed in as %s on %s through Lumi.app.\n", got.Username, got.Server)
+		fmt.Fprintf(stdout, i18n.T(i18n.CliAcctSignedInViaApp), got.Username, got.Server)
 	}
 	return code
 }
@@ -203,12 +203,12 @@ func runAccountsSignOut(args []string, remove bool, stdout, stderr io.Writer) in
 	}
 	file, err := account.Load()
 	if err != nil {
-		fmt.Fprintf(stderr, "Error reading accounts file: %v\n", err)
+		fmt.Fprintf(stderr, i18n.T(i18n.CliErrReadAccountsFile), err)
 		return 1
 	}
 	acc, err := file.Resolve(rest[0], username)
 	if err != nil {
-		fmt.Fprintf(stderr, "Error: %v (see 'lumi accounts')\n", err)
+		fmt.Fprintf(stderr, i18n.T(i18n.CliErrSeeAccounts), err)
 		return 1
 	}
 	a := *acc
@@ -223,7 +223,7 @@ func runAccountsSignOut(args []string, remove bool, stdout, stderr io.Writer) in
 			}
 			cancel()
 			if err != nil && !errors.Is(err, account.ErrUnauthorized) {
-				fmt.Fprintf(stderr, "Warning: could not reach %s to end the session (%v); it was removed locally.\n", a.Server, err)
+				fmt.Fprintf(stderr, i18n.T(i18n.CliAcctSignoutUnreachable), a.Server, err)
 			}
 		}
 	}
@@ -238,18 +238,18 @@ func runAccountsSignOut(args []string, remove bool, stdout, stderr io.Writer) in
 		file.SetLinkOptOut(a.Server, a.Username, true)
 	}
 	if err := file.Save(); err != nil {
-		fmt.Fprintf(stderr, "Error writing accounts file: %v\n", err)
+		fmt.Fprintf(stderr, i18n.T(i18n.CliErrWriteAccountsFile), err)
 		return 1
 	}
 	// LGPD: the account's notes leave Início's Recentes.
 	_ = recents.ClearAccount(a.Username + "@" + books.Host(a.Server))
 	switch {
 	case remove:
-		fmt.Fprintf(stdout, "Removed %s on %s from this Mac (terminal and Lumi.app).\n", a.Username, a.Server)
+		fmt.Fprintf(stdout, i18n.T(i18n.CliAcctRemovedMac), a.Username, a.Server)
 	case mac:
-		fmt.Fprintf(stdout, "Signed out of %s on %s on this Mac (terminal and Lumi.app).\n", a.Username, a.Server)
+		fmt.Fprintf(stdout, i18n.T(i18n.CliAcctSignedOutMac), a.Username, a.Server)
 	default:
-		fmt.Fprintf(stdout, "Signed this terminal out of %s on %s. Lumi.app stays signed in.\n", a.Username, a.Server)
+		fmt.Fprintf(stdout, i18n.T(i18n.CliAcctSignedOutTerminal), a.Username, a.Server)
 	}
 	return 0
 }

@@ -79,7 +79,7 @@ func TestVaultsIsAliasAndMigrates(t *testing.T) {
 	if code := runBooksCmd([]string{"list"}, &out, &errb); code != 0 {
 		t.Fatalf("%d %s", code, errb.String())
 	}
-	if !strings.Contains(out.String(), "Imported 1 book") || !strings.Contains(out.String(), "Old") {
+	if !strings.Contains(out.String(), "1 livro(s) importado(s)") || !strings.Contains(out.String(), "Old") {
 		t.Fatalf("out %q", out.String())
 	}
 }
