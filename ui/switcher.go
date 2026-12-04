@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"os"
 	"strings"
 	"time"
@@ -68,12 +69,16 @@ type booksLevel struct {
 type switcherCountsMsg map[string]int
 
 // swAction is a footer action of the switcher.
-type swAction struct{ glyph, label, id string }
+type swAction struct {
+	glyph string
+	label i18n.Key // translated at display time
+	id    string
+}
 
 var switcherActions = []swAction{
-	{"+", "Novo livro", "new"},
-	{"⇄", "Ligar livro de um servidor", "link"},
-	{"⌂", "Contas e servidores", "accounts"},
+	{"+", i18n.SwNewBook, "new"},
+	{"⇄", i18n.SwLinkFromServer, "link"},
+	{"⌂", i18n.SwAccounts, "accounts"},
 }
 
 // takeCount consumes the pending count (1 without one).
@@ -100,7 +105,7 @@ func (m Model) bkGroups() []shelfGroup {
 // the cursor. The returned command counts the notes of every book.
 func (m *Model) openBooksLevel() tea.Cmd {
 	if m.bookMgr == nil {
-		return m.showToast("nenhum livro registrado (lumi books link <pasta>)", ToastInfo, 3*time.Second)
+		return m.showToast(i18n.T(i18n.SwNoBooks), ToastInfo, 3*time.Second)
 	}
 	bk := &booksLevel{typing: true, recent: recents.Load(), states: shelfAccountStates()}
 	reg := m.shelfRegistry()
@@ -353,7 +358,7 @@ func (m Model) switcherListKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				d = -1
 			}
 			if err := m.bookMgr.Move(id, d); err != nil {
-				return m, m.showToast("Livro: "+err.Error(), ToastError, 4*time.Second)
+				return m, m.showToast(i18n.T(i18n.BookToastErr, err.Error()), ToastError, 4*time.Second)
 			}
 			// the cursor follows the book
 			reg = m.shelfRegistry()
@@ -440,7 +445,7 @@ func (m Model) newBookSubmit(value string) (tea.Model, tea.Cmd) {
 	dest := bookclone.DefaultDest(m.noteCfg().BooksDir, name, m.shelfRegistry())
 	abs := books.ExpandHome(dest)
 	if err := os.MkdirAll(abs, 0o755); err != nil {
-		return m, m.showToast("Novo livro: "+err.Error(), ToastError, 4*time.Second)
+		return m, m.showToast(i18n.T(i18n.SwNewBookErr, err.Error()), ToastError, 4*time.Second)
 	}
 	id := bookclone.NewID()
 	err := m.bookMgr.UpdateRegistry(func(reg *books.Registry) bool {
@@ -448,7 +453,7 @@ func (m Model) newBookSubmit(value string) (tea.Model, tea.Cmd) {
 		return err == nil
 	})
 	if err != nil {
-		return m, m.showToast("Novo livro: "+err.Error(), ToastError, 4*time.Second)
+		return m, m.showToast(i18n.T(i18n.SwNewBookErr, err.Error()), ToastError, 4*time.Second)
 	}
 	for i, b := range m.shelfRegistry() {
 		if b.ID == id {
@@ -542,9 +547,9 @@ func (m Model) topRows() int {
 // book).
 func (m Model) chipParts() (name, acct string, st books.State, ok bool) {
 	if m.rootDir == "" {
-		return "Livros", "", books.StateLocal, false
+		return i18n.T(i18n.SwChipBooks), "", books.StateLocal, false
 	}
-	name, acct, st = m.bookName(), "este aparelho", books.StateLocal
+	name, acct, st = m.bookName(), i18n.T(i18n.BookThisDevice), books.StateLocal
 	if m.bookMgr != nil {
 		if v, found := m.bookMgr.View(m.activeBookID); found {
 			acct, st = bookAccountLabel(v.Book), v.Status.State
@@ -684,7 +689,7 @@ func (m Model) renderSwitcher(base string) string {
 	nb := len(shelfFlat(groups))
 
 	// the filter input
-	stat := dim.Render(plural(len(reg), "livro", "livros") + " ")
+	stat := dim.Render(plural(len(reg), i18n.T(i18n.BookNounBook), i18n.T(i18n.BookNounBooks)) + " ")
 	var input string
 	switch {
 	case bk.typing && bk.query != "":
@@ -693,12 +698,12 @@ func (m Model) renderSwitcher(base string) string {
 		stat = dim.Render(fmt.Sprintf("%d/%d ", nb, len(reg)))
 	case bk.typing:
 		input = lipgloss.NewStyle().Foreground(t.Accent).Bold(true).Render(" ⌕ ") +
-			lipgloss.NewStyle().Foreground(t.Accent).Render("▏") + dim.Render("filtrar livros ou contas")
+			lipgloss.NewStyle().Foreground(t.Accent).Render("▏") + dim.Render(i18n.T(i18n.SwFilterPlaceholder))
 	case bk.query != "":
-		input = lipgloss.NewStyle().Foreground(t.Accent).Render(" ⌕ "+bk.query) + dim.Render("  / editar")
+		input = lipgloss.NewStyle().Foreground(t.Accent).Render(" ⌕ "+bk.query) + dim.Render(i18n.T(i18n.SwFilterEdit))
 		stat = dim.Render(fmt.Sprintf("%d/%d ", nb, len(reg)))
 	default:
-		input = dim.Render(" ⌕ / filtrar")
+		input = dim.Render(i18n.T(i18n.SwFilterIdle))
 	}
 	sw := lipgloss.Width(stat)
 	lines := []string{padVisual(cutVisual(input, 0, iw-sw), iw-sw) + stat, faint.Render(strings.Repeat("─", iw))}
@@ -707,7 +712,7 @@ func (m Model) renderSwitcher(base string) string {
 	rows := switcherRows(groups)
 	var list []string
 	if len(rows) == 0 {
-		list = append(list, dim.Render(truncate("  nenhum livro corresponde a “"+bk.query+"”", iw)))
+		list = append(list, dim.Render(truncate(i18n.T(i18n.SwNoMatch, bk.query), iw)))
 	}
 	for i := switcherTop(rows, bk.cursor, lh); i < len(rows) && len(list) < lh; i++ {
 		list = append(list, m.switcherLine(rows[i], groups, reg, iw))
@@ -721,11 +726,11 @@ func (m Model) renderSwitcher(base string) string {
 			mark = " " + lab + strings.Repeat(" ", max(0, 2-lipgloss.Width(stripAnsi(lab))))
 		}
 		if sel == bk.cursor && !bk.hints {
-			lines = append(lines, selectRow(" › "+a.glyph+" "+a.label, iw))
+			lines = append(lines, selectRow(" › "+a.glyph+" "+i18n.T(a.label), iw))
 			continue
 		}
 		lines = append(lines, mark+lipgloss.NewStyle().Foreground(secondaryColor).Render(a.glyph)+" "+
-			lipgloss.NewStyle().Foreground(t.Text).Render(truncate(a.label, max(4, iw-5))))
+			lipgloss.NewStyle().Foreground(t.Text).Render(truncate(i18n.T(a.label), max(4, iw-5))))
 	}
 	lines = fitBlock(lines, iw, ih)
 	for i := range lines {
@@ -743,7 +748,7 @@ func (m Model) switcherLine(r swRow, groups []shelfGroup, reg []books.Book, w in
 	bk := m.bk
 	g := groups[r.group]
 	if r.kind == 'h' {
-		label := "Este aparelho"
+		label := i18n.T(i18n.SwThisDevice)
 		if g.key != "local" {
 			name, host := groupTitle(g)
 			label = name + "@" + host
@@ -764,21 +769,21 @@ func (m Model) switcherLine(r swRow, groups []shelfGroup, reg []books.Book, w in
 	st := m.stateOf(b)
 	// right side: badge (only when it says something), note count, when
 	// it was last opened here, gN
-	badge := ""
+	badge, openBadge := "", i18n.T(i18n.SwBadgeOpen)
 	switch {
 	case b.ID == m.activeBookID:
-		badge = "aberto"
+		badge = openBadge
 	case b.IsBound() && b.Path == "" && r.sel == bk.cursor && !bk.typing:
 		// the list keys for it (c / L) say themselves on the cursor row
-		badge = "sem pasta · c clonar · L ligar"
+		badge = i18n.T(i18n.SwBadgeNoFolderKeys)
 	case b.IsBound() && b.Path == "":
-		badge = "sem pasta"
+		badge = i18n.T(i18n.SwBadgeNoFolder)
 	case b.IsBound() && st != books.StateUpToDate:
 		badge = st.Label()
 	}
 	count := ""
 	if n, ok := bk.counts[b.ID]; ok {
-		count = plural(n, "nota", "notas")
+		count = plural(n, i18n.T(i18n.BookNounNote), i18n.T(i18n.BookNounNotes))
 	}
 	when := bookWhen(b, bk.recent)
 	key := ""
@@ -826,7 +831,7 @@ func (m Model) switcherLine(r swRow, groups []shelfGroup, reg []books.Book, w in
 		switch {
 		case p == key && i == len(parts)-1:
 			st = lipgloss.NewStyle().Foreground(secondaryColor)
-		case badge == "aberto" && strings.TrimSpace(p) == badge:
+		case badge == openBadge && strings.TrimSpace(p) == badge:
 			st = lipgloss.NewStyle().Foreground(accentColor)
 		case badge != "" && strings.TrimSpace(p) == badge:
 			st = lipgloss.NewStyle().Foreground(t.Warning)

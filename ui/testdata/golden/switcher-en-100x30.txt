@@ -1,0 +1,30 @@
+ ◫ Diário  this device ▫ ▴
+╭──────────────────────────────────────────────────────────╮                                   lumi
+│ ⌕ ▏filter books or accounts                      5 books │
+│──────────────────────────────────────────────────────────│
+│ This device                                              │─────────────────────────────╮
+│ › ▫ Diário           open         0 notes             g1 │                             │
+│ ana@lumi.a.dev ◌ precisa entrar                          │─────────────────────────────│
+│   ● Trabalho                    no folder             g2 │                             │
+│   ● Projetos                    no folder             g4 │                             │
+│ bia@notes.b.org ◌ precisa entrar                         │                             │
+│   ● Família                     no folder             g3 │                             │
+│ ana@notes.b.org ◌ precisa entrar                         │                             │
+│   ● Receitas                    no folder             g5 │                             │
+│──────────────────────────────────────────────────────────│                             │
+│   + New book                                             │                             │
+│   ⇄ Link a book from a server                            │                             │
+│   ⌂ Accounts and servers                                 │                             │
+╰──────────────────────────────────────────────────────────╯                             │
+          │                                       │                                      │
+          │                                       │                                      │
+          │                                       │                                      │
+          │                                       │                                      │
+          │                                                                              │
+          │ ⏎ open here  ⌃v ⌃s open in split  j k move  h l folder  / filter  …  0 itens │
+          ╰──────────────────────────────────────────────────────────────────────────────╯
+
+
+
+
+ BOOKS  livros                                                                 ▫ not linked  Diário

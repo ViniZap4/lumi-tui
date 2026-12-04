@@ -3,6 +3,7 @@ package recents
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -20,7 +21,7 @@ func TestOpenedOrdersDedupsAndCaps(t *testing.T) {
 	f := isolate(t)
 	base := time.Date(2026, 12, 2, 9, 0, 0, 0, time.UTC)
 	for i := 0; i < Max+3; i++ {
-		if err := Opened(Entry{Root: "/b", Path: "n" + itoa(i) + ".md", At: base.Add(time.Duration(i) * time.Minute)}); err != nil {
+		if err := Opened(Entry{Root: "/b", Path: "n" + strconv.Itoa(i) + ".md", At: base.Add(time.Duration(i) * time.Minute)}); err != nil {
 			t.Fatal(err)
 		}
 	}

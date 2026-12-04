@@ -1,11 +1,11 @@
 package ui
 
 import (
-	"fmt"
 	"strings"
 	"time"
 
 	"github.com/charmbracelet/lipgloss"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"github.com/vinizap/lumi/tui-client/recents"
 	"github.com/vinizap/lumi/tui-client/theme"
 )
@@ -30,7 +30,7 @@ func (m Model) renderStart() string {
 	cursorLine := 0
 
 	// header
-	lines = append(lines, head.Render(greeting(now))+dim.Render(" · "+longDatePT(now)))
+	lines = append(lines, head.Render(greeting(now))+dim.Render(" · "+longDate(now)))
 	lines = append(lines, m.startAccountsLine(w))
 	// the `/` filter line (blank without one)
 	switch {
@@ -38,7 +38,7 @@ func (m Model) renderStart() string {
 		lines = append(lines, lipgloss.NewStyle().Foreground(t.Accent).Bold(true).Render("/ ")+text.Render(s.query)+
 			lipgloss.NewStyle().Foreground(t.Accent).Render("▏"))
 	case s.query != "":
-		lines = append(lines, lipgloss.NewStyle().Foreground(t.Accent).Render("/ "+s.query)+dim.Render("   n N próximo · Esc limpa"))
+		lines = append(lines, lipgloss.NewStyle().Foreground(t.Accent).Render("/ "+s.query)+dim.Render(i18n.T(i18n.StartFilterHint)))
 	}
 	lines = append(lines, "")
 
@@ -80,18 +80,18 @@ func (m Model) renderStart() string {
 	today, total := m.startTodayItems()
 	hint := ""
 	if s.loading && !s.loaded {
-		hint = " · carregando…"
+		hint = i18n.T(i18n.StartLoading)
 	} else if total > len(today) {
-		hint = fmt.Sprintf(" · +%d na agenda (␣da)", total-len(today))
+		hint = i18n.T(i18n.StartMoreInAgenda, total-len(today))
 	}
-	lines = append(lines, title(secToday, "Hoje", hint))
+	lines = append(lines, title(secToday, i18n.T(i18n.StartSecToday), hint))
 	switch {
 	case s.err != "" && len(today) == 0:
-		lines = append(lines, warn.Render("  agenda indisponível: "+truncate(s.err, w-24)))
+		lines = append(lines, warn.Render(i18n.T(i18n.StartAgendaErr, truncate(s.err, w-24))))
 	case len(today) == 0 && s.query != "":
-		lines = append(lines, dim.Render("  nada corresponde ao filtro"))
+		lines = append(lines, dim.Render(i18n.T(i18n.StartNoMatch)))
 	case len(today) == 0 && s.loaded:
-		lines = append(lines, dim.Render("  nada para hoje"))
+		lines = append(lines, dim.Render(i18n.T(i18n.StartNothingToday)))
 	case len(today) == 0:
 		lines = append(lines, dim.Render("  …"))
 	}
@@ -103,7 +103,7 @@ func (m Model) renderStart() string {
 		}
 		when := it.Time
 		if it.Date < todayStr {
-			when = "atrasada " + it.Date[8:10] + "/" + it.Date[5:7]
+			when = i18n.T(i18n.StartOverdueOn, shortDayMonth(it.Date))
 		}
 		left := box + " " + it.Title
 		if when != "" {
@@ -119,21 +119,21 @@ func (m Model) renderStart() string {
 	// Recentes: every book's, or one book's (f; the Livros row under the
 	// cursor previews its own)
 	reg := m.shelfRegistry()
-	scope := "Todos os livros"
+	scope := i18n.T(i18n.StartAllBooks)
 	rb := m.startRecentBook()
 	if rb >= 0 {
 		scope = reg[rb].Name
 	}
-	lines = append(lines, title(secRecent, "Recentes", " · "+scope)+dim.Render("   b livro"))
+	lines = append(lines, title(secRecent, i18n.T(i18n.StartRecent), " · "+scope)+dim.Render(i18n.T(i18n.StartRecentKey)))
 	rec := m.startRecents()
 	if len(rec) == 0 {
 		switch {
 		case s.query != "":
-			lines = append(lines, dim.Render("  nada corresponde ao filtro"))
+			lines = append(lines, dim.Render(i18n.T(i18n.StartNoMatch)))
 		case rb >= 0:
-			lines = append(lines, dim.Render("  nenhuma nota deste livro aberta aqui ainda"))
+			lines = append(lines, dim.Render(i18n.T(i18n.StartNoRecentBook)))
 		default:
-			lines = append(lines, dim.Render("  as notas que você abrir aparecem aqui"))
+			lines = append(lines, dim.Render(i18n.T(i18n.StartNoRecent)))
 		}
 	}
 	for i, e := range rec {
@@ -149,13 +149,13 @@ func (m Model) renderStart() string {
 
 	// Livros: the focused book's title column beside a dense list (wide),
 	// the list alone (narrow)
-	lines = append(lines, title(secBooks, "Livros", ""))
+	lines = append(lines, title(secBooks, i18n.T(i18n.StartBooks), ""))
 	flat := m.startBooks()
 	if len(flat) == 0 {
 		if s.query != "" {
-			lines = append(lines, dim.Render("  nenhum livro corresponde ao filtro"))
+			lines = append(lines, dim.Render(i18n.T(i18n.StartNoBookMatch)))
 		} else {
-			lines = append(lines, dim.Render("  nenhum livro ainda — lumi books link <pasta> ou gb"))
+			lines = append(lines, dim.Render(i18n.T(i18n.StartNoBooks)))
 		}
 	}
 	heroW := 0
@@ -178,7 +178,7 @@ func (m Model) renderStart() string {
 		}
 		left := m.stateOf(b).Glyph() + " " + b.Name
 		if b.Path == "" {
-			left += " (sem pasta)"
+			left += i18n.T(i18n.StartNoFolderSuffix)
 		}
 		r, on := rowW(secBooks, i, left, denseRight(bookBadge(b), bookWhen(b, s.recent)), listW)
 		if on {
@@ -193,7 +193,7 @@ func (m Model) renderStart() string {
 			focus = flat[s.cur[secBooks]]
 		}
 		hero := m.bookHero(reg[focus], heroW)
-		hero = append(hero, "", dim.Render("⏎ abrir · b recentes"))
+		hero = append(hero, "", dim.Render(i18n.T(i18n.StartHeroKeys)))
 		for i := 0; i < max(len(hero), len(list)); i++ {
 			l, r := "", ""
 			if i < len(hero) {
@@ -216,19 +216,19 @@ func (m Model) renderStart() string {
 	if s.query == "" {
 		var acts []string
 		for i, a := range startActions {
-			label := strings.TrimSpace(a.label + " " + a.keys)
+			label := strings.TrimSpace(i18n.T(a.label) + " " + a.keys)
 			if lab := m.startHintLabel(secActions, i); lab != "" {
-				acts = append(acts, hintSt.Render(lab)+text.Render(" "+a.label+" "))
+				acts = append(acts, hintSt.Render(lab)+text.Render(" "+i18n.T(a.label)+" "))
 				continue
 			}
 			if s.sec == secActions && s.cur[secActions] == i {
 				cursorLine = len(lines) + 1
 				acts = append(acts, lipgloss.NewStyle().Foreground(t.Background).Background(accentColor).Reverse(mono).Bold(true).Render(" "+label+" "))
 			} else {
-				acts = append(acts, text.Render(" "+a.label)+dim.Render(" "+a.keys+" "))
+				acts = append(acts, text.Render(" "+i18n.T(a.label))+dim.Render(" "+a.keys+" "))
 			}
 		}
-		lines = append(lines, title(secActions, "Ações", ""))
+		lines = append(lines, title(secActions, i18n.T(i18n.StartActions), ""))
 		actRow := strings.Join(acts, " ")
 		if lipgloss.Width(actRow) > w {
 			// narrow: two rows
@@ -284,7 +284,7 @@ func (m Model) startAccountsLine(w int) string {
 		parts = append(parts, lipgloss.NewStyle().Foreground(c).Render(glyph)+" "+dim.Render(g.key))
 	}
 	if len(parts) == 0 {
-		return dim.Render("▫ só este aparelho")
+		return dim.Render(i18n.T(i18n.StartOnlyThisDevice))
 	}
 	return truncateToVisualWidth(strings.Join(parts, dim.Render("   ")), w)
 }

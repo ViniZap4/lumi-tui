@@ -9,10 +9,10 @@ package recents
 
 import (
 	"encoding/json"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"os"
 	"path/filepath"
 	"sort"
-	"strconv"
 	"time"
 )
 
@@ -164,30 +164,6 @@ func Of(list []Entry, bookID, root string, limit int) []Entry {
 	return out
 }
 
-// Relative is a pt-BR relative time ("agora", "há 5 min", "há 2 h",
-// "ontem", "há 3 dias", else "2 dez").
-func Relative(at, now time.Time) string {
-	d := now.Sub(at)
-	switch {
-	case d < time.Minute:
-		return "agora"
-	case d < time.Hour:
-		return "há " + itoa(int(d.Minutes())) + " min"
-	case d < 24*time.Hour && at.Day() == now.Day():
-		return "há " + itoa(int(d.Hours())) + " h"
-	}
-	y1, m1, d1 := at.Date()
-	y2, m2, d2 := now.Date()
-	days := int(time.Date(y2, m2, d2, 0, 0, 0, 0, time.UTC).Sub(time.Date(y1, m1, d1, 0, 0, 0, 0, time.UTC)).Hours() / 24)
-	switch {
-	case days <= 1:
-		return "ontem"
-	case days < 7:
-		return "há " + itoa(days) + " dias"
-	}
-	return itoa(at.Day()) + " " + monthsShort[at.Month()-1]
-}
-
-var monthsShort = []string{"jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"}
-
-func itoa(n int) string { return strconv.Itoa(n) }
+// Relative is a relative time in the UI language ("há 5 min" / "5 min
+// ago", "ontem" / "yesterday", else "2 dez" / "Dec 2"); see i18n.Relative.
+func Relative(at, now time.Time) string { return i18n.Relative(at, now) }

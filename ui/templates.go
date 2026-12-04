@@ -21,6 +21,7 @@ package ui
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"os"
 	"path"
 	"strings"
@@ -91,11 +92,11 @@ func (m Model) templateList() ([]tplItem, error) {
 // takes no board or canvas); pick runs with the chosen template's path.
 func (m Model) templatePicker(title string, markdownOnly bool, pick func(m Model, tpl string) (tea.Model, tea.Cmd)) (Model, tea.Cmd) {
 	if !m.hasBook() {
-		return m, m.showToast("abra um livro primeiro (gb)", ToastInfo, 3*time.Second)
+		return m, m.showToast(i18n.T(i18n.StartOpenBookFirst), ToastInfo, 3*time.Second)
 	}
 	list, err := m.templateList()
 	if err != nil {
-		return m, m.showToast("modelos: "+err.Error(), ToastError, 4*time.Second)
+		return m, m.showToast(i18n.T(i18n.TplListErr, err.Error()), ToastError, 4*time.Second)
 	}
 	p := &popup{title: title}
 	for _, t := range list {
@@ -107,7 +108,7 @@ func (m Model) templatePicker(title string, markdownOnly bool, pick func(m Model
 			it.key = string(rune('1' + n))
 		}
 		if t.Kind != "" && t.Kind != "markdown" {
-			it.label += "  (" + map[string]string{"board": "quadro", "canvas": "canvas"}[t.Kind] + ")"
+			it.label += "  (" + map[string]string{"board": i18n.T(i18n.TplKindBoard), "canvas": i18n.T(i18n.TplKindCanvas)}[t.Kind] + ")"
 		}
 		p.items = append(p.items, it)
 	}
@@ -116,7 +117,7 @@ func (m Model) templatePicker(title string, markdownOnly bool, pick func(m Model
 		if folder == "" {
 			folder = ops.DefaultTemplatesFolder
 		}
-		return m, m.showToast("nenhum modelo em "+folder+"/ (toda nota lá é um modelo)", ToastInfo, 4*time.Second)
+		return m, m.showToast(i18n.T(i18n.TplNone, folder), ToastInfo, 4*time.Second)
 	}
 	p.run = func(m Model, it popItem, _ string) (tea.Model, tea.Cmd) { return pick(m, it.value) }
 	m.openPopup(p)
@@ -128,7 +129,7 @@ func (m Model) templatePicker(title string, markdownOnly bool, pick func(m Model
 // templateNew is `Space n t`: the picker, then the name prompt (prefilled
 // with the folder being looked at).
 func (m Model) templateNew() (Model, tea.Cmd) {
-	return m.templatePicker("Nova nota a partir de modelo", false, func(m Model, tpl string) (tea.Model, tea.Cmd) {
+	return m.templatePicker(i18n.T(i18n.TplNewTitle), false, func(m Model, tpl string) (tea.Model, tea.Cmd) {
 		m.tplPick = tpl
 		folder := m.newNoteFolder()
 		m.showInput, m.inputMode, m.inputValue = true, "tplnew", ""
@@ -164,15 +165,15 @@ func (m Model) templateNewSubmit(value string) (tea.Model, tea.Cmd) {
 	tpl := m.tplPick
 	m.tplPick = ""
 	if name == "" || strings.HasSuffix(name, "/") || tpl == "" {
-		return m, m.showToast("nome obrigatório", ToastInfo, 2*time.Second)
+		return m, m.showToast(i18n.T(i18n.TplNameRequired), ToastInfo, 2*time.Second)
 	}
 	res, err := m.runBookOp("note.create", map[string]any{"path": name, "template": tpl})
 	if err != nil {
-		return m, m.showToast("nova nota: "+err.Error(), ToastError, 4*time.Second)
+		return m, m.showToast(i18n.T(i18n.TplNewErr, err.Error()), ToastError, 4*time.Second)
 	}
 	rel := str(res["path"])
 	tm, cmd := m.startOpenNote(m.activeBookID, m.rootDir, rel)
-	return tm, tea.Batch(cmd, m.showToast("Nota criada: "+rel, ToastSuccess, 2*time.Second))
+	return tm, tea.Batch(cmd, m.showToast(i18n.T(i18n.TplCreated, rel), ToastSuccess, 2*time.Second))
 }
 
 // runBookOp plans a multi-note op over the whole book with its templates
@@ -199,12 +200,12 @@ func (m Model) focusMarkdown() (*notePane, bool) {
 func (m Model) templateInsertStart() (Model, tea.Cmd) {
 	p, ok := m.focusMarkdown()
 	if !ok {
-		return m, m.showToast("Inserir modelo: abra uma nota de texto", ToastInfo, 3*time.Second)
+		return m, m.showToast(i18n.T(i18n.TplInsertNeedsNote), ToastInfo, 3*time.Second)
 	}
 	buf := p.buf
 	at := buf.eng.Cursor()
 	atCaret := p.view == viewSource || p.view == viewSplit
-	return m.templatePicker("Inserir modelo", true, func(m Model, tpl string) (tea.Model, tea.Cmd) {
+	return m.templatePicker(i18n.T(i18n.TplInsertTitle), true, func(m Model, tpl string) (tea.Model, tea.Cmd) {
 		return m.templateInsert(buf, tpl, at, atCaret)
 	})
 }
@@ -215,7 +216,7 @@ func (m Model) templateInsertStart() (Model, tea.Cmd) {
 func (m Model) templateInsert(buf *noteBuffer, tpl string, at vim.Pos, atCaret bool) (Model, tea.Cmd) {
 	head, _, err := filesystem.ReadRaw(buf.path)
 	if err != nil && !os.IsNotExist(err) {
-		return m, m.showToast("inserir modelo: "+err.Error(), ToastError, 4*time.Second)
+		return m, m.showToast(i18n.T(i18n.TplInsertErr, err.Error()), ToastError, 4*time.Second)
 	}
 	if head != "" && !strings.HasSuffix(head, "\n") {
 		head += "\n"
@@ -232,14 +233,14 @@ func (m Model) templateInsert(buf *noteBuffer, tpl string, at vim.Pos, atCaret b
 	raw, _ := json.Marshal(args)
 	out, oerr := ops.Run("template.insert", text, raw, ctx)
 	if oerr != nil {
-		return m, m.showToast("inserir modelo: "+oerr.Message, ToastError, 4*time.Second)
+		return m, m.showToast(i18n.T(i18n.TplInsertErr, oerr.Message), ToastError, 4*time.Second)
 	}
 	next, aerr := ops.ApplyWire(text, out.Edits)
 	if aerr != nil {
-		return m, m.showToast("inserir modelo: "+aerr.Error(), ToastError, 4*time.Second)
+		return m, m.showToast(i18n.T(i18n.TplInsertErr, aerr.Error()), ToastError, 4*time.Second)
 	}
 	if err := atomicWrite(buf.path, []byte(next)); err != nil {
-		return m, m.showToast("inserir modelo: "+err.Error(), ToastError, 4*time.Second)
+		return m, m.showToast(i18n.T(i18n.TplInsertErr, err.Error()), ToastError, 4*time.Second)
 	}
 	h2, b2, _ := filesystem.ReadRaw(buf.path)
 	buf.eng.SetText(b2) // one undo step
@@ -260,7 +261,7 @@ func (m Model) templateInsert(buf *noteBuffer, tpl string, at vim.Pos, atCaret b
 		}
 	}
 	m.localEdit()
-	m.statusMsg = "modelo inserido: " + strings.TrimSuffix(path.Base(tpl), ".md")
+	m.statusMsg = i18n.T(i18n.TplInserted, strings.TrimSuffix(path.Base(tpl), ".md"))
 	return m, nil
 }
 
@@ -375,7 +376,7 @@ func taskAddrAt(body string, l int, meta map[string]any) (json.RawMessage, bool)
 func (m Model) taskPromote() (Model, tea.Cmd) {
 	p, ok := m.focusMarkdown()
 	if !ok {
-		return m, m.showToast("Transformar em nota: abra uma nota com a tarefa", ToastInfo, 3*time.Second)
+		return m, m.showToast(i18n.T(i18n.TplPromoteNeedsNote), ToastInfo, 3*time.Second)
 	}
 	l, ok := m.focusTaskLine(p)
 	var addr json.RawMessage
@@ -383,16 +384,16 @@ func (m Model) taskPromote() (Model, tea.Cmd) {
 		addr, ok = taskAddrAt(p.buf.eng.Text(), l, p.buf.meta)
 	}
 	if !ok {
-		m.statusMsg = "Space t n: o cursor não está numa tarefa"
+		m.statusMsg = i18n.T(i18n.TplPromoteNoTask)
 		return m, nil
 	}
 	var a any
 	_ = json.Unmarshal(addr, &a)
 	res, err := m.runBookOp("task.promote", map[string]any{"note": m.relOf(p.buf.path), "task": a})
 	if err != nil {
-		return m, m.showToast("transformar em nota: "+err.Error(), ToastError, 4*time.Second)
+		return m, m.showToast(i18n.T(i18n.TplPromoteErr, err.Error()), ToastError, 4*time.Second)
 	}
-	return m, m.showToast("Virou nota: "+str(res["note"]), ToastSuccess, 3*time.Second)
+	return m, m.showToast(i18n.T(i18n.StartPromotedTo, str(res["note"])), ToastSuccess, 3*time.Second)
 }
 
 // editorTaskToggle is `Space t t` / `gt`: toggle the task on the line
@@ -404,13 +405,13 @@ func (m Model) editorTaskToggle() (Model, tea.Cmd) {
 	}
 	l, ok := m.focusTaskLine(p)
 	if !ok {
-		m.statusMsg = "o cursor não está numa tarefa"
+		m.statusMsg = i18n.T(i18n.TplNoTask)
 		return m, nil
 	}
 	buf := p.buf
 	next, ok := planTaskToggle(buf.eng.Text(), l, buf.meta)
 	if !ok {
-		m.statusMsg = "o cursor não está numa tarefa"
+		m.statusMsg = i18n.T(i18n.TplNoTask)
 		return m, nil
 	}
 	at := buf.eng.Cursor()
@@ -440,19 +441,19 @@ func (m Model) editorStatusPick() (Model, tea.Cmd) {
 		}
 	}
 	if cur == "" {
-		m.statusMsg = "gS: o cursor não está numa tarefa"
+		m.statusMsg = i18n.T(i18n.TplStatusNoTask)
 		return m, nil
 	}
-	m.openPopup(statusPopup("Status da tarefa", cur, func(m Model, sym, mod string) (tea.Model, tea.Cmd) {
+	m.openPopup(statusPopup(i18n.T(i18n.TplTaskStatus), cur, func(m Model, sym, mod string) (tea.Model, tea.Cmd) {
 		next, ok := planSetStatus(buf.eng.Text(), l, buf.meta, sym, mod)
 		if !ok {
-			m.statusMsg = "esta tarefa não aceita status"
+			m.statusMsg = i18n.T(i18n.TplNoStatus)
 			return m, nil
 		}
 		at := buf.eng.Cursor()
 		buf.eng.SetText(next)
 		buf.eng.SetCursor(at)
-		m.statusMsg = "status: " + statusSet.Of(sym).Name
+		m.statusMsg = i18n.T(i18n.TplStatusSet, statusSet.Of(sym).Name)
 		return m, m.saveBuffer(buf)
 	}))
 	return m, nil

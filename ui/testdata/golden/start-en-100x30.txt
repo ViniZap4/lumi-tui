@@ -1,0 +1,30 @@
+ ◫ Alpha  this device ▫ ▾
+
+
+            Good morning · Wednesday, December 2, 2026
+            ◌ ana@lumi.example
+
+            Today
+             [ ] overdue 11/30  Revisar plano                                      Beta
+             [ ] 10:00  Pagar conta                                               Alpha
+
+            Recent · All books   b book
+             ▤ One                                                     Alpha · just now
+             ▤ Plano                                                    Beta · just now
+
+            Books
+            Alpha                       Local · este aparelho
+            ▫ not linked · 4 notes     ▫ Alpha                         local   just now
+            this device                ▫ Beta                          local   just now
+                                        ana · lumi.example
+            ⏎ open · b recent          ● Equipe (no folder)           server
+
+            Actions
+             New note a   Agenda ␣da   Calendar ␣dc   Today ␣dh   Palette ␣␣   Search
+
+
+
+
+
+ q quit   Esc book   j k move   Tab section   ⏎ l open   x check   / filter   b book's recent   …
+ INÍCIO  Início                                                                 ▫ not linked  Alpha

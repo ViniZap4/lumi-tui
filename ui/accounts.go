@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"net/http"
 	"strings"
 	"time"
@@ -222,9 +223,9 @@ func linkKey(server, user string) string {
 func (s *accountsScreen) linkState(a account.Account) string {
 	switch {
 	case a.Token != "" && a.LinkedApp:
-		return "vinculada ao app"
+		return i18n.T(i18n.AcctLinkedApp)
 	case a.Token == "" && s.awaiting[linkKey(a.Server, a.Username)]:
-		return "aguardando aprovação no app"
+		return i18n.T(i18n.AcctAwaitingApp)
 	}
 	return ""
 }
@@ -387,17 +388,17 @@ func checkServerCmd(server string, form *loginForm, seq int) tea.Cmd {
 		if err != nil {
 			st.err = netErrText(err)
 			if st.err == "" {
-				st.err = "servidor inacessível"
+				st.err = i18n.T(i18n.AcctServerUnreachable)
 			}
 			return serverCheckMsg{server: server, form: form, seq: seq, status: st}
 		}
 		defer resp.Body.Close()
 		if resp.StatusCode != http.StatusOK {
-			st.err = fmt.Sprintf("não parece um servidor lumi (HTTP %d)", resp.StatusCode)
+			st.err = i18n.T(i18n.AcctNotLumiHTTP, resp.StatusCode)
 			return serverCheckMsg{server: server, form: form, seq: seq, status: st}
 		}
 		if err := json.NewDecoder(resp.Body).Decode(&st.info); err != nil {
-			st.err = "não parece um servidor lumi (resposta inválida)"
+			st.err = i18n.T(i18n.AcctNotLumiInvalid)
 			return serverCheckMsg{server: server, form: form, seq: seq, status: st}
 		}
 		st.ok = true
@@ -428,17 +429,17 @@ func (m Model) onServerCheck(msg serverCheckMsg) (tea.Model, tea.Cmd) {
 func (f *loginForm) serverURL() (string, string) {
 	raw := strings.TrimSpace(f.server)
 	if raw == "" {
-		return "", "informe o endereço do servidor"
+		return "", i18n.T(i18n.AcctEnterServer)
 	}
 	if !strings.Contains(raw, "://") {
 		raw = "https://" + raw
 	}
 	u, err := account.NormalizeServerURL(raw)
 	if err != nil {
-		return "", "endereço inválido (ex.: https://lumi.exemplo.com)"
+		return "", i18n.T(i18n.AcctInvalidAddress)
 	}
 	if strings.HasPrefix(u, "http://") && !account.IsInsecureAllowed(u) {
-		return "", "http:// só é aceito para localhost, IPs privados e *.local — use https://"
+		return "", i18n.T(i18n.AcctHTTPOnlyLocal)
 	}
 	return u, ""
 }
@@ -518,7 +519,7 @@ func (m Model) updateAccounts(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				delete(cfg.WebOrigins, a.server)
 			} else {
 				if _, err := opener.WebURL(v, "", ""); err != nil {
-					s.err = "endereço web inválido (use https://…)"
+					s.err = i18n.T(i18n.AcctInvalidWeb)
 					return m, nil
 				}
 				cfg.WebOrigins[a.server] = strings.TrimRight(v, "/")
@@ -526,7 +527,7 @@ func (m Model) updateAccounts(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			if err := cfg.Save(); err != nil {
 				s.err = err.Error()
 			} else {
-				s.info, s.err = "endereço web salvo", ""
+				s.info, s.err = i18n.T(i18n.AcctWebSaved), ""
 				m.cfg = cfg
 				// Shared with Lumi.app through the registry (web_origin).
 				if f, err := account.Load(); err == nil && !f.ReadOnly {
@@ -547,7 +548,7 @@ func (m Model) updateAccounts(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		kind := s.confirm
 		s.confirm = ""
 		if key != "y" && key != "Y" {
-			s.info = "cancelado"
+			s.info = i18n.T(i18n.AcctCancelled)
 			return m, nil
 		}
 		r, ok := s.current()
@@ -721,11 +722,11 @@ func (m Model) submitLogin() (tea.Model, tea.Cmd) {
 	}
 	user := strings.TrimSpace(f.user)
 	if user == "" {
-		f.err, f.field = "informe o usuário", 1
+		f.err, f.field = i18n.T(i18n.AcctEnterUser), 1
 		return m, nil
 	}
 	if f.pass == "" {
-		f.err, f.field = "informe a senha", 2
+		f.err, f.field = i18n.T(i18n.AcctEnterPassword), 2
 		return m, nil
 	}
 	pass := f.pass
@@ -791,7 +792,7 @@ func (m Model) onLoginDone(msg loginDoneMsg) (tea.Model, tea.Cmd) {
 	if msg.acct.DisplayName != "" && msg.acct.DisplayName != who {
 		who = msg.acct.DisplayName + " (" + who + ")"
 	}
-	f.success = "entrou como " + who + " em " + books.Host(msg.acct.Server)
+	f.success = i18n.T(i18n.AcctSignedInAs, who, books.Host(msg.acct.Server))
 	s.info = f.success
 	if m.mo == nil || m.mo.reduced {
 		return m.onLoginSettled(loginSettledMsg{form: f})
@@ -841,13 +842,13 @@ func (m Model) onLoginSettled(msg loginSettledMsg) (tea.Model, tea.Cmd) {
 func loginError(err error) string {
 	switch {
 	case errors.Is(err, account.ErrLinkDenied):
-		return "o Lumi.app não permitiu (o terminal não vai pedir de novo sozinho; v tenta outra vez)"
+		return i18n.T(i18n.AcctLinkDenied)
 	case errors.Is(err, account.ErrLinkNoSession):
-		return "o Lumi.app também não está conectado nesta conta"
+		return i18n.T(i18n.AcctLinkNoSession)
 	case errors.Is(err, account.ErrLinkNoPeer):
-		return "o Lumi.app não está aberto"
+		return i18n.T(i18n.AcctLinkNoPeer)
 	case errors.Is(err, account.ErrInvalidLink):
-		return "o link expirou — tente de novo"
+		return i18n.T(i18n.AcctLinkExpired)
 	}
 	if wait, ok := account.Locked(err); ok {
 		return account.LockedMessage(wait)
@@ -856,18 +857,18 @@ func loginError(err error) string {
 	if errors.As(err, &apiErr) {
 		switch apiErr.Code {
 		case "invalid_credentials":
-			return "usuário ou senha inválidos"
+			return i18n.T(i18n.AcctBadCredentials)
 		case "account_disabled":
-			return "conta desativada — fale com o administrador"
+			return i18n.T(i18n.AcctDisabled)
 		case "rate_limited":
 			if apiErr.RetryAfter > 0 {
-				return "muitas tentativas — tente de novo em " + humanWait(apiErr.RetryAfter)
+				return i18n.T(i18n.AcctRateLimitedIn, humanWait(apiErr.RetryAfter))
 			}
-			return "muitas tentativas — tente mais tarde"
+			return i18n.T(i18n.AcctRateLimited)
 		}
 	}
 	if errors.Is(err, account.ErrUnauthorized) {
-		return "usuário ou senha inválidos"
+		return i18n.T(i18n.AcctBadCredentials)
 	}
 	if t := netErrText(err); t != "" {
 		return t
@@ -953,15 +954,15 @@ func (m Model) accountAction(kind string, r acctRow) (tea.Model, tea.Cmd) {
 	m.reloadAccounts()
 	switch kind {
 	case "signout":
-		s.info = "saiu do terminal em " + books.Host(r.server) + " (" + r.acct.Username + ") — o Lumi.app continua conectado"
+		s.info = i18n.T(i18n.AcctSignedOutTerminal, books.Host(r.server), r.acct.Username)
 		s.selectAccount(r.server, r.acct.Username)
 	case "signoutmac":
-		s.info = "saiu de " + books.Host(r.server) + " (" + r.acct.Username + ") neste Mac (terminal e Lumi.app)"
+		s.info = i18n.T(i18n.AcctSignedOutMac, books.Host(r.server), r.acct.Username)
 		s.selectAccount(r.server, r.acct.Username)
 	case "server":
-		s.info = "servidor " + books.Host(r.server) + " removido"
+		s.info = i18n.T(i18n.AcctServerRemoved, books.Host(r.server))
 	default:
-		s.info = "conta removida"
+		s.info = i18n.T(i18n.AcctAccountRemoved)
 	}
 	return m, tea.Batch(cmds...)
 }
@@ -991,13 +992,13 @@ func logoutCmd(a account.Account, device bool) tea.Cmd {
 func (m Model) startAppLink(a account.Account) (tea.Model, tea.Cmd) {
 	s := m.acct
 	if !appAlive() {
-		s.err = "o Lumi.app não está aberto — abra o app ou entre com senha (⏎)"
+		s.err = i18n.T(i18n.AcctAppNotOpen)
 		return m, nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), linkTimeout)
 	s.busy, s.linkCancel = true, cancel
 	s.awaiting[linkKey(a.Server, a.Username)] = true
-	s.info = "aprove no Lumi.app… (Esc cancela)"
+	s.info = i18n.T(i18n.AcctApproveInApp)
 	return m, linkFromAppCmd(ctx, cancel, a)
 }
 
@@ -1033,9 +1034,9 @@ func (m Model) onAppLinkDone(msg loginDoneMsg) (tea.Model, tea.Cmd) {
 		s.info = ""
 		switch {
 		case errors.Is(msg.err, context.Canceled):
-			s.info = "pedido ao Lumi.app cancelado"
+			s.info = i18n.T(i18n.AcctLinkCancelled)
 		case errors.Is(msg.err, context.DeadlineExceeded):
-			s.err = "o Lumi.app não respondeu a tempo"
+			s.err = i18n.T(i18n.AcctAppTimeout)
 		default:
 			s.err = loginError(msg.err)
 		}
@@ -1046,7 +1047,7 @@ func (m Model) onAppLinkDone(msg loginDoneMsg) (tea.Model, tea.Cmd) {
 	}
 	m.reloadAccounts()
 	s.selectAccount(msg.acct.Server, msg.acct.Username)
-	s.info = "entrou como " + msg.acct.Username + " em " + books.Host(msg.acct.Server) + " pelo Lumi.app"
+	s.info = i18n.T(i18n.AcctSignedInViaApp, msg.acct.Username, books.Host(msg.acct.Server))
 	return m, tea.Batch(m.showToast(s.info, ToastSuccess, 3*time.Second), s.checkAll())
 }
 
@@ -1067,25 +1068,17 @@ func sessionLabel(a account.Account, known bool, link string, now time.Time) (li
 	case known && a.Token == "" && link != "":
 		return t.Info, link
 	case !known || a.Token == "":
-		return t.Warning, "precisa entrar"
+		return t.Warning, i18n.T(i18n.AcctNeedsSignIn)
 	case !a.ExpiresAt.IsZero() && now.After(a.ExpiresAt):
-		return t.Warning, "sessão expirada"
+		return t.Warning, i18n.T(i18n.AcctSessionExpired)
 	case link != "" && !a.ExpiresAt.IsZero():
-		return t.Accent, link + " · até " + ptDate(a.ExpiresAt)
+		return t.Accent, i18n.T(i18n.AcctLinkUntil, link, i18n.DayMonthYear(a.ExpiresAt.Local()))
 	case link != "":
-		return t.Accent, "conectada · " + link
+		return t.Accent, i18n.T(i18n.AcctConnectedLink, link)
 	case !a.ExpiresAt.IsZero():
-		return t.Accent, "conectada · sessão até " + ptDate(a.ExpiresAt)
+		return t.Accent, i18n.T(i18n.AcctConnectedUntil, i18n.DayMonthYear(a.ExpiresAt.Local()))
 	}
-	return t.Accent, "conectada"
-}
-
-var ptMonths = [...]string{"jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"}
-
-// ptDate is "3 dez 2026".
-func ptDate(d time.Time) string {
-	d = d.Local()
-	return fmt.Sprintf("%d %s %d", d.Day(), ptMonths[d.Month()-1], d.Year())
+	return t.Accent, i18n.T(i18n.AcctConnected)
 }
 
 func (m Model) serverLabel(server string) (string, string) {
@@ -1095,9 +1088,9 @@ func (m Model) serverLabel(server string) (string, string) {
 	case st == nil:
 		return lipgloss.NewStyle().Foreground(t.TextDim).Render("○"), ""
 	case st.checking:
-		return m.spinner(), "verificando…"
+		return m.spinner(), i18n.T(i18n.AcctChecking)
 	case st.ok:
-		info := fmt.Sprintf("online · %d ms", st.latency.Milliseconds())
+		info := i18n.T(i18n.AcctOnlineMs, st.latency.Milliseconds())
 		if st.info.Name != "" {
 			info += " · " + st.info.Name
 		}
@@ -1106,7 +1099,7 @@ func (m Model) serverLabel(server string) (string, string) {
 		}
 		return lipgloss.NewStyle().Foreground(t.Accent).Render("●"), info
 	}
-	return lipgloss.NewStyle().Foreground(t.Error).Render("●"), "offline — " + st.err
+	return lipgloss.NewStyle().Foreground(t.Error).Render("●"), i18n.T(i18n.AcctOffline, st.err)
 }
 
 func (m Model) accountsCard() card {
@@ -1117,15 +1110,15 @@ func (m Model) accountsCard() card {
 	head := lipgloss.NewStyle().Foreground(mutedColor).Bold(true)
 	w := m.cardWidth(92)
 	var c cardBuilder
-	c.line(lipgloss.NewStyle().Bold(true).Foreground(primaryColor).Render("contas e servidores") +
-		dim.Render(fmt.Sprintf("  ·  %s", plural(countKind(s.rows, rowServer), "servidor", "servidores"))))
+	c.line(lipgloss.NewStyle().Bold(true).Foreground(primaryColor).Render(i18n.T(i18n.AcctTitle)) +
+		dim.Render(fmt.Sprintf("  ·  %s", plural(countKind(s.rows, rowServer), i18n.T(i18n.BookNounServer), i18n.T(i18n.BookNounServers)))))
 	c.nl()
 	if len(s.rows) == 0 {
-		c.line(text.Render("Nenhum servidor ainda."))
-		c.line(dim.Render("Adicione um servidor lumi para sincronizar seus livros."))
+		c.line(text.Render(i18n.T(i18n.AcctNoServers)))
+		c.line(dim.Render(i18n.T(i18n.AcctAddServerHint)))
 		c.nl()
 	} else {
-		c.line(head.Render("SERVIDORES") + dim.Render("  →  contas  →  livros"))
+		c.line(head.Render(i18n.T(i18n.AcctHeadServers)) + dim.Render(i18n.T(i18n.AcctHeadPath)))
 	}
 	// window of rows around the cursor
 	room := max(3, m.contentHeight()-16)
@@ -1155,13 +1148,13 @@ func (m Model) accountsCard() card {
 			}
 			line = "   " + mark + padVisual(text.Render(truncate(name, 24)), 25) +
 				lipgloss.NewStyle().Foreground(col).Render(padVisual("● "+truncate(st, 34), 37)) +
-				dim.Render(plural(r.nBooks, "livro", "livros"))
+				dim.Render(plural(r.nBooks, i18n.T(i18n.BookNounBook), i18n.T(i18n.BookNounBooks)))
 		case rowBook:
 			where := dim.Render(truncate(r.book.Path, 30))
 			glyph := lipgloss.NewStyle().Foreground(t.Accent).Render("◆")
 			if r.book.Path == "" {
 				glyph = dim.Render("◇")
-				where = lipgloss.NewStyle().Foreground(t.Warning).Render("sem pasta aqui") + dim.Render(" — c clonar · L ligar pasta")
+				where = lipgloss.NewStyle().Foreground(t.Warning).Render(i18n.T(i18n.AcctNoFolderHere)) + dim.Render(i18n.T(i18n.AcctNoFolderKeys))
 			}
 			line = "      " + mark + glyph + " " + padVisual(text.Render(truncate(r.book.Name, 26)), 27) + where
 		}
@@ -1172,80 +1165,80 @@ func (m Model) accountsCard() card {
 		c.line(line)
 	}
 	if len(s.rows) > start+room {
-		c.line(dim.Render(fmt.Sprintf("   … mais %d", len(s.rows)-start-room)))
+		c.line(dim.Render(i18n.T(i18n.AcctMoreRows, len(s.rows)-start-room)))
 	}
 	c.nl()
 	// what the selected row can do
 	r, ok := s.current()
 	switch {
 	case s.origin != nil:
-		c.line(text.Render("endereço web › ") + *s.origin + "▏")
-		c.button("⏎", "salvar", "enter")
+		c.line(text.Render(i18n.T(i18n.AcctWebPrompt)) + *s.origin + "▏")
+		c.button("⏎", i18n.T(i18n.AcctBtnSave), "enter")
 		c.gap(3)
-		c.button("Esc", "cancelar", "esc")
+		c.button("Esc", i18n.T(i18n.AcctBtnCancel), "esc")
 		c.gap(3)
-		c.text(dim.Render("vazio = automático"))
+		c.text(dim.Render(i18n.T(i18n.AcctEmptyAuto)))
 		c.nl()
 	case s.confirm != "":
 		q := map[string]string{
-			"signout":    "Sair só neste terminal? (o Lumi.app continua conectado)",
-			"signoutmac": "Sair neste Mac (terminal e Lumi.app)?",
-			"remove":     "Remover esta conta deste aparelho (terminal e Lumi.app)?",
-			"server":     "Remover o servidor e todas as suas contas?",
+			"signout":    i18n.T(i18n.AcctConfirmSignOut),
+			"signoutmac": i18n.T(i18n.AcctConfirmSignOutMac),
+			"remove":     i18n.T(i18n.AcctConfirmRemove),
+			"server":     i18n.T(i18n.AcctConfirmRemoveServer),
 		}[s.confirm]
 		c.text(lipgloss.NewStyle().Foreground(t.Warning).Render(q + "  "))
-		c.button("y", "sim", "y")
+		c.button("y", i18n.T(i18n.AcctBtnYes), "y")
 		c.gap(3)
-		c.button("n", "não", "n")
+		c.button("n", i18n.T(i18n.AcctBtnNo), "n")
 		c.nl()
 	case ok:
 		switch r.kind {
 		case rowServer:
-			c.button("n", "nova conta", "n")
+			c.button("n", i18n.T(i18n.AcctBtnNewAccount), "n")
 			c.gap(3)
-			c.button("r", "verificar", "r")
+			c.button("r", i18n.T(i18n.AcctBtnCheck), "r")
 			c.gap(3)
-			c.button("w", "endereço web", "w")
+			c.button("w", i18n.T(i18n.AcctBtnWeb), "w")
 			c.gap(3)
-			c.button("D", "remover servidor", "D")
+			c.button("D", i18n.T(i18n.AcctBtnRemoveServer), "D")
 		case rowAccount:
-			label := "entrar de novo"
+			label := i18n.T(i18n.AcctBtnSignInAgain)
 			if !r.known || r.acct.Token == "" {
-				label = "entrar"
+				label = i18n.T(i18n.AcctBtnSignIn)
 			}
 			c.button("⏎", label, "enter")
 			if r.known && r.acct.Token == "" && s.appUp {
 				c.gap(3)
-				c.button("v", "vincular ao app", "v")
+				c.button("v", i18n.T(i18n.AcctBtnLinkApp), "v")
 			}
 			if r.known && r.acct.Token != "" {
 				c.gap(3)
-				c.button("s", "sair daqui", "s")
+				c.button("s", i18n.T(i18n.AcctBtnSignOutHere), "s")
 			}
 			if r.known {
 				c.gap(3)
-				c.button("S", "sair neste Mac", "S")
+				c.button("S", i18n.T(i18n.AcctBtnSignOutMac), "S")
 				c.gap(3)
-				c.button("d", "remover conta", "d")
+				c.button("d", i18n.T(i18n.AcctBtnRemoveAccount), "d")
 			}
 			c.gap(3)
-			c.button("w", "endereço web", "w")
+			c.button("w", i18n.T(i18n.AcctBtnWeb), "w")
 		case rowBook:
 			if r.book.Path == "" {
-				c.button("c", "clonar livro", "c")
+				c.button("c", i18n.T(i18n.AcctBtnCloneBook), "c")
 				c.gap(3)
-				c.button("L", "ligar pasta", "L")
+				c.button("L", i18n.T(i18n.AcctBtnLinkFolder), "L")
 			} else {
-				c.button("⏎", "abrir livro", "enter")
+				c.button("⏎", i18n.T(i18n.AcctBtnOpenBook), "enter")
 			}
 		}
 		c.nl()
 	}
-	c.button("a", "adicionar servidor", "a")
+	c.button("a", i18n.T(i18n.AcctBtnAddServer), "a")
 	c.gap(3)
-	c.button("b", "livros", "b")
+	c.button("b", i18n.T(i18n.AcctBtnBooks), "b")
 	c.gap(3)
-	c.button("Esc", "voltar", "esc")
+	c.button("Esc", i18n.T(i18n.AcctBtnBack), "esc")
 	c.nl()
 	if s.err != "" {
 		c.line(lipgloss.NewStyle().Foreground(t.Error).Render("✕ " + s.err))
@@ -1259,9 +1252,9 @@ func (m Model) accountsCard() card {
 			web, _ = opener.WebOrigin(r.server, nil)
 		}
 		if web == "" {
-			web = "não definido (w)"
+			web = i18n.T(i18n.AcctWebUnset)
 		}
-		c.line(dim.Render(truncate(r.server+" · web: "+web, w)))
+		c.line(dim.Render(truncate(i18n.T(i18n.AcctServerWeb, r.server, web), w)))
 	}
 	if ok && s.origin == nil && s.confirm == "" && r.kind == rowAccount && r.known {
 		if hint := s.linkHint(r.acct); hint != "" {
@@ -1275,11 +1268,11 @@ func (m Model) accountsCard() card {
 func (s *accountsScreen) linkHint(a account.Account) string {
 	switch {
 	case a.Token == "" && s.awaiting[linkKey(a.Server, a.Username)]:
-		return "Lumi.app: aprove o pedido no app (ele pergunta antes de entrar)"
+		return i18n.T(i18n.AcctHintApprove)
 	case a.Token == "" && s.appUp:
-		return "Lumi.app aberto: v pede a sessão ao app, sem digitar a senha"
+		return i18n.T(i18n.AcctHintAppOpen)
 	case a.Token != "" && a.LinkedApp:
-		return "Lumi.app: sessão vinculada · s sai só aqui · S sai aqui e no app"
+		return i18n.T(i18n.AcctHintLinked)
 	}
 	return ""
 }
@@ -1310,13 +1303,13 @@ func (m Model) loginCard() card {
 	text := lipgloss.NewStyle().Foreground(t.Text)
 	w := m.cardWidth(66)
 	var c cardBuilder
-	title := "entrar num servidor"
+	title := i18n.T(i18n.AcctLoginTitle)
 	if s.then != nil {
-		title = "entrar para continuar"
+		title = i18n.T(i18n.AcctLoginContinue)
 	}
 	c.line(lipgloss.NewStyle().Bold(true).Foreground(primaryColor).Render(title))
 	if s.then != nil {
-		c.line(dim.Render("o livro precisa da sua conta neste servidor"))
+		c.line(dim.Render(i18n.T(i18n.AcctLoginNeedsAccount)))
 	}
 	c.nl()
 	fieldW := w - 12
@@ -1334,7 +1327,7 @@ func (m Model) loginCard() card {
 		c.hitLine(w, fmt.Sprintf("#field:%d", i))
 		c.text(cur + dim.Render(padRight(label, 10)) + st.Render(padRight(truncate(val, fieldW), fieldW)))
 	}
-	field(0, "servidor", f.server)
+	field(0, i18n.T(i18n.AcctFieldServer), f.server)
 	c.nl()
 	// live server status
 	status := ""
@@ -1342,9 +1335,9 @@ func (m Model) loginCard() card {
 	case f.urlErr != "":
 		status = lipgloss.NewStyle().Foreground(t.Error).Render("✕ " + f.urlErr)
 	case f.checking:
-		status = m.spinner() + dim.Render(" verificando servidor…")
+		status = m.spinner() + dim.Render(i18n.T(i18n.AcctCheckingServer))
 	case f.status != nil && f.status.ok:
-		info := "online"
+		info := i18n.T(i18n.AcctOnline)
 		if f.status.info.Name != "" {
 			info = f.status.info.Name
 		}
@@ -1358,39 +1351,39 @@ func (m Model) loginCard() card {
 	}
 	c.line(strings.Repeat(" ", 12) + truncate(status, fieldW+10))
 	if strings.HasPrefix(strings.TrimSpace(f.server), "http://") && f.urlErr == "" {
-		c.line(strings.Repeat(" ", 12) + lipgloss.NewStyle().Foreground(t.Warning).Render("⚠ conexão sem TLS (http://)"))
+		c.line(strings.Repeat(" ", 12) + lipgloss.NewStyle().Foreground(t.Warning).Render(i18n.T(i18n.AcctNoTLS)))
 	}
-	field(1, "usuário", f.user)
+	field(1, i18n.T(i18n.AcctFieldUser), f.user)
 	c.nl()
 	pass := strings.Repeat("•", len([]rune(f.pass)))
 	if f.show {
 		pass = f.pass
 	}
-	field(2, "senha", pass)
+	field(2, i18n.T(i18n.AcctFieldPassword), pass)
 	c.nl()
 	c.nl()
 	switch {
 	case f.success != "":
 		c.line(lipgloss.NewStyle().Foreground(t.Accent).Bold(true).Render("✓ " + f.success))
 	case f.busy:
-		c.line(m.spinner() + text.Render(" entrando em "+books.Host(f.server)+"…"))
+		c.line(m.spinner() + text.Render(i18n.T(i18n.AcctSigningIn, books.Host(f.server))))
 	case f.err != "":
 		c.line(lipgloss.NewStyle().Foreground(t.Error).Render("✕ " + truncate(f.err, w-2)))
 	default:
 		c.nl()
 	}
 	c.nl()
-	c.button("⏎", "entrar", "enter")
+	c.button("⏎", i18n.T(i18n.AcctBtnSignIn), "enter")
 	c.gap(3)
-	c.button("Esc", "cancelar", "esc")
+	c.button("Esc", i18n.T(i18n.AcctBtnCancel), "esc")
 	c.gap(3)
-	show := "mostrar senha"
+	show := i18n.T(i18n.AcctShowPassword)
 	if f.show {
-		show = "ocultar senha"
+		show = i18n.T(i18n.AcctHidePassword)
 	}
 	c.button("⌃t", show, "ctrl+t")
 	c.nl()
-	c.line(dim.Render("Tab / ⇧Tab campo · a senha nunca é salva"))
+	c.line(dim.Render(i18n.T(i18n.AcctLoginFoot)))
 	return m.buildCard(&c, w)
 }
 
