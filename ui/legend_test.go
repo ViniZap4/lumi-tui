@@ -1,10 +1,11 @@
 package ui
 
 import (
-	"github.com/vinizap/lumi/tui-client/i18n"
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/vinizap/lumi/tui-client/i18n"
 )
 
 func TestLegendWhichKey(t *testing.T) {

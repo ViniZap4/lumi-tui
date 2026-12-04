@@ -1,0 +1,30 @@
+ ◫ 002  este aparelho ▫ ▾
+ Settings                                                                                  / filter
+────────────────────────────────────────────────────────────────────────────────────────────────────
+▌1 General          │ General
+ 2 Appearance       │
+ 3 Editor           │ ▸ When lumi opens    ‹ Home ›
+ 4 Reading          │   When a book opens  Root
+ 5 Keyboard and Vim │   Idioma / Language  Automatic
+ 6 Books and accou… │
+ 7 Sync             │ ──────────────────────────────────────────────────────────────────────────────
+ 8 AI               │ What lumi with no arguments opens. Home shows today, recent notes and the
+ 9 About            │ books. A link always opens the note.
+                    │ default: Home
+                    │
+                    │
+                    │
+                    │
+                    │
+                    │
+                    │
+                    │
+                    │
+                    │
+                    │
+                    │
+                    │
+                    │
+                    │
+ q close   j k move   h l change   ⏎ toggle   / filter   r default   Tab section
+ AJUSTES                                                                                      local

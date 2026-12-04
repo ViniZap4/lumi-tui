@@ -1,11 +1,11 @@
 package ui
 
 import (
-	"github.com/vinizap/lumi/tui-client/i18n"
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
 	"github.com/mattn/go-runewidth"
+	"github.com/vinizap/lumi/tui-client/i18n"
 )
 
 // Command legend (which-key style): one line above the status line with

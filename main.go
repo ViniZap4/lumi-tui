@@ -4,7 +4,6 @@ package main
 import (
 	"context"
 	"fmt"
-	"github.com/vinizap/lumi/tui-client/i18n"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,6 +14,7 @@ import (
 	"github.com/vinizap/lumi/tui-client/books"
 	"github.com/vinizap/lumi/tui-client/config"
 	"github.com/vinizap/lumi/tui-client/feed"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"github.com/vinizap/lumi/tui-client/image"
 	"github.com/vinizap/lumi/tui-client/internal/opsreg"
 	"github.com/vinizap/lumi/tui-client/ui"

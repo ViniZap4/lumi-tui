@@ -13,6 +13,7 @@ package ui
 // setting · q Esc , close.
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -28,6 +29,7 @@ import (
 	"github.com/vinizap/lumi/tui-client/config"
 	"github.com/vinizap/lumi/tui-client/domain"
 	"github.com/vinizap/lumi/tui-client/editor"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"github.com/vinizap/lumi/tui-client/theme"
 	"github.com/vinizap/lumi/tui-client/vim"
 )
@@ -36,19 +38,22 @@ import (
 // it from its link-time Version).
 var AppVersion = "dev"
 
-type settingsSection struct{ id, label string }
+type settingsSection struct {
+	id    string
+	label i18n.Key
+}
 
 // settingsSections are the sections, in order (1–9 jump to them).
 var settingsSections = []settingsSection{
-	{"geral", "Geral"},
-	{"aparencia", "Aparência"},
-	{"editor", "Editor"},
-	{"leitura", "Leitura"},
-	{"teclado", "Teclado e Vim"},
-	{"livros", "Livros e contas"},
-	{"sync", "Sincronização"},
-	{"ia", "IA"},
-	{"sobre", "Sobre"},
+	{"geral", i18n.SetSecGeneral},
+	{"aparencia", i18n.SetSecAppearance},
+	{"editor", i18n.SetSecEditor},
+	{"leitura", i18n.SetSecReading},
+	{"teclado", i18n.SetSecKeyboard},
+	{"livros", i18n.SetSecBooks},
+	{"sync", i18n.SetSecSync},
+	{"ia", i18n.SetSecAI},
+	{"sobre", i18n.SetSecAbout},
 }
 
 // settingsState is the screen's own state.
@@ -96,7 +101,7 @@ func settingsSectionID(name string) string {
 		return ""
 	}
 	for _, s := range settingsSections {
-		if strings.HasPrefix(foldPT(s.id), n) || strings.HasPrefix(foldPT(s.label), n) {
+		if strings.HasPrefix(foldPT(s.id), n) || strings.HasPrefix(foldPT(i18n.TIn(i18n.PtBR, s.label)), n) || strings.HasPrefix(foldPT(i18n.TIn(i18n.En, s.label)), n) {
 			return s.id
 		}
 	}
@@ -115,6 +120,11 @@ func settingsSectionID(name string) string {
 	return ""
 }
 
+// onOffLabels are a toggle's value names in the current language.
+func onOffLabels() map[string]string {
+	return map[string]string{"off": i18n.T(i18n.SetOff), "on": i18n.T(i18n.SetOn)}
+}
+
 func orStr(v, def string) string {
 	if v == "" {
 		return def
@@ -123,8 +133,7 @@ func orStr(v, def string) string {
 }
 
 var (
-	onOff      = []string{"off", "on"}
-	onOffLabel = map[string]string{"off": "desligado", "on": "ligado"}
+	onOff = []string{"off", "on"}
 )
 
 func (m Model) buildConfigItems(cfg *config.Config) []ConfigItem {
@@ -138,154 +147,165 @@ func (m Model) buildConfigItems(cfg *config.Config) []ConfigItem {
 	}
 	toggle := func(sec, key, label string, v, def bool, desc, kw string) ConfigItem {
 		return ConfigItem{Section: sec, Kind: ConfigToggle, Key: key, Label: label, Value: boolStr(v),
-			Default: boolStr(def), Options: onOff, Labels: onOffLabel, Desc: desc, Keywords: kw}
+			Default: boolStr(def), Options: onOff, Labels: onOffLabels(), Desc: desc, Keywords: kw}
 	}
-	extEditor := "Comando para `E` e para o editor padrão externo. $EDITOR, quando definido, tem prioridade."
+	extEditor := i18n.T(i18n.SetExtEditorDesc)
 	if e := os.Getenv("EDITOR"); e != "" {
-		extEditor = "Comando para `E` e o editor externo. Agora $EDITOR=" + e + " tem prioridade sobre este."
+		extEditor = i18n.T(i18n.SetExtEditorEnvDesc1) + e + i18n.T(i18n.SetExtEditorEnvDesc2)
 	}
 
 	items := []ConfigItem{
 		// Geral (web Configurações → Geral, Mac Preferences → Geral)
-		{Section: "geral", Kind: ConfigCycle, Key: "on_launch", Label: "Ao abrir o lumi",
+		{Section: "geral", Kind: ConfigCycle, Key: "on_launch", Label: i18n.T(i18n.SetOnLaunch),
 			Value: orStr(cfg.OnLaunch, config.OnLaunchHome), Default: d.OnLaunch,
 			Options:  []string{config.OnLaunchHome, config.OnLaunchLast},
-			Labels:   map[string]string{config.OnLaunchHome: "Início", config.OnLaunchLast: "Último livro e nota"},
-			Desc:     "O que `lumi` sem argumentos abre. Início mostra hoje, as notas recentes e os livros. Um link sempre abre a nota.",
+			Labels:   map[string]string{config.OnLaunchHome: i18n.T(i18n.SetHome), config.OnLaunchLast: i18n.T(i18n.SetLastBookNote)},
+			Desc:     i18n.T(i18n.SetOnLaunchDesc),
 			Keywords: "launch startup home inicio start"},
-		{Section: "geral", Kind: ConfigCycle, Key: "on_book_open", Label: "Ao abrir um livro",
+		{Section: "geral", Kind: ConfigCycle, Key: "on_book_open", Label: i18n.T(i18n.SetOnBookOpen),
 			Value: orStr(cfg.OnBookOpen, config.OnBookOpenRoot), Default: d.OnBookOpen,
 			Options: []string{config.OnBookOpenRoot, config.OnBookOpenLastFolder, config.OnBookOpenLastNote},
-			Labels: map[string]string{config.OnBookOpenRoot: "Raiz", config.OnBookOpenLastFolder: "Pasta da última nota",
-				config.OnBookOpenLastNote: "Última nota"},
-			Desc:     "Raiz: o explorador na raiz do livro. Pasta: na pasta da última nota, com ela marcada. Última nota: a nota e as divisões.",
+			Labels: map[string]string{config.OnBookOpenRoot: i18n.T(i18n.SetRoot), config.OnBookOpenLastFolder: i18n.T(i18n.SetLastNoteFolder),
+				config.OnBookOpenLastNote: i18n.T(i18n.SetLastNote)},
+			Desc:     i18n.T(i18n.SetOnBookOpenDesc),
 			Keywords: "book open root folder last note explorer"},
+		// Idioma / Language: bilingual label so either reader finds it
+		// (owner i18n glossary 2026-12-04); applied live.
+		{Section: "geral", Kind: ConfigCycle, Key: "language", Label: i18n.T(i18n.SetLanguage),
+			Value: orStr(cfg.Language, config.LanguageAuto), Default: d.Language,
+			Options: []string{config.LanguageAuto, config.LanguagePtBR, config.LanguageEn},
+			Labels: map[string]string{config.LanguageAuto: i18n.T(i18n.SetLangAuto),
+				config.LanguagePtBR: "Português (Brasil)", config.LanguageEn: "English"},
+			Desc:     i18n.T(i18n.SetLanguageDesc),
+			Keywords: "language idioma lingua locale english portugues ingles"},
 
 		// Aparência
-		{Section: "aparencia", Kind: ConfigCycle, Key: "theme_mode", Label: "Tema",
+		{Section: "aparencia", Kind: ConfigCycle, Key: "theme_mode", Label: i18n.T(i18n.SetTheme),
 			Value: cfg.ThemeMode, Default: d.ThemeMode, Options: []string{"auto", "dark", "light"},
-			Labels:   map[string]string{"auto": "automático", "dark": "escuro", "light": "claro"},
-			Desc:     "Automático segue o fundo do terminal: escuro usa o tema escuro, claro o tema claro.",
+			Labels:   map[string]string{"auto": i18n.T(i18n.SetAutomatic), "dark": i18n.T(i18n.SetDark), "light": i18n.T(i18n.SetLight)},
+			Desc:     i18n.T(i18n.SetThemeDesc),
 			Keywords: "theme mode dark light auto escuro claro"},
-		{Section: "aparencia", Kind: ConfigCycle, Key: "dark_theme", Label: "Tema escuro",
+		{Section: "aparencia", Kind: ConfigCycle, Key: "dark_theme", Label: i18n.T(i18n.SetDarkTheme),
 			Value: cfg.DarkTheme, Default: d.DarkTheme, Options: darkNames,
-			Desc:     "Usado no modo escuro. A tela muda enquanto você passa pelos temas; cada um fica salvo.",
+			Desc:     i18n.T(i18n.SetDarkThemeDesc),
 			Keywords: "theme dark palette tokyo catppuccin dracula nord"},
-		{Section: "aparencia", Kind: ConfigCycle, Key: "light_theme", Label: "Tema claro",
+		{Section: "aparencia", Kind: ConfigCycle, Key: "light_theme", Label: i18n.T(i18n.SetLightTheme),
 			Value: cfg.LightTheme, Default: d.LightTheme, Options: lightNames,
-			Desc:     "Usado no modo claro. A tela muda enquanto você passa pelos temas; cada um fica salvo.",
+			Desc:     i18n.T(i18n.SetLightThemeDesc),
 			Keywords: "theme light palette latte"},
-		{Section: "aparencia", Kind: ConfigCycle, Key: "background", Label: "Fundo",
+		{Section: "aparencia", Kind: ConfigCycle, Key: "background", Label: i18n.T(i18n.SetBackground),
 			Value: orStr(cfg.Background, config.BackgroundAuto), Default: d.Background,
 			Options:  []string{config.BackgroundAuto, config.BackgroundTerminal, config.BackgroundTheme},
-			Labels:   map[string]string{config.BackgroundAuto: "automático", config.BackgroundTerminal: "do terminal", config.BackgroundTheme: "do tema"},
-			Desc:     "Quem pinta a tela. Automático: o fundo do terminal, salvo se o tema pedir o dele. Do tema: sempre o do tema.",
+			Labels:   map[string]string{config.BackgroundAuto: i18n.T(i18n.SetAutomatic), config.BackgroundTerminal: i18n.T(i18n.SetBgTerminal), config.BackgroundTheme: i18n.T(i18n.SetBgTheme)},
+			Desc:     i18n.T(i18n.SetBackgroundDesc),
 			Keywords: "background terminal fill"},
-		{Section: "aparencia", Kind: ConfigCycle, Key: "reduce_motion", Label: "Movimento",
+		{Section: "aparencia", Kind: ConfigCycle, Key: "reduce_motion", Label: i18n.T(i18n.SetMotion),
 			Value: boolStr(cfg.ReduceMotion), Default: boolStr(d.ReduceMotion), Options: onOff,
-			Labels:   map[string]string{"off": "completo", "on": "reduzido"},
-			Desc:     "Reduzido tira as molas e as animações. --reduce-motion e REDUCE_MOTION também reduzem.",
+			Labels:   map[string]string{"off": i18n.T(i18n.SetMotionFull), "on": i18n.T(i18n.SetMotionReduced)},
+			Desc:     i18n.T(i18n.SetMotionDesc),
 			Keywords: "reduce motion animation movimento acessibilidade"},
-		toggle("aparencia", "show_legend", "Legenda de comandos", m.legendOn, d.ShowLegend,
-			"Uma linha acima da barra de status com as teclas do que você está fazendo agora. `?` mostra todas.",
+		toggle("aparencia", "show_legend", i18n.T(i18n.SetLegend), m.legendOn, d.ShowLegend,
+			i18n.T(i18n.SetLegendDesc),
 			"command legend hints which-key bar"),
-		toggle("aparencia", "zen", "Modo zen", m.zen, d.Zen,
-			"Sem legenda nem barra de status em repouso; elas voltam quando você precisa. `Space z` alterna.",
+		toggle("aparencia", "zen", i18n.T(i18n.SetZen), m.zen, d.Zen,
+			i18n.T(i18n.SetZenDesc),
 			"zen focus distraction chrome"),
 
 		// Editor
-		{Section: "editor", Kind: ConfigCycle, Key: "default_editor", Label: "Editor padrão",
+		{Section: "editor", Kind: ConfigCycle, Key: "default_editor", Label: i18n.T(i18n.SetDefaultEditor),
 			Value: cfg.DefaultEditor, Default: d.DefaultEditor, Options: []string{"internal", "external"},
-			Labels:   map[string]string{"internal": "interno (vim)", "external": "externo"},
-			Desc:     "O que `i` e `e` usam para editar. `E` sempre abre o editor externo.",
+			Labels:   map[string]string{"internal": i18n.T(i18n.SetEditorInternal), "external": i18n.T(i18n.SetEditorExternal)},
+			Desc:     i18n.T(i18n.SetDefaultEditorDesc),
 			Keywords: "editor internal external vim nvim"},
-		{Section: "editor", Kind: ConfigInput, Key: "editor", Label: "Editor externo",
+		{Section: "editor", Kind: ConfigInput, Key: "editor", Label: i18n.T(i18n.SetExtEditor),
 			Value: editorFull, Default: d.Editor, Desc: extEditor, Keywords: "editor command external nvim EDITOR"},
-		toggle("editor", "autosave", "Salvar sozinho", cfg.Autosave, d.Autosave,
-			"O editor interno salva cerca de 1 s depois da última tecla. Desligado: salve com :w.",
+		toggle("editor", "autosave", i18n.T(i18n.SetAutosave), cfg.Autosave, d.Autosave,
+			i18n.T(i18n.SetAutosaveDesc),
 			"autosave save"),
-		toggle("editor", "clipboard_sync", "Área de transferência", cfg.ClipboardSync, d.ClipboardSync,
-			"`y` e `d` também vão para a área de transferência do sistema.",
+		toggle("editor", "clipboard_sync", i18n.T(i18n.SetClipboard), cfg.ClipboardSync, d.ClipboardSync,
+			i18n.T(i18n.SetClipboardDesc),
 			"yank clipboard copy"),
-		toggle("editor", "show_line_numbers", "Números de linha", cfg.ShowLineNumbers, d.ShowLineNumbers,
-			"Números na margem do editor interno. `set number` no vimrc também liga.",
+		toggle("editor", "show_line_numbers", i18n.T(i18n.SetLineNumbers), cfg.ShowLineNumbers, d.ShowLineNumbers,
+			i18n.T(i18n.SetLineNumbersDesc),
 			"line numbers gutter"),
 		{Section: "editor", Kind: ConfigCycle, Key: "cursor_style", Label: "Cursor",
 			Value: cfg.CursorStyle, Default: d.CursorStyle, Options: []string{"block", "underline", "bar"},
-			Labels:   map[string]string{"block": "bloco", "underline": "sublinhado", "bar": "barra"},
-			Desc:     "Forma do cursor no modo normal. No modo inserção ele vira barra, como no vim.",
+			Labels:   map[string]string{"block": i18n.T(i18n.SetCursorBlock), "underline": i18n.T(i18n.SetCursorUnderline), "bar": i18n.T(i18n.SetCursorBar)},
+			Desc:     i18n.T(i18n.SetCursorDesc),
 			Keywords: "cursor shape block bar underline"},
-		{Section: "editor", Kind: ConfigCycle, Key: "link_format", Label: "Formato dos links",
+		{Section: "editor", Kind: ConfigCycle, Key: "link_format", Label: i18n.T(i18n.SetLinkFormat),
 			Value: orStr(cfg.LinkFormat, config.LinkFormatMarkdown), Default: d.LinkFormat,
 			Options:  []string{config.LinkFormatMarkdown, config.LinkFormatWiki},
-			Labels:   map[string]string{config.LinkFormatMarkdown: "Markdown — caminho explícito", config.LinkFormatWiki: "Wikilink — estilo Obsidian"},
-			Desc:     "Como ficam os links que o lumi escreve (mover nota, modelos, copiar link). Markdown é o recomendado.",
+			Labels:   map[string]string{config.LinkFormatMarkdown: i18n.T(i18n.SetLinkMarkdown), config.LinkFormatWiki: i18n.T(i18n.SetLinkWiki)},
+			Desc:     i18n.T(i18n.SetLinkFormatDesc),
 			Keywords: "link format wiki wikilink markdown obsidian"},
 
 		// Leitura
-		{Section: "leitura", Kind: ConfigCycle, Key: "open_in", Label: "Abrir uma nota mostra",
+		{Section: "leitura", Kind: ConfigCycle, Key: "open_in", Label: i18n.T(i18n.SetOpenIn),
 			Value: cfg.OpenIn, Default: d.OpenIn, Options: []string{"reader", "source"},
-			Labels:   map[string]string{"reader": "Leitura", "source": "Source"},
-			Desc:     "O que ⏎ numa nota abre. Leitura desenha o markdown; Source mostra o texto cru no editor.",
+			Labels:   map[string]string{"reader": i18n.T(i18n.SetSecReading), "source": i18n.T(i18n.SetSource)},
+			Desc:     i18n.T(i18n.SetOpenInDesc),
 			Keywords: "open reader reading source note"},
-		toggle("leitura", "show_preview", "Coluna de prévia", !m.previewHidden, d.ShowPreview,
-			"A prévia da nota marcada no explorador. `zp` alterna só nesta sessão.",
+		toggle("leitura", "show_preview", i18n.T(i18n.SetPreviewCol), !m.previewHidden, d.ShowPreview,
+			i18n.T(i18n.SetPreviewColDesc),
 			"preview column explorer"),
-		toggle("leitura", "show_hidden", "Arquivos ocultos", m.showHidden, d.ShowHidden,
-			"Mostra pastas e arquivos que começam com ponto. `.` alterna no explorador.",
+		toggle("leitura", "show_hidden", i18n.T(i18n.SetHidden), m.showHidden, d.ShowHidden,
+			i18n.T(i18n.SetHiddenDesc),
 			"hidden dot files"),
-		{Section: "leitura", Kind: ConfigCycle, Key: "default_search_type", Label: "Busca padrão",
+		{Section: "leitura", Kind: ConfigCycle, Key: "default_search_type", Label: i18n.T(i18n.SetSearch),
 			Value: cfg.SearchType, Default: d.SearchType, Options: []string{"filename", "content"},
-			Labels:   map[string]string{"filename": "nome do arquivo", "content": "conteúdo"},
-			Desc:     "Onde a busca procura primeiro. Tab troca dentro da busca.",
+			Labels:   map[string]string{"filename": i18n.T(i18n.SetSearchFilename), "content": i18n.T(i18n.SetSearchContent)},
+			Desc:     i18n.T(i18n.SetSearchDesc),
 			Keywords: "search find filename content"},
 
 		// Teclado e Vim
-		{Section: "teclado", Kind: ConfigInput, Key: "escape", Label: "Sair do modo inserção com",
-			Value: strings.Join(cfg.EscapeSequences, ","), Default: "", Labels: map[string]string{"": "nenhuma"},
-			Desc:     "Duas a quatro letras digitadas rápido no modo inserção valem Esc. Separe com vírgula: jj,jk.",
+		{Section: "teclado", Kind: ConfigInput, Key: "escape", Label: i18n.T(i18n.SetEscape),
+			Value: strings.Join(cfg.EscapeSequences, ","), Default: "", Labels: map[string]string{"": i18n.T(i18n.SetNoneF)},
+			Desc:     i18n.T(i18n.SetEscapeDesc),
 			Keywords: "escape sequences jj jk insert esc"},
-		{Section: "teclado", Kind: ConfigNumber, Key: "escape_timeout_ms", Label: "Tempo da sequência",
+		{Section: "teclado", Kind: ConfigNumber, Key: "escape_timeout_ms", Label: i18n.T(i18n.SetEscapeTimeout),
 			Value: strconv.Itoa(cfg.EscapeTimeoutMs), Default: strconv.Itoa(d.EscapeTimeoutMs), Min: 100, Max: 1000, Step: 50, Unit: "ms",
-			Desc:     "Quanto a segunda letra da sequência pode demorar (100 a 1000 ms).",
+			Desc:     i18n.T(i18n.SetEscapeTimeoutDesc),
 			Keywords: "escape timeout delay ms"},
-		toggle("teclado", "vimrc", "Usar o vimrc", cfg.Vimrc, d.Vimrc,
-			"~/.config/lumi/vimrc, um subconjunto seguro: lido, nunca executado. "+vimrcSummary()+".",
+		toggle("teclado", "vimrc", i18n.T(i18n.SetVimrc), cfg.Vimrc, d.Vimrc,
+			i18n.T(i18n.SetVimrcDesc)+vimrcSummary()+".",
 			"vimrc map nnoremap leader set"),
-		{Section: "teclado", Kind: ConfigAction, Key: "vimrc_edit", Label: "Editar o vimrc",
-			Desc: "Abre ~/.config/lumi/vimrc no editor externo; ao voltar, os mapeamentos valem na hora.", Keywords: "vimrc edit map"},
-		toggle("teclado", "pane_nav", "Ctrl-h/j/k/l entre painéis", m.paneNav, d.PaneNav,
-			"Move o foco entre divisões e colunas como janelas do vim. `Ctrl-w h/j/k/l` sempre funciona.",
+		{Section: "teclado", Kind: ConfigAction, Key: "vimrc_edit", Label: i18n.T(i18n.SetVimrcEdit),
+			Desc: i18n.T(i18n.SetVimrcEditDesc), Keywords: "vimrc edit map"},
+		toggle("teclado", "pane_nav", i18n.T(i18n.SetPaneNav), m.paneNav, d.PaneNav,
+			i18n.T(i18n.SetPaneNavDesc),
 			"pane navigation ctrl tmux window split"),
-		toggle("teclado", "mouse", "Mouse", m.mouseOn, d.Mouse,
-			"Clique, roda e duplo clique. Desligado, o terminal volta a selecionar texto.",
+		toggle("teclado", "mouse", i18n.T(i18n.SetMouse), m.mouseOn, d.Mouse,
+			i18n.T(i18n.SetMouseDesc),
 			"mouse click wheel"),
-		{Section: "teclado", Kind: ConfigAction, Key: "help", Label: "Todas as teclas",
-			Desc: "O mapa completo, o mesmo de `?`.", Keywords: "keymap shortcuts keys help atalhos"},
+		{Section: "teclado", Kind: ConfigAction, Key: "help", Label: i18n.T(i18n.SetAllKeys),
+			Desc: i18n.T(i18n.SetAllKeysDesc), Keywords: "keymap shortcuts keys help atalhos"},
 	}
 	items = append(items, m.bookSettingsItems(cfg, d)...)
 	items = append(items, m.syncSettingsItems()...)
 	items = append(items,
-		ConfigItem{Section: "ia", Kind: ConfigInfo, Key: "ai_tokens", Label: "Tokens de agente",
+		ConfigItem{Section: "ia", Kind: ConfigInfo, Key: "ai_tokens", Label: i18n.T(i18n.SetAITokens),
 			Value:    "lumi ai token list",
-			Desc:     "Crie, liste e revogue tokens lpk_ para o Claude Code e outros agentes (lumi ai token create).",
+			Desc:     i18n.T(i18n.SetAITokensDesc),
 			Keywords: "ai ia agents tokens lpk mcp claude"},
-		ConfigItem{Section: "ia", Kind: ConfigInfo, Key: "ai_pending", Label: "Aprovações",
+		ConfigItem{Section: "ia", Kind: ConfigInfo, Key: "ai_pending", Label: i18n.T(i18n.SetAIPending),
 			Value:    "lumi ai pending",
-			Desc:     "Escritas de agentes que esperam uma pessoa. Aprove com lumi ai approve <id> num terminal.",
+			Desc:     i18n.T(i18n.SetAIPendingDesc),
 			Keywords: "ai ia approve confirm pending"},
-		ConfigItem{Section: "ia", Kind: ConfigInfo, Key: "ai_policy", Label: "Política do livro",
-			Value:    "lumi ai policy <livro>",
-			Desc:     "off, read ou on por livro (admin do livro). Consentimentos: lumi ai consent list.",
+		ConfigItem{Section: "ia", Kind: ConfigInfo, Key: "ai_policy", Label: i18n.T(i18n.SetAIPolicy),
+			Value:    i18n.T(i18n.SetAIPolicyCmd),
+			Desc:     i18n.T(i18n.SetAIPolicyDesc),
 			Keywords: "ai ia policy consent lgpd"},
 
-		ConfigItem{Section: "sobre", Kind: ConfigInfo, Key: "version", Label: "Versão", Value: AppVersion,
-			Desc: "lumi no terminal. `lumi --version` mostra o mesmo.", Keywords: "version about"},
-		ConfigItem{Section: "sobre", Kind: ConfigInfo, Key: "colors", Label: "Cores", Value: colorProfileName(),
-			Desc: "O que o terminal oferece. NO_COLOR deixa só negrito, sublinhado e inverso.", Keywords: "color colour truecolor 256 no_color"},
-		ConfigItem{Section: "sobre", Kind: ConfigAction, Key: "open_editor", Label: "Arquivo de ajustes",
+		ConfigItem{Section: "sobre", Kind: ConfigInfo, Key: "version", Label: i18n.T(i18n.SetVersion), Value: AppVersion,
+			Desc: i18n.T(i18n.SetVersionDesc), Keywords: "version about"},
+		ConfigItem{Section: "sobre", Kind: ConfigInfo, Key: "license", Label: i18n.T(i18n.SetLicense), Value: "AGPL-3.0",
+			Desc: i18n.T(i18n.SetLicenseDesc), Keywords: "license licenca agpl gpl open source"},
+		ConfigItem{Section: "sobre", Kind: ConfigInfo, Key: "colors", Label: i18n.T(i18n.SetColors), Value: colorProfileName(),
+			Desc: i18n.T(i18n.SetColorsDesc), Keywords: "color colour truecolor 256 no_color"},
+		ConfigItem{Section: "sobre", Kind: ConfigAction, Key: "open_editor", Label: i18n.T(i18n.SetConfigFile),
 			Value:    tildePath(config.Path()),
-			Desc:     "Abre o config.yaml no editor externo. Só o terminal usa este arquivo; o app do Mac tem o apple.yaml.",
+			Desc:     i18n.T(i18n.SetConfigFileDesc),
 			Keywords: "config yaml file edit"},
 	)
 	return items
@@ -295,28 +315,28 @@ func (m Model) buildConfigItems(cfg *config.Config) []ConfigItem {
 // what the open book's settings say (Configurações do livro).
 func (m Model) bookSettingsItems(cfg *config.Config, d *config.Config) []ConfigItem {
 	items := []ConfigItem{
-		{Section: "livros", Kind: ConfigAction, Key: "accounts", Label: "Contas e servidores",
-			Desc: "Entrar, sair e ver o estado de cada servidor. O mesmo de `ga`.", Keywords: "accounts servers login sign in contas"},
-		{Section: "livros", Kind: ConfigInput, Key: "books_dir", Label: "Pasta dos livros",
+		{Section: "livros", Kind: ConfigAction, Key: "accounts", Label: i18n.T(i18n.SetAccounts),
+			Desc: i18n.T(i18n.SetAccountsDesc), Keywords: "accounts servers login sign in contas"},
+		{Section: "livros", Kind: ConfigInput, Key: "books_dir", Label: i18n.T(i18n.SetBooksDir),
 			Value: cfg.BooksDir, Default: d.BooksDir,
-			Desc:     "Onde um livro clonado de um servidor ganha a sua pasta (<pasta>/<nome>).",
+			Desc:     i18n.T(i18n.SetBooksDirDesc),
 			Keywords: "books dir folder clone"},
 	}
 	b := m.activeBook()
 	if b == nil && m.rootDir == "" {
 		return items
 	}
-	name, where := filepath.Base(m.rootDir), "pasta local"
+	name, where := filepath.Base(m.rootDir), i18n.T(i18n.SetLocalFolder)
 	if b != nil {
 		name = b.Name
 		if b.IsBound() {
-			where = "servidor " + hostOf(b.ServerURL)
+			where = i18n.T(i18n.SetServerPrefix) + hostOf(b.ServerURL)
 		} else {
-			where = "livro local"
+			where = i18n.T(i18n.SetLocalBook)
 		}
 	}
-	items = append(items, ConfigItem{Section: "livros", Kind: ConfigInfo, Key: "book", Label: "Este livro",
-		Value: name, Desc: "Aberto agora · " + where + ".", Keywords: "book livro current"})
+	items = append(items, ConfigItem{Section: "livros", Kind: ConfigInfo, Key: "book", Label: i18n.T(i18n.SetThisBook),
+		Value: name, Desc: i18n.T(i18n.SetOpenNow) + where + ".", Keywords: "book livro current"})
 
 	var s booktpl.Settings
 	var err error
@@ -330,14 +350,14 @@ func (m Model) bookSettingsItems(cfg *config.Config, d *config.Config) []ConfigI
 	if folder == "" {
 		folder = "Modelos"
 	}
-	rules := "nenhuma"
+	rules := i18n.T(i18n.SetNoneF)
 	switch n := len(s.Rules); {
 	case err != nil:
-		rules = "inválidas"
+		rules = i18n.T(i18n.SetRulesInvalid)
 	case n == 1:
-		rules = "1 regra"
+		rules = i18n.N(i18n.SetRulesCount, 1)
 	case n > 1:
-		rules = fmt.Sprintf("%d regras", n)
+		rules = i18n.N(i18n.SetRulesCount, n)
 	}
 	var ruleDesc []string
 	for i, r := range s.Rules {
@@ -347,37 +367,37 @@ func (m Model) bookSettingsItems(cfg *config.Config, d *config.Config) []ConfigI
 		}
 		f := r.Folder
 		if f == "" {
-			f = "(livro todo)"
+			f = i18n.T(i18n.SetWholeBook)
 		}
 		t := r.Template
 		if t == "" {
-			t = "sem modelo"
+			t = i18n.T(i18n.SetNoTemplate)
 		}
 		ruleDesc = append(ruleDesc, f+" → "+t)
 	}
-	where = "Edite em Configurações do livro → Pastas (web ou Mac)."
+	where = i18n.T(i18n.SetEditInBookSettings)
 	if !bound {
-		where = "Edite em .lumi/book.yaml (abaixo)."
+		where = i18n.T(i18n.SetEditInBookYaml)
 	}
-	rd := "Pastas cujas notas novas usam um modelo e um padrão de nome. " + where
+	rd := i18n.T(i18n.SetRulesDesc) + where
 	if err != nil {
-		rd = "O .lumi/book.yaml não é válido: " + err.Error()
+		rd = i18n.T(i18n.SetBookYamlInvalid) + err.Error()
 	} else if len(ruleDesc) > 0 {
 		rd = strings.Join(ruleDesc, " · ") + ". " + where
 	}
 	items = append(items,
-		ConfigItem{Section: "livros", Kind: ConfigInfo, Key: "templates_folder", Label: "Pasta de modelos", Value: folder,
-			Desc:     "Onde ficam os modelos deste livro (`Space n t` cria uma nota a partir de um). " + where,
+		ConfigItem{Section: "livros", Kind: ConfigInfo, Key: "templates_folder", Label: i18n.T(i18n.SetTemplatesFolder), Value: folder,
+			Desc:     i18n.T(i18n.SetTemplatesFolderDesc) + where,
 			Keywords: "templates modelos folder"},
-		ConfigItem{Section: "livros", Kind: ConfigInfo, Key: "folder_rules", Label: "Regras de pasta", Value: rules,
+		ConfigItem{Section: "livros", Kind: ConfigInfo, Key: "folder_rules", Label: i18n.T(i18n.SetFolderRules), Value: rules,
 			Desc: rd, Keywords: "rules folder templates regras"},
-		ConfigItem{Section: "livros", Kind: ConfigInfo, Key: "task_statuses", Label: "Marcações de tarefa", Value: countPT(len(statusSet.List()), "marcação", "marcações"),
-			Desc:     taskStatusSummary() + ". O que `gS` oferece; as do livro: lumi task statuses.",
+		ConfigItem{Section: "livros", Kind: ConfigInfo, Key: "task_statuses", Label: i18n.T(i18n.SetTaskStatuses), Value: i18n.N(i18n.SetStatusesCount, len(statusSet.List())),
+			Desc:     taskStatusSummary() + i18n.T(i18n.SetTaskStatusesDesc),
 			Keywords: "task status statuses tarefas marcações"},
 	)
 	if !bound {
-		items = append(items, ConfigItem{Section: "livros", Kind: ConfigAction, Key: "book_yaml", Label: "Editar .lumi/book.yaml",
-			Desc: "As configurações deste livro local (modelos, regras de pasta, marcações) no editor externo.", Keywords: "book yaml settings local"})
+		items = append(items, ConfigItem{Section: "livros", Kind: ConfigAction, Key: "book_yaml", Label: i18n.T(i18n.SetEditBookYaml),
+			Desc: i18n.T(i18n.SetEditBookYamlDesc), Keywords: "book yaml settings local"})
 	}
 	return items
 }
@@ -385,8 +405,8 @@ func (m Model) bookSettingsItems(cfg *config.Config, d *config.Config) []ConfigI
 // syncSettingsItems is "Sincronização": the open book's state. The TUI
 // syncs on its own (SSE feed + 3-way push); nothing here is a switch.
 func (m Model) syncSettingsItems() []ConfigItem {
-	how := ConfigItem{Section: "sync", Kind: ConfigInfo, Key: "sync_how", Label: "Como sincroniza", Value: "sozinho",
-		Desc:     "Livros ligados recebem mudanças do servidor na hora e enviam cada nota salva. `gs` mostra o estado.",
+	how := ConfigItem{Section: "sync", Kind: ConfigInfo, Key: "sync_how", Label: i18n.T(i18n.SetSyncHow), Value: i18n.T(i18n.SetSyncAuto),
+		Desc:     i18n.T(i18n.SetSyncHowDesc),
 		Keywords: "sync sincronizar feed push"}
 	b := m.activeBook()
 	if b == nil || m.bookMgr == nil {
@@ -396,23 +416,23 @@ func (m Model) syncSettingsItems() []ConfigItem {
 	if !ok {
 		return []ConfigItem{how}
 	}
-	st := ConfigItem{Section: "sync", Kind: ConfigInfo, Key: "sync_state", Label: "Este livro",
-		Value: v.Status.State.Glyph() + " " + v.Status.State.Label(), Desc: orStr(v.Status.Reason, "O estado agora."),
+	st := ConfigItem{Section: "sync", Kind: ConfigInfo, Key: "sync_state", Label: i18n.T(i18n.SetThisBook),
+		Value: v.Status.State.Glyph() + " " + v.Status.State.Label(), Desc: orStr(v.Status.Reason, i18n.T(i18n.SetStateNow)),
 		Keywords: "sync state status estado"}
-	last := "nunca"
+	last := i18n.T(i18n.SetNever)
 	if !v.LastSynced.IsZero() {
 		last = v.LastSynced.Local().Format("02/01 15:04")
 	}
 	items := []ConfigItem{how, st,
-		{Section: "sync", Kind: ConfigInfo, Key: "sync_last", Label: "Última sincronização", Value: last,
-			Desc: "Quando o livro alcançou o servidor pela última vez.", Keywords: "sync last"},
-		{Section: "sync", Kind: ConfigInfo, Key: "sync_pending", Label: "Pendentes", Value: strconv.Itoa(len(v.Pending)),
-			Desc:     "Notas salvas aqui que ainda não chegaram ao servidor. Elas vão sozinhas quando a conexão volta.",
+		{Section: "sync", Kind: ConfigInfo, Key: "sync_last", Label: i18n.T(i18n.SetSyncLast), Value: last,
+			Desc: i18n.T(i18n.SetSyncLastDesc), Keywords: "sync last"},
+		{Section: "sync", Kind: ConfigInfo, Key: "sync_pending", Label: i18n.T(i18n.SetSyncPending), Value: strconv.Itoa(len(v.Pending)),
+			Desc:     i18n.T(i18n.SetSyncPendingDesc),
 			Keywords: "pending pendente offline"},
 	}
 	if b.IsBound() {
-		items = append(items, ConfigItem{Section: "sync", Kind: ConfigInfo, Key: "sync_cli", Label: "Forçar agora", Value: "lumi vault sync",
-			Desc: "Busca e envia tudo de uma vez, pela linha de comando.", Keywords: "sync force cli"})
+		items = append(items, ConfigItem{Section: "sync", Kind: ConfigInfo, Key: "sync_cli", Label: i18n.T(i18n.SetSyncForce), Value: "lumi vault sync",
+			Desc: i18n.T(i18n.SetSyncForceDesc), Keywords: "sync force cli"})
 	}
 	return items
 }
@@ -443,17 +463,17 @@ func taskStatusSummary() string {
 
 func colorProfileName() string {
 	if noColorEnv() {
-		return "sem cor (NO_COLOR)"
+		return i18n.T(i18n.SetNoColorEnv)
 	}
 	switch colorProfile() {
 	case termenv.TrueColor:
 		return "truecolor"
 	case termenv.ANSI256:
-		return "256 cores"
+		return i18n.T(i18n.SetColors256)
 	case termenv.ANSI:
-		return "16 cores"
+		return i18n.T(i18n.SetColors16)
 	}
-	return "sem cor"
+	return i18n.T(i18n.SetNoColor)
 }
 
 // --- navigation -------------------------------------------------------
@@ -501,7 +521,7 @@ func (m Model) settingsVisible() []int {
 func sectionLabel(id string) string {
 	for _, s := range settingsSections {
 		if s.id == id {
-			return s.label
+			return i18n.T(s.label)
 		}
 	}
 	return id
@@ -702,7 +722,7 @@ func (m Model) updateSettingsEdit(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.set.editing, m.set.edit, m.set.editErr = false, "", ""
-		return m.settingsApply(v, "salvo")
+		return m.settingsApply(v, i18n.T(i18n.SetSaved))
 	case "backspace":
 		if r := []rune(m.set.edit); len(r) > 0 {
 			m.set.edit = string(r[:len(r)-1])
@@ -735,7 +755,7 @@ func (m Model) settingsChange(dir int, activate bool) (tea.Model, tea.Cmd) {
 	it := m.configItems[m.configCursor]
 	switch it.Kind {
 	case ConfigCycle, ConfigToggle:
-		return m.settingsApply(cycleOption(it.Options, it.Value, dir), "salvo")
+		return m.settingsApply(cycleOption(it.Options, it.Value, dir), i18n.T(i18n.SetSaved))
 	case ConfigNumber:
 		if activate {
 			m.set.editing, m.set.edit = true, it.Value
@@ -746,7 +766,7 @@ func (m Model) settingsChange(dir int, activate bool) (tea.Model, tea.Cmd) {
 		if strconv.Itoa(n) == it.Value {
 			return m, nil
 		}
-		return m.settingsApply(strconv.Itoa(n), "salvo")
+		return m.settingsApply(strconv.Itoa(n), i18n.T(i18n.SetSaved))
 	case ConfigInput:
 		if dir < 0 {
 			return m, nil
@@ -770,14 +790,14 @@ func (m Model) settingsReset() (tea.Model, tea.Cmd) {
 	it := m.configItems[m.configCursor]
 	switch it.Kind {
 	case ConfigAction, ConfigInfo, ConfigHeader:
-		m.set.flash = "isto não tem padrão"
+		m.set.flash = i18n.T(i18n.SetNoDefault)
 		return m, nil
 	}
 	if it.Value == it.Default {
-		m.set.flash = "já está no padrão"
+		m.set.flash = i18n.T(i18n.SetAlreadyDefault)
 		return m, nil
 	}
-	return m.settingsApply(it.Default, "padrão restaurado")
+	return m.settingsApply(it.Default, i18n.T(i18n.SetDefaultRestored))
 }
 
 // settingsApply stores v in the focused row, saves and confirms.
@@ -787,15 +807,21 @@ func (m Model) settingsApply(v, verb string) (tea.Model, tea.Cmd) {
 	key, label := it.Key, it.Label
 	shown := it.display()
 	cmd, err := m.applyConfigChange(key, v)
-	if key == "theme_mode" || key == "vimrc" {
+	if key == "theme_mode" || key == "vimrc" || key == "language" {
 		// the theme lists / vimrc summary follow the change
 		cur := m.configCursor
 		m.configItems = m.buildConfigItems(m.configCfg)
 		m.configCursor = clamp(cur, 0, len(m.configItems)-1)
 	}
 	if err != nil {
-		m.set.flash, m.set.flashErr = "não foi possível salvar: "+err.Error(), true
+		m.set.flash, m.set.flashErr = i18n.T(i18n.SetSaveFailed)+err.Error(), true
 		return m, cmd
+	}
+	if key == "language" {
+		// the whole screen speaks the new language: so does the flash
+		it := m.configItems[m.configCursor]
+		label, shown = it.Label, it.display()
+		verb = i18n.T(i18n.SetSaved)
 	}
 	m.set.flash = verb + " · " + label + ": " + shown
 	return m, cmd
@@ -835,10 +861,10 @@ func validateSetting(it ConfigItem, raw string) (string, error) {
 	case "editor":
 		f := strings.Fields(v)
 		if len(f) == 0 {
-			return "", fmt.Errorf("escreva um comando, por exemplo nvim")
+			return "", errors.New(i18n.T(i18n.SetErrCommand))
 		}
 		if _, err := exec.LookPath(f[0]); err != nil {
-			return "", fmt.Errorf("não encontrei %q no PATH", f[0])
+			return "", fmt.Errorf(i18n.T(i18n.SetErrNotInPath), f[0])
 		}
 		return strings.Join(f, " "), nil
 	case "escape":
@@ -848,13 +874,13 @@ func validateSetting(it ConfigItem, raw string) (string, error) {
 			s, err := vim.ValidateEscapeSequence(part)
 			switch n := len([]rune(part)); {
 			case n < 2:
-				return "", fmt.Errorf("“%s”: use de 2 a 4 letras, como jk", part)
+				return "", fmt.Errorf(i18n.T(i18n.SetErrSeqLen), part)
 			case n > 4:
-				return "", fmt.Errorf("“%s”: no máximo 4 letras", part)
+				return "", fmt.Errorf(i18n.T(i18n.SetErrSeqMax), part)
 			case strings.Contains(part, "<"):
-				return "", fmt.Errorf("“%s”: sem notação de tecla (<…>)", part)
+				return "", fmt.Errorf(i18n.T(i18n.SetErrSeqNotation), part)
 			case err != nil:
-				return "", fmt.Errorf("“%s”: só letras e sinais visíveis", part)
+				return "", fmt.Errorf(i18n.T(i18n.SetErrSeqVisible), part)
 			}
 			if !seen[s] {
 				seen[s] = true
@@ -862,15 +888,15 @@ func validateSetting(it ConfigItem, raw string) (string, error) {
 			}
 		}
 		if len(out) > 8 {
-			return "", fmt.Errorf("no máximo 8 sequências")
+			return "", errors.New(i18n.T(i18n.SetErrSeqCount))
 		}
 		return strings.Join(out, ","), nil
 	case "books_dir":
 		if v == "" {
-			return "", fmt.Errorf("escreva uma pasta, por exemplo ~/lumi")
+			return "", errors.New(i18n.T(i18n.SetErrFolder))
 		}
 		if strings.Contains(v, "..") {
-			return "", fmt.Errorf("sem .. no caminho")
+			return "", errors.New(i18n.T(i18n.SetErrDotDot))
 		}
 		if t := strings.TrimRight(v, "/"); t != "" {
 			v = t
@@ -880,10 +906,10 @@ func validateSetting(it ConfigItem, raw string) (string, error) {
 	if it.Kind == ConfigNumber {
 		n, err := strconv.Atoi(v)
 		if err != nil {
-			return "", fmt.Errorf("escreva um número")
+			return "", errors.New(i18n.T(i18n.SetErrNumber))
 		}
 		if n < it.Min || n > it.Max {
-			return "", fmt.Errorf("de %d a %d %s", it.Min, it.Max, it.Unit)
+			return "", fmt.Errorf(i18n.T(i18n.SetErrRange), it.Min, it.Max, it.Unit)
 		}
 		return strconv.Itoa(n), nil
 	}
@@ -902,7 +928,7 @@ func (m Model) settingsAction(key string) (tea.Model, tea.Cmd) {
 	case "open_editor":
 		p := config.Path()
 		if p == "" {
-			m.set.flash, m.set.flashErr = "sem pasta pessoal: não há config.yaml", true
+			m.set.flash, m.set.flashErr = i18n.T(i18n.SetErrNoHome), true
 			return m, nil
 		}
 		if _, err := os.Stat(p); os.IsNotExist(err) {
@@ -956,7 +982,7 @@ func (m Model) onSettingsReload(msg settingsReloadMsg) (tea.Model, tea.Cmd) {
 		cur := m.configCursor
 		m.configItems = m.buildConfigItems(cfg)
 		m.configCursor = clamp(cur, 0, len(m.configItems)-1)
-		m.set.flash, m.set.flashErr = "arquivo relido", false
+		m.set.flash, m.set.flashErr = i18n.T(i18n.SetFileReloaded), false
 		if msg.err != nil {
 			m.set.flash, m.set.flashErr = "editor: "+msg.err.Error(), true
 		}
@@ -1024,6 +1050,9 @@ func (m *Model) applyConfigChange(key, value string) (tea.Cmd, error) {
 	case "show_hidden":
 		cfg.ShowHidden = value == "on"
 		m.showHidden = cfg.ShowHidden
+	case "language":
+		cfg.Language = value
+		i18n.Apply(value)
 	case "on_launch":
 		cfg.OnLaunch = value
 	case "on_book_open":
@@ -1090,14 +1119,14 @@ func (m *Model) applyTheme(cfg *config.Config) {
 func vimrcSummary() string {
 	data, err := os.ReadFile(config.VimrcPath())
 	if err != nil {
-		return "Ainda não existe"
+		return i18n.T(i18n.SetVimrcMissing)
 	}
 	rc := vim.ParseVimrc(string(data), vim.DefaultOptions())
-	s := countPT(len(rc.Maps), "mapeamento", "mapeamentos")
+	s := i18n.N(i18n.SetMappingsCount, len(rc.Maps))
 	if n := rc.ErrorCount(); n > 0 {
-		s += ", " + countPT(n, "erro", "erros")
+		s += ", " + i18n.N(i18n.SetErrorsCount, n)
 	}
-	return "Agora: " + s
+	return i18n.T(i18n.SetVimrcNow) + s
 }
 
 // applyEditorSettings pushes changed settings into the open buffers.

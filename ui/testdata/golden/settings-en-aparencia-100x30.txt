@@ -1,0 +1,30 @@
+ ◫ 002  este aparelho ▫ ▾
+ Settings                                                                                  / filter
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ 1 General          │ Appearance
+▌2 Appearance       │
+ 3 Editor           │ ▸ Theme           ‹ dark ›
+ 4 Reading          │   Dark theme      tokyo-night
+ 5 Keyboard and Vim │   Light theme     catppuccin-latte
+ 6 Books and accou… │   Background      automatic
+ 7 Sync             │   Motion          full
+ 8 AI               │   Command legend  ● on
+ 9 About            │   Zen mode        ○ off
+                    │
+                    │ ──────────────────────────────────────────────────────────────────────────────
+                    │ Automatic follows the terminal background: dark uses the dark theme, light the
+                    │ light theme.
+                    │ default: dark
+                    │
+                    │ Sample ─────────────────────────────────────────────────────────────────────
+                    │
+                    │ Text with bold, italic, code and a link.
+                    │
+                    │ ☐ a task
+                    │ ☑ a done one
+                    │
+                    │ ┃ ℹ Note
+                    │ ┃ A callout.
+                    │
+ q close   j k move   h l change   ⏎ toggle   / filter   r default   Tab section
+ AJUSTES                                                                                      local

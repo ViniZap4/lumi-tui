@@ -5,12 +5,12 @@
  2 Aparência            │
  3 Editor               │ ▸ Ao abrir o lumi    ‹ Início ›
  4 Leitura              │   Ao abrir um livro  Raiz
- 5 Teclado e Vim        │
- 6 Livros e contas      │ ────────────────────────────────────────────────────────────────────────────────────────────────
- 7 Sincronização        │ O que lumi sem argumentos abre. Início mostra hoje, as notas recentes e os livros. Um link
- 8 IA                   │ sempre abre a nota.
- 9 Sobre                │ padrão: Início
-                        │
+ 5 Teclado e Vim        │   Idioma / Language  Automático
+ 6 Livros e contas      │
+ 7 Sincronização        │ ────────────────────────────────────────────────────────────────────────────────────────────────
+ 8 IA                   │ O que lumi sem argumentos abre. Início mostra hoje, as notas recentes e os livros. Um link
+ 9 Sobre                │ sempre abre a nota.
+                        │ padrão: Início
                         │
                         │
                         │

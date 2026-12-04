@@ -6,6 +6,7 @@ import (
 
 	"github.com/charmbracelet/lipgloss"
 	"github.com/mattn/go-runewidth"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"github.com/vinizap/lumi/tui-client/theme"
 )
 
@@ -24,7 +25,7 @@ import (
 //	                  │ padrão: escuro
 //	                  │ ✓ salvo · Tema: escuro
 
-const settingsDetailRows = 6 // rule + 3 description + default + "salvo"
+const settingsDetailRows = 6 // rule + 3 description + default + i18n.T(i18n.SetSaved)
 
 func (m Model) renderConfig() string {
 	t := theme.Current
@@ -32,7 +33,7 @@ func (m Model) renderConfig() string {
 	w := m.width
 
 	// header: title on the left, the filter (or its hint) on the right
-	title := lipgloss.NewStyle().Bold(true).Foreground(t.Primary).Render(" Ajustes")
+	title := lipgloss.NewStyle().Bold(true).Foreground(t.Primary).Render(i18n.T(i18n.SetTitle))
 	var right string
 	switch {
 	case m.set.filtering:
@@ -40,11 +41,11 @@ func (m Model) renderConfig() string {
 			lipgloss.NewStyle().Foreground(t.Text).Render(m.set.filter) +
 			lipgloss.NewStyle().Foreground(t.Accent).Render("▏")
 	case m.set.filter != "":
-		right = lipgloss.NewStyle().Foreground(t.Muted).Render("filtro: ") +
+		right = lipgloss.NewStyle().Foreground(t.Muted).Render(i18n.T(i18n.SetFilterLabel)) +
 			lipgloss.NewStyle().Foreground(t.Text).Render(m.set.filter) +
-			lipgloss.NewStyle().Foreground(t.Muted).Render("  Esc limpa")
+			lipgloss.NewStyle().Foreground(t.Muted).Render(i18n.T(i18n.SetEscClears))
 	default:
-		right = lipgloss.NewStyle().Foreground(t.Muted).Render("/ filtrar")
+		right = lipgloss.NewStyle().Foreground(t.Muted).Render(i18n.T(i18n.SetSlashFilter))
 	}
 	gap := max(1, w-lipgloss.Width(title)-lipgloss.Width(right)-1)
 	header := title + strings.Repeat(" ", gap) + right + " "
@@ -103,7 +104,7 @@ func (m Model) renderSettingsSections(w, h int) string {
 	lines := make([]string, 0, h)
 	for i, s := range settingsSections {
 		num := fmt.Sprintf("%d ", i+1)
-		label := truncate(s.label, w-4)
+		label := truncate(i18n.T(s.label), w-4)
 		switch {
 		case s.id == cur && (m.set.filter == "" || hits[s.id]):
 			line := padRight("▌"+num+label, w-1)
@@ -133,9 +134,9 @@ func (m Model) renderSettingsPane(paneW, h int) string {
 	// heading
 	head := sectionLabel(m.settingsSection())
 	if m.set.filter != "" {
-		head = fmt.Sprintf("%d resultado(s) para “%s”", len(vis), m.set.filter)
+		head = i18n.T(i18n.SetResults, len(vis), m.set.filter)
 		if len(vis) == 1 {
-			head = fmt.Sprintf("1 resultado para “%s”", m.set.filter)
+			head = i18n.T(i18n.SetOneResult, m.set.filter)
 		}
 	}
 	out = append(out, lipgloss.NewStyle().Bold(true).Foreground(t.Text).Render(truncate(head, w)), "")
@@ -157,7 +158,7 @@ func (m Model) renderSettingsPane(paneW, h int) string {
 		rows = append(rows, settingsLine{m.renderSettingRow(it, i == m.configCursor, labelW, w), i})
 	}
 	if len(vis) == 0 {
-		rows = append(rows, settingsLine{lipgloss.NewStyle().Foreground(t.Muted).Render("Nenhum ajuste com esse nome. Esc limpa o filtro."), -1})
+		rows = append(rows, settingsLine{lipgloss.NewStyle().Foreground(t.Muted).Render(i18n.T(i18n.SetNoMatch)), -1})
 	}
 
 	// what fits: the rows, the focused row's detail right under them,
@@ -212,10 +213,10 @@ func (m Model) renderSettingRow(it ConfigItem, focused bool, labelW, w int) stri
 	switch it.Kind {
 	case ConfigToggle:
 		if it.Value == "on" {
-			val = "● ligado"
+			val = i18n.T(i18n.SetDotOn)
 			valStyle = lipgloss.NewStyle().Foreground(t.Secondary)
 		} else {
-			val = "○ desligado"
+			val = i18n.T(i18n.SetDotOff)
 		}
 	case ConfigCycle:
 		val = it.display()
@@ -233,7 +234,7 @@ func (m Model) renderSettingRow(it ConfigItem, focused bool, labelW, w int) stri
 		val = it.display()
 		valStyle = lipgloss.NewStyle().Foreground(t.Text)
 	case ConfigAction:
-		val = "abrir ›"
+		val = i18n.T(i18n.SetOpenArrow)
 		if it.Value != "" {
 			val = it.Value + " ›"
 		}
@@ -296,15 +297,15 @@ func (m Model) renderSettingDetail(w int) []string {
 	if ok {
 		switch it.Kind {
 		case ConfigCycle, ConfigToggle, ConfigNumber, ConfigInput:
-			def = "padrão: " + it.displayOf(it.Default)
+			def = i18n.T(i18n.SetDefaultLabel) + it.displayOf(it.Default)
 			if it.Kind == ConfigToggle {
-				def = "padrão: " + onOffLabel[it.Default]
+				def = i18n.T(i18n.SetDefaultLabel) + onOffLabels()[it.Default]
 			}
 			if it.modified() {
-				def += " · • alterado, r restaura"
+				def += i18n.T(i18n.SetChanged)
 			}
 		case ConfigInfo:
-			def = "só leitura"
+			def = i18n.T(i18n.SetReadOnly)
 		}
 	}
 	if def != "" {
@@ -317,7 +318,7 @@ func (m Model) renderSettingDetail(w int) []string {
 	case m.set.editing && m.set.editErr != "":
 		msg = lipgloss.NewStyle().Foreground(t.Error).Render(truncate("✗ "+m.set.editErr, w))
 	case m.set.editing:
-		msg = lipgloss.NewStyle().Foreground(t.Muted).Render(truncate("⏎ salva · Esc cancela", w))
+		msg = lipgloss.NewStyle().Foreground(t.Muted).Render(truncate(i18n.T(i18n.SetEditHint), w))
 	case m.set.flashErr:
 		msg = lipgloss.NewStyle().Foreground(t.Error).Render(truncate("✗ "+m.set.flash, w))
 	case m.set.flash != "":
@@ -353,12 +354,12 @@ func renderKeyed(l string, inKey bool) (string, bool) {
 }
 
 // settingsSample is the prose the theme preview draws.
-const settingsSample = "## Amostra\n\nTexto com **negrito**, *itálico*, `código` e um [[link]].\n\n- [ ] uma tarefa\n- [x] uma feita\n\n> [!note] Nota\n> Um destaque."
+func settingsSample() string { return i18n.T(i18n.SetSample) }
 
 // renderThemeSample draws the sample with the prose renderer, cut to n
 // lines (pure: no I/O).
 func (m Model) renderThemeSample(w, n int) []string {
-	s, _, _ := renderMarkdown(settingsSample, max(10, w-2), proseOpts{})
+	s, _, _ := renderMarkdown(settingsSample(), max(10, w-2), proseOpts{})
 	lines := strings.Split(strings.TrimRight(s, "\n"), "\n")
 	for len(lines) > 0 && strings.TrimSpace(stripAnsi(lines[0])) == "" {
 		lines = lines[1:]

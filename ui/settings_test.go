@@ -9,6 +9,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/vinizap/lumi/tui-client/config"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"github.com/vinizap/lumi/tui-client/theme"
 )
 
@@ -308,4 +309,45 @@ func TestSettingsMouseAndNarrow(t *testing.T) {
 			}
 		}
 	}
+}
+
+// TestSettingsLanguageLive: Idioma / Language cycles Automático →
+// Português (Brasil) → English, saves `language:` and the screen
+// switches language at once.
+func TestSettingsLanguageLive(t *testing.T) {
+	t.Cleanup(func() {
+		i18n.Set(i18n.PtBR)
+		c := config.Load()
+		c.Language = config.LanguageAuto
+		_ = c.Save()
+	})
+	m := settingsAt(t, 100, 30)
+	m = keys(t, m, "j", "j")
+	if focused(m).Key != "language" {
+		t.Fatalf("row %s", focused(m).Key)
+	}
+	m = keys(t, m, "l")
+	if config.Load().Language != config.LanguagePtBR || !strings.Contains(stripAnsi(m.View()), "Ajustes") {
+		t.Fatalf("pt-BR: %q", config.Load().Language)
+	}
+	m = keys(t, m, "l")
+	v := stripAnsi(m.View())
+	if config.Load().Language != config.LanguageEn || i18n.Current() != i18n.En {
+		t.Fatalf("en not saved/applied: %q", config.Load().Language)
+	}
+	for _, want := range []string{"Settings", "General", "When lumi opens", "saved · Idioma / Language: English"} {
+		if !strings.Contains(v, want) {
+			t.Fatalf("English screen lacks %q:\n%s", want, v)
+		}
+	}
+	if focused(m).Key != "language" {
+		t.Fatal("the cursor stays on the row")
+	}
+}
+
+func TestSettingsEnglishGoldens(t *testing.T) {
+	withLang(t, i18n.En)
+	m := settingsAt(t, 100, 30)
+	golden(t, "settings-en-geral-100x30", m.View())
+	golden(t, "settings-en-aparencia-100x30", keys(t, m, "2").View())
 }

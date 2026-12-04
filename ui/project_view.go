@@ -24,7 +24,6 @@ package ui
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/vinizap/lumi/tui-client/i18n"
 	"io/fs"
 	"os"
 	"path"
@@ -39,6 +38,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/vinizap/lumi/tui-client/filesystem"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"github.com/vinizap/lumi/tui-client/theme"
 )
 
