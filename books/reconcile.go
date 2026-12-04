@@ -5,6 +5,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/vinizap/lumi/tui-client/i18n"
 )
 
 // RemoteVault is the slice of a `GET /api/vaults` row that dedupe needs.
@@ -31,10 +33,10 @@ type Banner struct {
 	Others      []string
 }
 
-// Text renders the banner in pt-BR, as the spec words it.
+// Text renders the banner in the interface language (pt-BR as the spec
+// words it).
 func (b Banner) Text() string {
-	return "Este livro também está em " + strings.Join(hosts(b.Others), ", ") +
-		". Ele sincroniza por " + host(b.BoundServer) + "."
+	return i18n.T(i18n.CliBannerAlsoOn, strings.Join(hosts(b.Others), ", "), host(b.BoundServer))
 }
 
 // ReconcileResult reports what Reconcile changed.

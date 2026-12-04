@@ -1,5 +1,7 @@
 package books
 
+import "github.com/vinizap/lumi/tui-client/i18n"
+
 // Sync status per book — SPEC-LIVROS §4. Status is a pure function of the
 // book, its account's feed, the catch-up loop, the editor session and the
 // account's REST health, with the spec's fixed precedence:
@@ -20,23 +22,24 @@ const (
 	StateUpToDate              // Atualizado / Up to date
 )
 
-// Label returns the short pt-BR UI label (lowercase, as the TUI shows it).
+// Label returns the short UI label in the interface language (lowercase,
+// as the TUI shows it).
 func (s State) Label() string {
 	switch s {
 	case StateLocal:
-		return "não ligado"
+		return i18n.T(i18n.CliStateLocal)
 	case StateSignIn:
-		return "precisa entrar"
+		return i18n.T(i18n.CliStateSignIn)
 	case StateError:
-		return "erro"
+		return i18n.T(i18n.CliStateError)
 	case StateOffline:
-		return "offline"
+		return i18n.T(i18n.CliStateOffline)
 	case StateSyncing:
-		return "sincronizando"
+		return i18n.T(i18n.CliStateSyncing)
 	case StateReadOnly:
-		return "somente leitura"
+		return i18n.T(i18n.CliStateReadOnly)
 	default:
-		return "atualizado"
+		return i18n.T(i18n.CliStateUpToDate)
 	}
 }
 
@@ -156,10 +159,10 @@ func BookStatus(in StatusInput) Status {
 	}
 	// 3. Erro
 	if b.VaultID == "" {
-		return Status{State: StateError, Reason: "ligação incompleta"}
+		return Status{State: StateError, Reason: i18n.T(i18n.CliReasonIncomplete)}
 	}
 	if in.Revoked {
-		reason := "sem acesso a este livro"
+		reason := i18n.T(i18n.CliReasonNoAccess)
 		if in.RevokeReason != "" {
 			reason += " (" + in.RevokeReason + ")"
 		}
@@ -169,7 +172,7 @@ func BookStatus(in StatusInput) Status {
 		return Status{State: StateError, Reason: in.CatchUp.Reason}
 	}
 	if in.Rest.Failures >= ErrorThreshold {
-		return Status{State: StateError, Reason: "o servidor está respondendo com erro"}
+		return Status{State: StateError, Reason: i18n.T(i18n.CliReasonServerErrors)}
 	}
 	// 4. Offline: any feed state other than open — including `disabled`
 	// (server without /api/events): with no feed and no polling the client
