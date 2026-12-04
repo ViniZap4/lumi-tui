@@ -970,6 +970,7 @@ func (m Model) onSettingsReload(msg settingsReloadMsg) (tea.Model, tea.Cmd) {
 	m.previewHidden, m.searchType = !cfg.ShowPreview, cfg.SearchType
 	m.mo.setReduced(cfg.ReduceMotion)
 	m.applyTheme(cfg)
+	i18n.Apply(cfg.Language)
 	m.applyEditorSettings()
 	var cmds []tea.Cmd
 	if cfg.Mouse != m.mouseOn {
