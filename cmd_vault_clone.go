@@ -44,21 +44,21 @@ func parseCloneArgs(args []string) (cloneOpts, error) {
 			return cloneOpts{}, errCloneHelp
 		case "--server":
 			if i+1 >= len(args) {
-				return opts, fmt.Errorf("--server requires a value")
+				return opts, errors.New(i18n.T(i18n.CliErrServerNeedsValue))
 			}
 			opts.Server = args[i+1]
 			i += 2
 			continue
 		case "--slug":
 			if i+1 >= len(args) {
-				return opts, fmt.Errorf("--slug requires a value")
+				return opts, errors.New(i18n.T(i18n.CliErrSlugNeedsValue))
 			}
 			opts.Slug = args[i+1]
 			i += 2
 			continue
 		case "--name":
 			if i+1 >= len(args) {
-				return opts, fmt.Errorf("--name requires a value")
+				return opts, errors.New(i18n.T(i18n.CliErrNameNeedsValue))
 			}
 			opts.Name = args[i+1]
 			i += 2
@@ -69,7 +69,7 @@ func parseCloneArgs(args []string) (cloneOpts, error) {
 			continue
 		default:
 			if strings.HasPrefix(a, "-") {
-				return opts, fmt.Errorf("unknown flag %q", a)
+				return opts, fmt.Errorf(i18n.T(i18n.CliErrUnknownFlagQ), a)
 			}
 			positional = append(positional, a)
 			i++
@@ -103,23 +103,23 @@ func parseCloneArgs(args []string) (cloneOpts, error) {
 		// Allow --server/--slug to override the embedded form if they
 		// disagree — we'd rather fail than silently pick.
 		if opts.Server != "" && opts.Server != s {
-			return opts, fmt.Errorf("--server %q conflicts with positional %q", opts.Server, s)
+			return opts, fmt.Errorf(i18n.T(i18n.CliErrServerConflicts), opts.Server, s)
 		}
 		if opts.Slug != "" && opts.Slug != sl {
-			return opts, fmt.Errorf("--slug %q conflicts with positional %q", opts.Slug, sl)
+			return opts, fmt.Errorf(i18n.T(i18n.CliErrSlugConflicts), opts.Slug, sl)
 		}
 		opts.Server = s
 		opts.Slug = sl
 		opts.Path = positional[1]
 	default:
-		return opts, fmt.Errorf("unexpected extra arguments: %v", positional[2:])
+		return opts, fmt.Errorf(i18n.T(i18n.CliErrExtraArgs), positional[2:])
 	}
 
 	if opts.Server == "" {
-		return opts, fmt.Errorf("server URL is required (positional <url>/<slug> or --server)")
+		return opts, errors.New(i18n.T(i18n.CliErrServerRequired))
 	}
 	if opts.Slug == "" {
-		return opts, fmt.Errorf("vault slug is required (positional <url>/<slug> or --slug)")
+		return opts, errors.New(i18n.T(i18n.CliErrSlugRequired))
 	}
 	return opts, nil
 }
@@ -132,15 +132,15 @@ var errCloneHelp = errors.New("vault clone: help requested")
 func splitServerAndSlug(combined string) (string, string, error) {
 	idx := strings.LastIndex(combined, "/")
 	if idx < 0 {
-		return "", "", fmt.Errorf("expected `<server-url>/<slug>`, got %q", combined)
+		return "", "", fmt.Errorf(i18n.T(i18n.CliErrExpectedURLSlug), combined)
 	}
 	server := combined[:idx]
 	slug := combined[idx+1:]
 	if !strings.HasPrefix(server, "http://") && !strings.HasPrefix(server, "https://") {
-		return "", "", fmt.Errorf("server URL must start with http:// or https://, got %q", combined)
+		return "", "", fmt.Errorf(i18n.T(i18n.CliErrURLScheme), combined)
 	}
 	if slug == "" {
-		return "", "", fmt.Errorf("slug is empty in %q", combined)
+		return "", "", fmt.Errorf(i18n.T(i18n.CliErrSlugEmpty), combined)
 	}
 	return server, slug, nil
 }
@@ -149,7 +149,7 @@ func splitServerAndSlug(combined string) (string, string, error) {
 func runVaultCloneCmd(args []string, stdout, stderr io.Writer) int {
 	args, accountFlag, aerr := splitAccountFlag(args)
 	if aerr != nil {
-		fmt.Fprintf(stderr, "Error: %v\n", aerr)
+		fmt.Fprintf(stderr, i18n.T(i18n.CliErrorV), aerr)
 		return 64
 	}
 	opts, err := parseCloneArgs(args)
@@ -158,7 +158,7 @@ func runVaultCloneCmd(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprint(stdout, cloneUsage())
 			return 0
 		}
-		fmt.Fprintf(stderr, "Error: %v\n\n", err)
+		fmt.Fprintf(stderr, i18n.T(i18n.CliErrorV2), err)
 		fmt.Fprint(stderr, cloneUsage())
 		return 64
 	}
@@ -170,14 +170,14 @@ func runVaultCloneCmd(args []string, stdout, stderr io.Writer) int {
 	}
 	if acc.IsExpired() {
 		fmt.Fprintf(stderr,
-			"Error: account token for %s is expired. Run 'lumi login %s' to refresh.\n",
+			i18n.T(i18n.CliErrTokenExpired),
 			opts.Server, opts.Server)
 		return 1
 	}
 
 	client, err := account.NewClient(opts.Server)
 	if err != nil {
-		fmt.Fprintf(stderr, "Error: %v\n", err)
+		fmt.Fprintf(stderr, i18n.T(i18n.CliErrorV), err)
 		return 1
 	}
 	client.SetToken(acc.Token)
@@ -191,7 +191,7 @@ func runVaultCloneCmd(args []string, stdout, stderr io.Writer) int {
 	}
 	absTarget, err := filepath.Abs(targetPath)
 	if err != nil {
-		fmt.Fprintf(stderr, "Error: resolve %q: %v\n", targetPath, err)
+		fmt.Fprintf(stderr, i18n.T(i18n.CliErrResolve), targetPath, err)
 		return 1
 	}
 
@@ -201,7 +201,7 @@ func runVaultCloneCmd(args []string, stdout, stderr io.Writer) int {
 		Client: client, Server: opts.Server, Account: acc.Username,
 		Slug: opts.Slug, Path: absTarget, Name: opts.Name, Force: opts.Force,
 		OnStart: func(_ account.RemoteVault, total int) {
-			fmt.Fprintf(stdout, "Cloning %d note(s) from %s/%s into %s\n",
+			fmt.Fprintf(stdout, i18n.T(i18n.CliCloneCloning),
 				total, opts.Server, opts.Slug, absTarget)
 		},
 		OnNote: func(_, _ int, rel string, wrote bool) {
@@ -215,7 +215,7 @@ func runVaultCloneCmd(args []string, stdout, stderr io.Writer) int {
 			}
 		},
 		OnFileError: func(rel string, err error) {
-			fmt.Fprintf(stderr, "Warning: attachment %s: %v\n", rel, err)
+			fmt.Fprintf(stderr, i18n.T(i18n.CliWarnAttachment), rel, err)
 		},
 		UpdateBooks: func(fn func(reg *books.Registry) bool) error {
 			updateBooks(stderr, fn)
@@ -229,36 +229,36 @@ func runVaultCloneCmd(args []string, stdout, stderr io.Writer) int {
 	switch bookclone.StageOf(err) {
 	case "":
 		if err != nil {
-			fmt.Fprintf(stderr, "Error: %v\n", err)
+			fmt.Fprintf(stderr, i18n.T(i18n.CliErrorV), err)
 			return 1
 		}
 	case bookclone.StageNotFound:
-		fmt.Fprintf(stderr, "Error: vault slug %q not found at %s (you have %d vault(s) visible).\n",
+		fmt.Fprintf(stderr, i18n.T(i18n.CliErrSlugNotFound),
 			opts.Slug, opts.Server, res.Visible)
 		return 1
 	case bookclone.StageMkdir:
-		fmt.Fprintf(stderr, "Error: create %q: %v\n", absTarget, errors.Unwrap(err))
+		fmt.Fprintf(stderr, i18n.T(i18n.CliErrCreate), absTarget, errors.Unwrap(err))
 		return 1
 	case bookclone.StageVaultsYAML:
-		fmt.Fprintf(stdout, "Wrote %d file(s); skipped %d existing.\n", res.Written, res.Skipped)
+		fmt.Fprintf(stdout, i18n.T(i18n.CliCloneWrote), res.Written, res.Skipped)
 		// Files downloaded fine; registry write failure is reported but
 		// doesn't roll back the disk state — the user can rerun
 		// `lumi vault link` to fix it.
-		fmt.Fprintf(stderr, "Warning: vault registry write failed: %v\n", errors.Unwrap(err))
-		fmt.Fprintf(stderr, "Re-register with: lumi vault link %s --server %s --account %s\n",
+		fmt.Fprintf(stderr, i18n.T(i18n.CliWarnRegistryWrite), errors.Unwrap(err))
+		fmt.Fprintf(stderr, i18n.T(i18n.CliCloneReregister),
 			absTarget, opts.Server, acc.Username)
 		return 2
 	default:
-		fmt.Fprintf(stderr, "Error: %v\n", err)
+		fmt.Fprintf(stderr, i18n.T(i18n.CliErrorV), err)
 		return 1
 	}
-	fmt.Fprintf(stdout, "Wrote %d file(s); skipped %d existing.\n", res.Written, res.Skipped)
+	fmt.Fprintf(stdout, i18n.T(i18n.CliCloneWrote), res.Written, res.Skipped)
 	if f := res.Files; f.Downloaded+f.Skipped+f.Failed > 0 {
-		fmt.Fprintf(stdout, "Attachments: %d downloaded, %d already here, %d failed.\n", f.Downloaded, f.Skipped, f.Failed)
+		fmt.Fprintf(stdout, i18n.T(i18n.CliCloneAttachments), f.Downloaded, f.Skipped, f.Failed)
 	}
-	fmt.Fprintf(stdout, "Registered %q at %s.\n", res.Name, absTarget)
+	fmt.Fprintf(stdout, i18n.T(i18n.CliCloneRegistered), res.Name, absTarget)
 	if res.BaseMisses > 0 {
-		fmt.Fprintf(stderr, "Warning: no sync base recorded for %d note(s); their first push will compare with the server copy.\n", res.BaseMisses)
+		fmt.Fprintf(stderr, i18n.T(i18n.CliCloneNoBase), res.BaseMisses)
 	}
 	if res.Files.Failed > 0 {
 		return 2

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -89,6 +90,7 @@ func TestParseVaultLinkArgsHelp(t *testing.T) {
 // ~/.config/lumi/vaults.yaml. Asserts that the directory was registered
 // and that the row is loadable via the same package's reader.
 func TestRunVaultLinkCmdHappyPath(t *testing.T) {
+	withLang(t, i18n.En) // asserts the English copy
 	// `account.VaultsPath` resolves via os.UserHomeDir(). Redirect HOME
 	// for the duration of the test so vaults.yaml lands in our tempdir.
 	tmp := t.TempDir()
@@ -137,6 +139,7 @@ func TestRunVaultLinkCmdHappyPath(t *testing.T) {
 }
 
 func TestRunVaultLinkCmdRejectsMissingDir(t *testing.T) {
+	withLang(t, i18n.En) // asserts the English copy
 	tmp := t.TempDir()
 	t.Setenv("HOME", tmp)
 	var stdout, stderr bytes.Buffer
@@ -150,6 +153,7 @@ func TestRunVaultLinkCmdRejectsMissingDir(t *testing.T) {
 }
 
 func TestRunVaultLinkCmdRejectsRegularFile(t *testing.T) {
+	withLang(t, i18n.En) // asserts the English copy
 	tmp := t.TempDir()
 	t.Setenv("HOME", tmp)
 	file := filepath.Join(tmp, "afile.md")

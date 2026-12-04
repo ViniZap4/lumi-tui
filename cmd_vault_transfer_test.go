@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -167,6 +168,7 @@ func transferTestServer(t *testing.T, transferBody *string, transferCalled *bool
 }
 
 func TestRunVaultTransferCmdHappyPath(t *testing.T) {
+	withLang(t, i18n.En) // asserts the English copy
 	tmp := t.TempDir()
 	t.Setenv("HOME", tmp)
 
@@ -200,6 +202,7 @@ func TestRunVaultTransferCmdHappyPath(t *testing.T) {
 }
 
 func TestRunVaultTransferCmdUsernameNotMember(t *testing.T) {
+	withLang(t, i18n.En) // asserts the English copy
 	tmp := t.TempDir()
 	t.Setenv("HOME", tmp)
 
@@ -258,6 +261,7 @@ func TestRunVaultTransferCmdRefusesWithoutYesNonTTY(t *testing.T) {
 // TestRunVaultTransferCmdInteractiveConfirm forces the TTY branch via
 // the stdinIsTerminal seam and drives the y/N prompt from a reader.
 func TestRunVaultTransferCmdInteractiveConfirm(t *testing.T) {
+	withLang(t, i18n.En) // asserts the English copy
 	tmp := t.TempDir()
 	t.Setenv("HOME", tmp)
 
@@ -309,6 +313,7 @@ func TestRunVaultTransferCmdInteractiveConfirm(t *testing.T) {
 }
 
 func TestRunVaultTransferCmdAlreadyOwner(t *testing.T) {
+	withLang(t, i18n.En) // asserts the English copy
 	tmp := t.TempDir()
 	t.Setenv("HOME", tmp)
 
@@ -348,6 +353,7 @@ func TestRunVaultTransferCmdMissingAccount(t *testing.T) {
 }
 
 func TestDescribeTransferError(t *testing.T) {
+	withLang(t, i18n.En) // asserts the English copy
 	forbidden := &account.APIError{Status: 403, Code: "forbidden"}
 	if got := describeTransferError(forbidden); !strings.Contains(got, "owner") {
 		t.Errorf("403 mapping = %q, want owner-only message", got)

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"os"
 	"path/filepath"
 	"strings"
@@ -41,6 +42,7 @@ func seedTwoVaults(t *testing.T) (string, string, string, string) {
 }
 
 func TestRunVaultUnlinkByID(t *testing.T) {
+	withLang(t, i18n.En) // asserts the English copy
 	id1, _, id2, _ := seedTwoVaults(t)
 
 	var stdout, stderr bytes.Buffer
@@ -103,6 +105,7 @@ func TestRunVaultUnlinkByRelativePath(t *testing.T) {
 }
 
 func TestRunVaultUnlinkNotFoundExits2(t *testing.T) {
+	withLang(t, i18n.En) // asserts the English copy
 	seedTwoVaults(t)
 	var stdout, stderr bytes.Buffer
 	code := runVaultUnlinkCmd([]string{"deadbeef-0000-4000-8000-000000000000"}, &stdout, &stderr)

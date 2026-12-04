@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -131,6 +132,7 @@ func TestRunVaultCopyCmdHappyPath(t *testing.T) {
 }
 
 func TestRunVaultCopyCmdRecipientNotFound(t *testing.T) {
+	withLang(t, i18n.En) // asserts the English copy
 	tmp := t.TempDir()
 	t.Setenv("HOME", tmp)
 
@@ -168,6 +170,7 @@ func TestRunVaultCopyCmdForbidden(t *testing.T) {
 }
 
 func TestRunVaultCopyCmdSlugNotFound(t *testing.T) {
+	withLang(t, i18n.En) // asserts the English copy
 	tmp := t.TempDir()
 	t.Setenv("HOME", tmp)
 
