@@ -165,14 +165,6 @@ func (m Model) overlayToast(content string) string {
 	if toastW+2 > m.width {
 		return content
 	}
-	// slides in from the right edge
-	slide := 0
-	if a, _ := m.mo.get(animToast); a.active {
-		slide = int((1 - a.value(0, 1.2)) * float64(toastW+2))
-		if slide > 0 {
-			toast = truncateToVisualWidth(toast, max(0, toastW-slide))
-		}
-	}
 
 	lines := strings.Split(content, "\n")
 	if len(lines) < 2 {
@@ -184,7 +176,7 @@ func (m Model) overlayToast(content string) string {
 	lineRunes := []rune(stripAnsi(lines[row]))
 	lineW := len(lineRunes)
 
-	startCol := m.width - toastW - 1 + max(0, slide)
+	startCol := m.width - toastW - 1
 	if startCol < 0 {
 		startCol = 0
 	}

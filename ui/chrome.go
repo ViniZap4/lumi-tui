@@ -201,7 +201,7 @@ func (m Model) renderLegendRow() string {
 		n := lipgloss.NewStyle().Foreground(mutedColor).Render(fmt.Sprintf("   %d/%d · ⏎ keep · Esc clear", len(m.items), len(m.allItems)))
 		return padVisual(label+val+caret+n, m.width)
 	}
-	if m.floatExp && m.viewMode != ViewConfig && m.overlaySettled() && m.acct == nil && !m.showPalette && !m.showHelp {
+	if m.floatExp && m.viewMode != ViewConfig && m.acct == nil && !m.showPalette && !m.showHelp {
 		// the overlay's own footer carries the legend (float_mouse.go)
 		return padVisual("", m.width)
 	}
@@ -216,12 +216,6 @@ func (m Model) renderLegendRow() string {
 		return renderLegendLine(hintLegend, m.width)
 	}
 	return renderLegendLine(legendFor(m.legendContext(), m.pendingInput()), m.width)
-}
-
-// overlaySettled: the floating explorer is fully open (its footer shows).
-func (m Model) overlaySettled() bool {
-	a, ok := m.mo.get(animOverlay)
-	return !ok || a.value(0, 1) >= 1 || !a.active
 }
 
 func (m Model) modeName() string {
@@ -396,17 +390,10 @@ func (m Model) renderStatusLine() string {
 	return padVisual(l+strings.Repeat(" ", gap)+r, m.width)
 }
 
-// renderModePill is the mode pill; on a mode change its width morphs
-// from the old label's to the new one's (spring), the label clipped or
-// padded inside it.
+// renderModePill is the mode pill; a mode change swaps it at once.
 func (m Model) renderModePill() string {
 	t := theme.Current
 	label := " " + m.modeName() + " "
-	if a, ok := m.mo.get(animPill); ok && a.active && m.mo.pillFrom != "" {
-		from := runewidth.StringWidth(" " + m.mo.pillFrom + " ")
-		w := max(3, lerp(from, runewidth.StringWidth(label), a.value(0, 1.15)))
-		label = runewidth.FillRight(runewidth.Truncate(label, w, ""), w)
-	}
 	return lipgloss.NewStyle().Foreground(t.Background).Background(m.modeTint()).Bold(true).Render(label)
 }
 

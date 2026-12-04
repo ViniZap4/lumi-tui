@@ -43,21 +43,15 @@ func (m Model) bookName() string {
 	return n
 }
 
-// syncGlyph is the book state dot, alive: it breathes (braille) while
-// syncing and pulses right after a remote change.
+// syncGlyph is the book state dot: static in every state (DESIGN-
+// LANGUAGE §8.5, TUI column), lit in accent for one beat right after a
+// remote change.
 func (m Model) syncGlyph(st books.State) string {
-	g := st.Glyph()
 	style := lipgloss.NewStyle().Foreground(stateColor(st))
-	if st == books.StateSyncing {
-		if b := m.mo.breatheGlyph(); b != "" {
-			g = b
-		}
-	}
-	if a, _ := m.mo.get(animPulse); a.active && a.pos > 0.15 {
-		g = "◉"
+	if m.mo.lit(beatSync) {
 		style = style.Foreground(theme.Current.Accent).Bold(true)
 	}
-	return style.Render(g)
+	return style.Render(st.Glyph())
 }
 
 // renderHome paints the empty book view (HOME2, owner 2026-12-03: the

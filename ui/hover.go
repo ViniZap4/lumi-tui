@@ -27,7 +27,6 @@ const hoverMaxLines = 40
 func (m Model) openHover(p *notePane, l noteLink) (Model, tea.Cmd) {
 	if l.external {
 		m.hover = &hoverCard{url: l.target, from: p}
-		m.mo.to(animHover, 0, 1)
 		return m, nil
 	}
 	n := p.buf.note
@@ -39,7 +38,6 @@ func (m Model) openHover(p *notePane, l noteLink) (Model, tea.Cmd) {
 		return m, nil
 	}
 	m.hover = &hoverCard{note: n, anchor: l.anchor, from: p}
-	m.mo.to(animHover, 0, 1) // the link grows into its card
 	return m, nil
 }
 
@@ -95,11 +93,7 @@ func (m Model) hoverOpen(how string) (tea.Model, tea.Cmd) {
 func (m Model) renderHover(base string) string {
 	h := m.hover
 	t := theme.Current
-	w := min(72, m.width-6)
-	if a, _ := m.mo.get(animHover); a.active {
-		w = lerp(24, w, a.value(0, 1.1))
-	}
-	w = max(24, w)
+	w := max(24, min(72, m.width-6))
 	dim := lipgloss.NewStyle().Foreground(t.TextDim)
 	var b strings.Builder
 	if h.url != "" {

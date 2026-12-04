@@ -139,12 +139,13 @@ func (cd card) contains(x, y int) bool {
 	return x >= bx && x < bx+bw && y >= by && y < by+bh
 }
 
-// spinner is the alive motion glyph for work in progress (braille
-// breathing; a static ellipsis with reduced motion).
+// spinner is the wait glyph for work in progress: a blank cell for the
+// first 300 ms (a quick answer shows no spinner), then braille frames;
+// a static ellipsis with reduced motion.
 func (m Model) spinner() string {
-	g := m.mo.breatheGlyph()
+	g := m.mo.spinGlyph()
 	if g == "" {
-		g = "…"
+		return " "
 	}
 	return lipgloss.NewStyle().Foreground(theme.Current.Info).Render(g)
 }

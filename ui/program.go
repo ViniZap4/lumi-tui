@@ -35,6 +35,6 @@ func ProgramOptionsTap(in io.Reader, out *os.File, tap func([]byte)) []tea.Progr
 	return opts
 }
 
-// Animating reports whether a frame tick is wanted (a spring moves or a
-// dot breathes). Tests use it to know when the screen has settled.
+// Animating reports whether a timer is wanted (a short highlight or a
+// wait spinner). Tests use it to know when the screen has settled.
 func (m Model) Animating() bool { return m.mo.busy() }

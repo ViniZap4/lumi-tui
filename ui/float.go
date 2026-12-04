@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"math"
 	"path/filepath"
 	"strings"
 
@@ -53,44 +52,24 @@ func (m Model) explorerFrame() (Model, rect) {
 	return inner, rect{r.x + 1, r.y + 1, inner.width, max(1, r.h-3)}
 }
 
-// openOverlay shows the overlay (files level) and starts its springs.
+// openOverlay shows the overlay (files level), drawn at once.
 func (m *Model) openOverlay() {
-	wasOpen := m.floatExp
 	m.floatExp = true
 	m.bk = nil
-	if !wasOpen {
-		from := math.NaN()
-		if a, ok := m.mo.get(animOverlay); ok && a.pos < 0.05 {
-			from = 0
-		}
-		m.mo.to(animOverlay, from, 1)
-	}
-	m.startReveal()
 }
 
-// closeOverlay hides it; it keeps shrinking away on screen while keys
-// already go to the view underneath.
+// closeOverlay hides it, at once.
 func (m *Model) closeOverlay() {
 	m.floatExp = false
 	m.bk = nil
 	m.ctxMenu = nil
 	m.filterTyping = false
 	m.treePrefix, m.count = "", ""
-	m.mo.to(animOverlay, math.NaN(), 0)
 }
 
-// flashTitle: the note just opened from the explorer flashes its title
-// accent once (DESIGN-LANGUAGE §6.10 row 3, TUI column).
-func (m *Model) flashTitle() { m.mo.to(animTitle, 1, 0) }
-
-// startReveal staggers the explorer rows in again.
-func (m *Model) startReveal() {
-	if m.mo == nil {
-		return
-	}
-	m.mo.revealDir = m.currentDir
-	m.mo.to(animReveal, 0, 1)
-}
+// flashTitle: the note just opened from the explorer shows its title
+// in accent for one short beat (DESIGN-LANGUAGE §6.10 row 3, TUI).
+func (m *Model) flashTitle() { m.mo.flash(beatTitle) }
 
 // openFloatExplorer opens the overlay at the focused note's folder
 // (or where the explorer last was, on the empty home).
@@ -195,16 +174,9 @@ func (m Model) updateFloatExplorer(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return nm, cmd
 }
 
-// renderFloatExplorer draws the overlay over base. While the overlay
-// spring runs, the box grows from (or shrinks to) its centre: the
-// content is clipped around the centre and re-bordered.
+// renderFloatExplorer draws the overlay over base.
 func (m Model) renderFloatExplorer(base string) string {
-	s := 1.0
-	if m.mo != nil {
-		a, _ := m.mo.get(animOverlay)
-		s = a.value(0, 1)
-	}
-	if s <= 0.02 {
+	if !m.floatExp {
 		return base
 	}
 	r := m.overlayRect()
@@ -223,39 +195,16 @@ func (m Model) renderFloatExplorer(base string) string {
 		content += "\n" + foot
 	}
 	lines := strings.Split(fitHeight(content, ih), "\n")
-	cw, ch := iw, ih
-	if s < 1 {
-		cw = max(1, lerp(min(10, iw), iw, s))
-		ch = max(1, lerp(min(2, ih), ih, s))
-		top, left := (ih-ch)/2, (iw-cw)/2
-		clip := make([]string, ch)
-		for i := range clip {
-			clip[i] = cutVisual(padVisual(lines[top+i], iw), left, left+cw)
-		}
-		lines = clip
-	}
 	for i := range lines {
-		lines[i] = padVisual(lines[i], cw)
+		lines[i] = padVisual(lines[i], iw)
 	}
 	border := theme.Current.Accent
 	box := lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(border).
 		Background(theme.Current.Background).Render(strings.Join(lines, "\n"))
-	x := r.x + (iw-cw)/2
-	y := r.y + (ih-ch)/2
-	out := overlayBox(base, box, x, y, m.width)
-	if m.ctxMenu != nil && s >= 1 {
+	out := overlayBox(base, box, r.x, r.y, m.width)
+	if m.ctxMenu != nil {
 		mb, mr := m.ctxMenuBox()
 		out = overlayBox(out, mb, mr.x, mr.y, m.width)
 	}
 	return out
-}
-
-// revealRows is how many list rows the stagger has revealed so far
-// (all of them when settled).
-func (m Model) revealRows(rows int) int {
-	a, ok := m.mo.get(animReveal)
-	if !ok || !a.active {
-		return rows + 1<<20
-	}
-	return int(a.value(0, 1)*float64(rows)*1.4) + 1
 }

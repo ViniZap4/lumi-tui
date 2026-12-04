@@ -43,18 +43,14 @@ func (m Model) layoutRects() map[*notePane]rect {
 	return out
 }
 
-// childRects splits r between n's children: equal shares, except a
-// pane that is sliding open (motion), which grows from zero to its
-// share. Side by side children leave a 1-column separator.
+// childRects splits r between n's children in equal shares. Side by
+// side children leave a 1-column separator.
 func (m Model) childRects(n *layoutNode, r rect) []rect {
 	k := len(n.kids)
 	weights := make([]float64, k)
 	total := 0.0
-	for i, c := range n.kids {
+	for i := range n.kids {
 		weights[i] = 1
-		if a, ok := m.mo.get(animSplit); ok && a.active && c.dir == 0 && c.pane == m.mo.splitPane {
-			weights[i] = a.value(0.02, 1)
-		}
 		total += weights[i]
 	}
 	out := make([]rect, k)
@@ -98,15 +94,6 @@ func (m Model) renderWorkspace() string {
 		return ""
 	}
 	full := rect{0, 0, m.width, m.contentHeight()}
-	if zp, zr, ok := m.zoomFrame(); ok {
-		// the zoomed pane grows over (or shrinks back into) the layout
-		z := m.ws.zoom
-		m.ws.zoom = nil
-		base := strings.Join(m.renderNode(m.ws.root, full), "\n")
-		m.ws.zoom = z
-		box := strings.Join(m.renderPane(zp, zr.w, zr.h, zr.x == 0 && zr.y == 0), "\n")
-		return overlayBox(base, box, zr.x, zr.y, m.width)
-	}
 	if z := m.zoomed(); z != nil {
 		return strings.Join(m.renderPane(z, full.w, full.h, true), "\n")
 	}
@@ -207,7 +194,7 @@ func (m Model) renderPane(p *notePane, w, h int, origin bool) []string {
 	ts := lipgloss.NewStyle().Bold(true).Foreground(t.TextDim)
 	if focused {
 		ts = ts.Foreground(t.Primary)
-		if a, ok := m.mo.get(animTitle); ok && a.active && a.pos > 0.35 {
+		if m.mo.lit(beatTitle) {
 			ts = ts.Foreground(t.Accent) // just opened from the explorer
 		}
 	}

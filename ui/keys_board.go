@@ -466,7 +466,6 @@ func (m Model) updateCanvas(key string) (tea.Model, tea.Cmd) {
 				abs := filepath.Join(m.rootDir, filepath.FromSlash(r.File))
 				if n, err := filesystem.ReadNote(abs); err == nil && pathIsInsideVault(m.rootDir, abs) {
 					m.hover = &hoverCard{note: n, anchor: strings.TrimPrefix(r.Subpath, "#"), from: p}
-					m.mo.to(animHover, 0, 1)
 					return m, nil
 				}
 			case r.URL != "":

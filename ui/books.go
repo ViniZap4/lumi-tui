@@ -49,7 +49,7 @@ func (m Model) onBooksChanged() (tea.Model, tea.Cmd) {
 	if v, ok := m.bookMgr.View(m.activeBookID); ok && v.MirrorGen != m.lastMirrorGen {
 		// The feed pulled server changes into this folder.
 		m.lastMirrorGen = v.MirrorGen
-		m.mo.to(animPulse, 1, 0) // the sync dot pulses
+		m.mo.flash(beatSync) // the sync dot lights once
 		cmds = append(cmds, m.loadItems)
 		if m.showNav {
 			cmds = append(cmds, m.loadNavItems)

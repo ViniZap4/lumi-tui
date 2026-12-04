@@ -46,23 +46,14 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return nm, cmd
 }
 
-// afterUpdate runs after every message: remembers the focused note,
-// starts the mode pill morph when the mode changed and tells the
-// motion whether the active book is syncing (the breathing dot).
+// afterUpdate runs after every message: remembers the focused note and
+// tells the motion whether a card waits on work (the spinner).
 func (m *Model) afterUpdate() {
 	m.noteRemembered()
 	if m.mo == nil {
 		return
 	}
-	if mode := m.modeName(); mode != m.mo.pillMode {
-		if m.mo.pillMode != "" {
-			m.mo.pillFrom = m.mo.pillMode
-			m.mo.to(animPill, 0, 1)
-		}
-		m.mo.pillMode = mode
-	}
-	m.mo.syncing = m.bookState() == books.StateSyncing
-	m.mo.spinning = m.spinnerWanted()
+	m.mo.setSpinning(m.spinnerWanted())
 }
 
 // bookState is the active book's state (StateLocal without one).
@@ -136,10 +127,6 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.cursor < 0 {
 				m.cursor = 0
 			}
-		}
-		// the rows stagger in whenever the overlay shows a new folder
-		if m.floatExp && m.mo != nil && msg.dir != m.mo.revealDir {
-			m.startReveal()
 		}
 		return m, nil
 

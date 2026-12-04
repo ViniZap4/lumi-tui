@@ -7,63 +7,43 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/harmonica"
 )
 
-// Motion (SPEC-PARTE2 §1, "the app should feel alive"), terminal-native:
-// harmonica springs stepped by a frame tick that runs only while
-// something moves. Idle means no tick at all (zero CPU). Keys are never
-// queued behind an animation: every animated value is render-only
-// state, Update applies key effects at once and the next frame simply
-// draws the spring a step closer to where the state already is.
+// Motion, terminal-native and calm (owner 2026-12-04: "less
+// exaggerated animations"). A terminal redraws in whole cells, so
+// multi-frame slides, growing boxes and staggered rows read as flicker,
+// not as life. The TUI therefore draws every state change at once and
+// keeps only what carries meaning:
 //
-//	overlay   the floating explorer grows from the centre / shrinks away
-//	reveal    explorer rows stagger in on open and on every folder change
-//	split     a new pane slides open from zero width
-//	toast     toasts slide in from the right edge
-//	pill      the mode pill morphs its width between modes
-//	pulse     the sync dot pulses on a remote change
-//	hover     the K card grows out of the link
-//	breathe   the sync dot breathes (braille) while a book is syncing
-//	title     an opened note's title flashes accent once
+//	title  an opened note's title is accent for one short beat (150 ms)
+//	sync   the sync dot is accent for one beat after a remote change
+//	spin   a braille spinner, only for a real wait (shown after 300 ms)
 //
-// Each value rides one of the five named springs of DESIGN-LANGUAGE
-// §6.1 (animSpring), integrated by harmonica at 60 Hz.
-//
-// Reduce motion (Settings, or NO_MOTION / REDUCE_MOTION in the
-// environment) snaps every value to its target: no frames are scheduled.
-
-const (
-	frameRate     = 60
-	frameInterval = time.Second / frameRate
-	// breatheInterval paces the sync spinner when nothing else moves:
-	// DESIGN-LANGUAGE §8 row 21, braille frames at 80 ms (12.5 fps keeps
-	// the CPU low; it only runs while a book syncs).
-	breatheInterval = 80 * time.Millisecond
-	// breatheEvery: while springs run at 60 fps the spinner advances
-	// every 5th frame (≈ 80 ms).
-	breatheEvery = 5
-	settleEps    = 0.004
-)
+// The sync dot is static while a book syncs (`↻`, DESIGN-LANGUAGE
+// §8.5). Each highlight is one timer, not a frame loop: a beat costs
+// two repaints. Idle schedules nothing (0 wakeups/s, PERF-BUDGETS
+// §3.5). Reduce motion (Settings, or NO_MOTION / REDUCE_MOTION) drops
+// the beats and the spinner frames as well: no timer at all.
 
 // springName is one of the five named springs of DESIGN-LANGUAGE §6.1.
-// The TUI uses harmonica with the doc's ω0 and ζ, so a spring here
-// rises and overshoots like the same spring on the web and the Mac.
+// The TUI animates none of them; the table stays pinned to
+// spec/vectors/motion/springs.json (design_port_test.go) so the shared
+// contract has one copy per client.
 type springName int
 
 const (
-	springSnappy springName = iota // press, small UI, pills
-	springGlide                    // things that travel: panes, zoom
-	springGentle                   // content rising in, rows, views
-	springBouncy                   // things that pop: overlays, toasts, cards
-	springSoft                     // veils, large surfaces
+	springSnappy springName = iota
+	springGlide
+	springGentle
+	springBouncy
+	springSoft
 	springCount
 )
 
-// springTable is §6.1's one table for web, Mac and TUI (mass 1),
-// pinned by spec/vectors/motion/springs.json (design_port_test.go):
-// snappy ζ .794 1.7 % overshoot, glide ζ .732 3.4 %, gentle ζ .930,
-// bouncy ζ .634 7.6 %, soft ζ .898.
+// frameRate is the rate the spring table is checked at (harmonica).
+const frameRate = 60
+
+// springTable is §6.1's one table for web, Mac and TUI (mass 1).
 var springTable = [springCount]struct{ stiffness, damping float64 }{
 	springSnappy: {700, 42},
 	springGlide:  {420, 30},
@@ -72,8 +52,7 @@ var springTable = [springCount]struct{ stiffness, damping float64 }{
 	springSoft:   {150, 22},
 }
 
-// springParams are the table's ω0 = √k (rad/s) and ζ = c / (2√k), the
-// form harmonica takes.
+// springParams are the table's ω0 = √k (rad/s) and ζ = c / (2√k).
 var springParams = func() (out [springCount]struct{ omega, zeta float64 }) {
 	for i, p := range springTable {
 		w := math.Sqrt(p.stiffness)
@@ -86,97 +65,54 @@ func (n springName) String() string {
 	return [...]string{"snappy", "glide", "gentle", "bouncy", "soft"}[n]
 }
 
-// newSprings builds the five springs for a 60 Hz frame step.
-func newSprings() [springCount]harmonica.Spring {
-	var out [springCount]harmonica.Spring
-	for i, p := range springParams {
-		out[i] = harmonica.NewSpring(harmonica.FPS(frameRate), p.omega, p.zeta)
-	}
-	return out
-}
-
-// frameMsg advances the springs by one frame.
-type frameMsg struct{}
-
-// anim is one spring-driven value.
-type anim struct {
-	pos, vel, target float64
-	active           bool
-}
-
-func (a *anim) step(s harmonica.Spring) {
-	if !a.active {
-		return
-	}
-	a.pos, a.vel = s.Update(a.pos, a.vel, a.target)
-	if math.Abs(a.pos-a.target) < settleEps && math.Abs(a.vel) < settleEps*4 {
-		a.pos, a.vel, a.active = a.target, 0, false
-	}
-}
-
-// animKind names an animated value.
-type animKind int
+// beat names a short highlight.
+type beat int
 
 const (
-	animOverlay animKind = iota // floating explorer 0 closed … 1 open
-	animReveal                  // explorer rows 0 … 1 revealed
-	animSplit                   // new pane 0 … 1 of its width
-	animToast                   // toast 0 off-screen … 1 in place
-	animPill                    // mode pill 0 old width … 1 new width
-	animPulse                   // remote change 1 … 0
-	animHover                   // K card 0 … 1 grown
-	animZoom                    // zoomed pane 0 in its rect … 1 full area
-	animTitle                   // opened note's title flash 1 … 0
-	animCount
+	beatTitle beat = iota // the opened note's title
+	beatSync              // the sync dot after a remote change
+	beatCount
 )
 
-// animSpring is the named spring each value rides (§6.10's column
-// "springs / timing").
-var animSpring = [animCount]springName{
-	animOverlay: springBouncy, // the explorer grows from its trigger
-	animReveal:  springGentle, // rows ripple in
-	animSplit:   springGlide,  // a pane unfolds from the divider
-	animToast:   springBouncy, // toasts spring in
-	animPill:    springBouncy, // the mode pill gets a kick
-	animPulse:   springBouncy, // the sync dot takes the hit
-	animHover:   springBouncy, // the K card grows out of the link
-	animZoom:    springGlide,  // the pane expands from its box
-	animTitle:   springSnappy, // the title flashes accent, briefly
+// beatFor is how long each highlight lasts.
+var beatFor = [beatCount]time.Duration{
+	beatTitle: 150 * time.Millisecond,
+	beatSync:  400 * time.Millisecond,
 }
+
+const (
+	// spinDelay: a wait shorter than this shows no spinner at all.
+	spinDelay = 300 * time.Millisecond
+	// spinStep paces the spinner frames (10 fps).
+	spinStep = 100 * time.Millisecond
+)
+
+// frameMsg wakes the model when a beat ends or a spinner steps.
+type frameMsg struct{}
 
 // motion is shared by Model copies (pointer), like the workspace.
 type motion struct {
 	reduced bool
-	springs [springCount]harmonica.Spring
 
-	a [animCount]anim
+	// until is when each beat ends (zero: off).
+	until [beatCount]time.Time
 
-	// splitPane is the pane sliding open (nil when none).
-	splitPane *notePane
-	// zoomPane grows from zoomFrom to the note area (or back).
-	zoomPane *notePane
-	zoomFrom rect
-	// revealDir is the folder whose rows last staggered in.
-	revealDir string
-	// pillFrom is the label the pill morphs away from; pillMode the
-	// mode that is showing now.
-	pillFrom, pillMode string
+	// spinning: a card shows work in progress (clone, sign-in, server
+	// check); spinSince is when it started.
+	spinning  bool
+	spinSince time.Time
 
-	// breathe counts frames while a book syncs (spinner phase).
-	breathe int
-	// syncing is set by the model from the book state.
-	syncing bool
-	// spinning: work in progress on a card (clone, sign-in, server
-	// check) — the spinner breathes like the sync dot.
-	spinning bool
-	// ticking: a frame tick is in flight; at most one at a time.
+	// ticking: a timer is in flight; at most one at a time.
 	ticking bool
-	// frames counts scheduled ticks (tests assert idle = no ticks).
+	// frames counts scheduled timers (tests assert idle = none).
 	frames int
+
+	// now is the clock (tests pin it).
+	now func() time.Time
 }
 
 // motionReducedByEnv reports NO_MOTION / REDUCE_MOTION (any value but
-// "", "0", "false", "off").
+// "", "0", "false", "off", "no").
 func motionReducedByEnv() bool {
 	for _, k := range []string{"NO_MOTION", "REDUCE_MOTION"} {
 		switch strings.ToLower(strings.TrimSpace(os.Getenv(k))) {
@@ -189,10 +125,14 @@ func motionReducedByEnv() bool {
 }
 
 func newMotion(reduced bool) *motion {
-	return &motion{
-		reduced: reduced || motionReducedByEnv(),
-		springs: newSprings(),
+	return &motion{reduced: reduced || motionReducedByEnv(), now: time.Now}
+}
+
+func (mo *motion) clock() time.Time {
+	if mo.now != nil {
+		return mo.now()
 	}
+	return time.Now()
 }
 
 // setReduced applies the setting (env always wins).
@@ -206,128 +146,116 @@ func (mo *motion) setReduced(on bool) {
 	}
 }
 
-// to animates k toward target, starting at from (NaN: where it is).
-// nil-safe: a model without motion has nothing to animate.
-func (mo *motion) to(k animKind, from, target float64) {
+// flash starts beat b (nothing under reduce motion). nil-safe.
+func (mo *motion) flash(b beat) {
+	if mo == nil || mo.reduced {
+		return
+	}
+	mo.until[b] = mo.clock().Add(beatFor[b])
+}
+
+// lit reports whether beat b is showing.
+func (mo *motion) lit(b beat) bool {
+	return mo != nil && !mo.reduced && mo.clock().Before(mo.until[b])
+}
+
+// setSpinning tells the motion whether a card waits on work.
+func (mo *motion) setSpinning(on bool) {
 	if mo == nil {
 		return
 	}
-	a := &mo.a[k]
-	if !math.IsNaN(from) {
-		a.pos, a.vel = from, 0
+	if on && !mo.spinning {
+		mo.spinSince = mo.clock()
 	}
-	a.target = target
-	if mo.reduced || a.pos == target && a.vel == 0 {
-		a.pos, a.vel, a.active = target, 0, false
-		return
-	}
-	a.active = true
+	mo.spinning = on
 }
 
-func (mo *motion) all() []*anim {
-	out := make([]*anim, animCount)
-	for i := range mo.a {
-		out[i] = &mo.a[i]
+// busy: a timer is wanted (a beat shows, or a spinner waits or turns).
+func (mo *motion) busy() bool {
+	if mo == nil || mo.reduced {
+		return false
 	}
-	return out
-}
-
-// get is k's state; ok=false without motion (callers then draw the
-// settled state).
-func (mo *motion) get(k animKind) (anim, bool) {
-	if mo == nil {
-		return anim{}, false
+	if mo.spinning {
+		return true
 	}
-	return mo.a[k], true
-}
-
-// springing: some spring has not settled.
-func (mo *motion) springing() bool {
-	for _, a := range mo.all() {
-		if a.active {
+	now := mo.clock()
+	for _, u := range mo.until {
+		if now.Before(u) {
 			return true
 		}
 	}
 	return false
 }
 
-// busy: a frame is wanted (a spring moves, or the sync dot breathes).
-func (mo *motion) busy() bool {
-	if mo == nil || mo.reduced {
-		return false
-	}
-	return mo.springing() || mo.syncing || mo.spinning
-}
-
-// settle snaps everything to its target.
+// settle ends every beat.
 func (mo *motion) settle() {
 	if mo == nil {
 		return
 	}
-	for _, a := range mo.all() {
-		a.pos, a.vel, a.active = a.target, 0, false
-	}
-	mo.splitPane = nil
-	mo.zoomPane = nil
+	mo.until = [beatCount]time.Time{}
 }
 
-// kick schedules the next frame when something moves and no frame is
-// in flight. nil when idle: that is the "zero ticks when idle" rule.
+// next is how long until something changes on screen (ok=false: never).
+func (mo *motion) next() (time.Duration, bool) {
+	if mo == nil || mo.reduced {
+		return 0, false
+	}
+	now := mo.clock()
+	d, ok := time.Duration(math.MaxInt64), false
+	for _, u := range mo.until {
+		if now.Before(u) {
+			d, ok = min(d, u.Sub(now)), true
+		}
+	}
+	if mo.spinning {
+		wait := spinStep
+		if shown := now.Sub(mo.spinSince); shown < spinDelay {
+			wait = spinDelay - shown
+		}
+		d, ok = min(d, wait), true
+	}
+	return d, ok
+}
+
+// kick schedules the next timer when something will change and no
+// timer is in flight. nil when idle: the "zero wakeups" rule.
 func (mo *motion) kick() tea.Cmd {
-	if mo == nil || mo.ticking || !mo.busy() {
+	if mo == nil || mo.ticking {
+		return nil
+	}
+	d, ok := mo.next()
+	if !ok {
 		return nil
 	}
 	mo.ticking = true
 	mo.frames++
-	d := frameInterval
-	if !mo.springing() {
-		d = breatheInterval
-	}
-	return tea.Tick(d, func(time.Time) tea.Msg { return frameMsg{} })
+	return tea.Tick(max(d, time.Millisecond), func(time.Time) tea.Msg { return frameMsg{} })
 }
 
-// frame advances one step and schedules the next one if needed.
+// frame handles a timer and schedules the next one if needed.
 func (mo *motion) frame() tea.Cmd {
 	if mo == nil {
 		return nil
 	}
 	mo.ticking = false
-	if mo.reduced {
-		mo.settle()
-		return nil
-	}
-	sp := mo.springing()
-	for k := range mo.a {
-		mo.a[k].step(mo.springs[animSpring[k]])
-	}
-	if !mo.a[animSplit].active {
-		mo.splitPane = nil
-	}
-	if !mo.a[animZoom].active {
-		mo.zoomPane = nil
-	}
-	if mo.syncing || mo.spinning {
-		if sp {
-			mo.breathe++ // 60 fps: the spinner advances every 5th frame
-		} else {
-			mo.breathe += breatheEvery
-		}
-	}
 	return mo.kick()
 }
 
-// value is a's current position clamped to [lo, hi].
-func (a anim) value(lo, hi float64) float64 { return math.Max(lo, math.Min(hi, a.pos)) }
+// spinFrames is the wait spinner (braille dots).
+var spinFrames = []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
 
-// lerp interpolates integers.
-func lerp(a, b int, t float64) int { return a + int(math.Round(float64(b-a)*t)) }
-
-// breatheGlyph is the sync spinner frame (braille dots).
-var breatheFrames = []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
-
-func (mo *motion) breatheGlyph() string {
+// spinGlyph is the spinner frame: "" before spinDelay (a short wait
+// shows nothing), a static "…" under reduce motion.
+func (mo *motion) spinGlyph() string {
 	if mo == nil || mo.reduced {
+		return "…"
+	}
+	if !mo.spinning {
 		return ""
 	}
-	return breatheFrames[(mo.breathe/breatheEvery)%len(breatheFrames)]
+	shown := mo.clock().Sub(mo.spinSince)
+	if shown < spinDelay {
+		return ""
+	}
+	return spinFrames[int((shown-spinDelay)/spinStep)%len(spinFrames)]
 }

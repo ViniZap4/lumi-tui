@@ -10,9 +10,8 @@ import (
 // ⤢ button in a pane header or a double-click on the header toggle the
 // focused pane between filling the note area and the exact layout it
 // came from. The other panes are hidden, not closed. Moving to another
-// pane, splitting or closing unzooms first. Not persisted. The pane
-// grows from its rect to the full area (spring); instant under Reduce
-// motion.
+// pane, splitting or closing unzooms first. Not persisted. Instant,
+// with a "zoom" badge in the header.
 
 // zoomButton is the header button (zoom / unzoom).
 const (
@@ -44,27 +43,14 @@ func (m *Model) toggleZoom() {
 		return
 	}
 	p := m.ws.focus
-	from := m.layoutRects()[p]
 	m.ws.zoom = p
-	if m.mo != nil && !m.mo.reduced {
-		m.mo.zoomPane, m.mo.zoomFrom = p, from
-		m.mo.to(animZoom, 0, 1)
-	}
 	m.statusMsg = "zoom: " + paneTitle(p)
 }
 
 // unzoom shows the whole layout again (no-op when not zoomed).
 func (m *Model) unzoom() {
-	p := m.zoomed()
 	if m.ws != nil {
 		m.ws.zoom = nil
-	}
-	if p == nil {
-		return
-	}
-	if m.mo != nil && !m.mo.reduced {
-		m.mo.zoomPane, m.mo.zoomFrom = p, m.layoutRects()[p]
-		m.mo.to(animZoom, 1, 0)
 	}
 }
 
@@ -73,20 +59,6 @@ func paneTitle(p *notePane) string {
 		return p.buf.note.Title
 	}
 	return p.buf.path
-}
-
-// zoomFrame is the zoom animation's pane and rect while it moves.
-func (m Model) zoomFrame() (*notePane, rect, bool) {
-	a, ok := m.mo.get(animZoom)
-	if !ok || !a.active || m.mo.zoomPane == nil || m.ws.nodeOf(m.mo.zoomPane) == nil {
-		return nil, rect{}, false
-	}
-	full := rect{0, 0, m.width, m.contentHeight()}
-	from := m.mo.zoomFrom
-	t := a.value(0, 1)
-	r := rect{lerp(from.x, full.x, t), lerp(from.y, full.y, t), lerp(from.w, full.w, t), lerp(from.h, full.h, t)}
-	r.w, r.h = max(4, r.w), max(2, r.h)
-	return m.mo.zoomPane, r, true
 }
 
 // headerClick: a click on a pane header's ⤢ button, or a double-click

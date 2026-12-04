@@ -180,7 +180,6 @@ func (m *Model) openBooksLevel() {
 	}
 	m.bk = bk
 	m.filterTyping = false
-	m.startReveal()
 }
 
 // shelfBook is the registry index under the cursor (-1 for none).
@@ -242,7 +241,6 @@ func (m Model) updateBooksLevel(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		case "gh":
 			// this book: back to its files
 			m.bk = nil
-			m.startReveal()
 			return m, m.loadItems
 		case "gs":
 			m.showBookDetails = m.bookMgr != nil
@@ -346,12 +344,10 @@ func (m Model) updateBooksLevel(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			}
 			bk.query = ""
 		}
-		m.startReveal()
 	case "l", "right", "enter":
 		if bk.accounts {
 			bk.accounts = false
 			bk.cursor = firstOf(groups, bk.acct)
-			m.startReveal()
 			return m, nil
 		}
 		if bk.cursor >= len(flat) {
@@ -360,7 +356,6 @@ func (m Model) updateBooksLevel(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if reg[flat[bk.cursor]].ID == m.activeBookID {
 			// this book: back to its files
 			m.bk = nil
-			m.startReveal()
 			return m, m.loadItems
 		}
 		return m.switchToBook(flat[bk.cursor])
@@ -601,16 +596,11 @@ func (m Model) renderBooksLevel(w, h int) string {
 	states := shelfAccountStates()
 	rows := shelfRows(groups, bk.accounts)
 	top := shelfScroll(rows, bk, colH)
-	shown := m.revealRows(colH)
 	var list []string
 	if len(rows) == 0 {
 		list = append(list, dim.Render("  nenhum livro corresponde a “"+bk.query+"”"))
 	}
 	for i := top; i < len(rows) && len(list) < colH; i++ {
-		if len(list) >= shown {
-			list = append(list, "")
-			continue
-		}
 		list = append(list, m.shelfLine(rows[i], groups, reg, states, listW))
 	}
 

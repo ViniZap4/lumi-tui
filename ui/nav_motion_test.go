@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 )
@@ -176,16 +177,27 @@ func motionModel(t *testing.T) Model {
 	m.mo.setReduced(false)
 	m.mo.settle()
 	m.mo.ticking = false
+	now := time.Date(2026, 12, 4, 9, 0, 0, 0, time.UTC)
+	m.mo.now = func() time.Time { return now }
+	clocks[m.mo] = &now
 	return m
 }
 
-// runFrames feeds frame messages while a frame is scheduled.
+// clocks are the pinned clocks of motionModel's models.
+var clocks = map[*motion]*time.Time{}
+
+// runFrames lets the scheduled timers fire (moving the pinned clock to
+// each one) until nothing is scheduled; it returns how many fired.
 func runFrames(t *testing.T, m Model, cmd tea.Cmd) (Model, int) {
 	t.Helper()
 	n := 0
 	for m.mo.ticking {
 		if n > 600 {
-			t.Fatal("animation never settles")
+			t.Fatal("motion never settles")
+		}
+		if c := clocks[m.mo]; c != nil {
+			d, _ := m.mo.next()
+			*c = c.Add(max(d, time.Millisecond))
 		}
 		next, _ := m.Update(frameMsg{})
 		m = next.(Model)
@@ -194,98 +206,82 @@ func runFrames(t *testing.T, m Model, cmd tea.Cmd) (Model, int) {
 	return m, n
 }
 
-func TestMotionTicksOnlyWhileAnimating(t *testing.T) {
+// Calm motion (owner 2026-12-04): the overlay, toasts, splits, the mode
+// pill and the explorer rows change at once, with no timer at all; the
+// idle TUI schedules nothing.
+func TestMotionIsInstantAndIdleSchedulesNothing(t *testing.T) {
 	m := motionModel(t)
-	if m.mo.reduced {
-		t.Fatal("motion should be on")
+	step := func(k string) {
+		t.Helper()
+		before := m.mo.frames
+		next, cmd := m.Update(keyMsg(k))
+		m = settle(next.(Model), cmd)
+		if m.mo.ticking || m.mo.busy() || m.mo.frames != before {
+			t.Fatalf("%q scheduled a timer", k)
+		}
 	}
-	// idle: a key that moves nothing schedules no frame
-	next, _ := m.Update(keyMsg("j"))
+	step("j")
+	step("esc")
+	if m.floatExp || strings.Contains(stripAnsi(m.View()), "╭") {
+		t.Fatal("the overlay closes at once")
+	}
+	step("-")
+	if !m.floatExp || !strings.Contains(stripAnsi(m.View()), "╭") {
+		t.Fatal("the overlay opens at once")
+	}
+	m.showToast("oi", ToastInfo, time.Second)
+	if m.mo.busy() || !strings.Contains(stripAnsi(m.View()), "oi") {
+		t.Fatal("a toast shows whole, at once")
+	}
+	m = moveTo(t, m, "Two")
+	m.mo.settle()
+	next, _ := m.Update(keyMsg("enter"))
 	m = next.(Model)
-	if m.mo.ticking || m.mo.busy() {
-		t.Fatal("idle keys must not tick")
-	}
-	// closing the overlay animates; keys still apply at once
-	frames := m.mo.frames
-	next, cmd := m.Update(keyMsg("esc"))
-	m = next.(Model)
-	if m.floatExp || !m.mo.ticking || cmd == nil {
-		t.Fatal("close: state changes now, a frame is scheduled")
-	}
-	if !strings.Contains(stripAnsi(m.View()), "╭") {
-		t.Fatal("the overlay is still shrinking on screen")
-	}
-	m, n := runFrames(t, m, cmd)
-	if n == 0 || n > 60 || m.mo.busy() {
-		t.Fatalf("settled after %d frames, busy %v", n, m.mo.busy())
-	}
-	if strings.Contains(stripAnsi(m.View()), "╭") {
-		t.Fatal("closed overlay gone once settled")
-	}
-	if m.mo.frames-frames != n {
-		t.Fatalf("one tick per frame: %d ticks for %d frames", m.mo.frames-frames, n)
-	}
-	// settled: the last frame scheduled nothing
-	if m.mo.frame() != nil {
-		t.Fatal("no tick when idle")
-	}
-	// opening: grows, staggers the rows, mode pill morphs
-	next, _ = m.Update(keyMsg("-"))
-	m = next.(Model)
-	if a, _ := m.mo.get(animOverlay); !a.active || a.pos != 0 {
-		t.Fatalf("overlay starts at 0: %+v", a)
-	}
-	if !m.mo.a[animPill].active || m.mo.pillFrom != "HOME" {
-		t.Fatalf("pill morph from %q", m.mo.pillFrom)
-	}
-	next, _ = m.Update(frameMsg{})
-	m = next.(Model)
-	if a, _ := m.mo.get(animOverlay); a.pos <= 0 || a.pos >= 1 {
-		t.Fatalf("mid-flight overlay %v", a.pos)
-	}
-	_ = m.View() // renders mid-animation without panicking
-	m, _ = runFrames(t, m, nil)
-	if a, _ := m.mo.get(animOverlay); a.pos != 1 || m.mo.ticking {
-		t.Fatal("overlay settles open, ticker stops")
-	}
-	// toasts slide in, splits slide open
-	m.showToast("hi", ToastInfo, 0)
-	if !m.mo.a[animToast].active {
-		t.Fatal("toast slides")
-	}
-	m, _ = runFrames(t, m, m.mo.kick())
-	m = moveTo(t, m, "One")
-	m = keys(t, m, "enter")
 	m.mo.settle()
 	m.mo.ticking = false
-	next, _ = m.Update(keyMsg("ctrl+w"))
-	next, _ = next.(Model).Update(keyMsg("v"))
-	m = next.(Model)
-	if m.mo.splitPane == nil || !m.mo.a[animSplit].active {
-		t.Fatal("the new pane slides open")
+	frames := m.mo.frames
+	step("ctrl+w")
+	step("v")
+	if len(m.ws.leaves()) != 2 {
+		t.Fatal("split")
 	}
-	if r := m.layoutRects()[m.mo.splitPane]; r.w >= m.width/2-1 {
-		t.Fatalf("the new pane starts narrow: %d", r.w)
+	for p, r := range m.layoutRects() {
+		if r.w < m.width/2-1 {
+			t.Fatalf("pane %p starts at its full share, got %d", p, r.w)
+		}
 	}
-	m, _ = runFrames(t, m, nil)
-	if m.mo.splitPane != nil {
-		t.Fatal("slide done")
+	if m.mo.frames != frames {
+		t.Fatal("a split schedules nothing")
 	}
 }
 
-func TestBreathingTicksOnlyWhileSyncing(t *testing.T) {
+// One beat for the sync dot after a remote change, one timer to end it;
+// the spinner shows only for a wait over 300 ms and stops with it.
+func TestSyncBeatAndSpinnerAreBriefAndStop(t *testing.T) {
 	m := motionModel(t)
-	m.mo.syncing = true
-	if m.mo.kick() == nil {
-		t.Fatal("syncing breathes")
+	m.mo.flash(beatSync)
+	if !m.mo.lit(beatSync) || m.mo.kick() == nil {
+		t.Fatal("the beat lights and schedules its end")
 	}
-	m.mo.frame()
-	if !m.mo.ticking || m.mo.breatheGlyph() == "" {
-		t.Fatal("keeps breathing while syncing")
+	m, n := runFrames(t, m, nil)
+	if n != 1 || m.mo.lit(beatSync) || m.mo.busy() {
+		t.Fatalf("one timer ends the beat (%d)", n)
 	}
-	m.mo.syncing = false
-	if m.mo.frame() != nil || m.mo.ticking {
-		t.Fatal("stops when the sync ends")
+	m.mo.setSpinning(true)
+	if g := m.mo.spinGlyph(); g != "" {
+		t.Fatalf("no spinner before 300 ms: %q", g)
+	}
+	if d, ok := m.mo.next(); !ok || d != spinDelay {
+		t.Fatalf("first timer at 300 ms, got %v", d)
+	}
+	*clocks[m.mo] = clocks[m.mo].Add(spinDelay + spinStep)
+	if g := m.mo.spinGlyph(); g == "" || g == "…" {
+		t.Fatalf("spinner after 300 ms: %q", g)
+	}
+	m.mo.setSpinning(false)
+	m.mo.ticking = false
+	if m.mo.kick() != nil || m.mo.busy() {
+		t.Fatal("stops when the wait ends")
 	}
 }
 
@@ -307,9 +303,10 @@ func TestReducedMotionNeverTicks(t *testing.T) {
 				}
 			}
 			m.showToast("x", ToastInfo, 0)
-			m.mo.syncing = true
-			if m.mo.kick() != nil {
-				t.Fatal("reduced: no ticks, even while syncing")
+			m.mo.flash(beatTitle)
+			m.mo.setSpinning(true)
+			if m.mo.kick() != nil || m.mo.lit(beatTitle) || m.mo.spinGlyph() != "…" {
+				t.Fatal("reduced: no timers, a static ellipsis for a wait")
 			}
 		})
 	}

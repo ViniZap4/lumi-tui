@@ -313,11 +313,6 @@ func (m *Model) splitLeaf(target, p *notePane, dir byte) {
 	}
 	m.ws.prev = target
 	m.ws.focus = p
-	// the new pane slides open
-	if m.mo != nil && !m.mo.reduced {
-		m.mo.splitPane = p
-		m.mo.to(animSplit, 0, 1)
-	}
 }
 
 // releaseBuffer saves and forgets old's buffer when no other pane (and

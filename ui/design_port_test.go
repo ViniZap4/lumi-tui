@@ -59,11 +59,14 @@ func TestNamedSpringsMatchTheDesignLanguage(t *testing.T) {
 	// overshoot and settle, integrated at 60 Hz like the frame tick
 	run := func(n springName) (peak float64, frames int) {
 		s := harmonica.NewSpring(harmonica.FPS(frameRate), springParams[n].omega, springParams[n].zeta)
-		a := anim{target: 1, active: true}
-		for a.active && frames < 600 {
-			a.step(s)
-			peak = max(peak, a.pos)
+		pos, vel := 0.0, 0.0
+		for frames < 600 {
+			pos, vel = s.Update(pos, vel, 1)
+			peak = max(peak, pos)
 			frames++
+			if math.Abs(pos-1) < 0.004 && math.Abs(vel) < 0.016 {
+				break
+			}
 		}
 		return peak, frames
 	}
@@ -79,14 +82,6 @@ func TestNamedSpringsMatchTheDesignLanguage(t *testing.T) {
 		if frames > 60 {
 			t.Errorf("%s settles in %d frames", n, frames)
 		}
-	}
-	for k := animKind(0); k < animCount; k++ {
-		if animSpring[k] >= springCount {
-			t.Errorf("anim %d has no spring", k)
-		}
-	}
-	if animSpring[animOverlay] != springBouncy || animSpring[animSplit] != springGlide || animSpring[animReveal] != springGentle {
-		t.Error("overlay pops (bouncy), panes travel (glide), rows rise (gentle)")
 	}
 }
 
@@ -161,18 +156,18 @@ func TestFocusLightsTheDividerBesideTheFocusedPane(t *testing.T) {
 	}
 }
 
-// §8 row 5: opening a note from the explorer flashes its title, briefly,
-// and the ticks stop once it is done.
+// §8 row 5: opening a note from the explorer lights its title for one
+// short beat: one timer, then nothing.
 func TestNoteOpenFlashesTitleThenIdles(t *testing.T) {
 	m := motionModel(t)
 	m = moveTo(t, m, "One")
 	next, _ := m.Update(keyMsg("enter"))
 	m = next.(Model)
-	if a, _ := m.mo.get(animTitle); !a.active {
-		t.Fatal("title flash starts")
+	if !m.mo.lit(beatTitle) || !m.mo.ticking {
+		t.Fatal("the title beat starts with one timer")
 	}
 	m, n := runFrames(t, m, nil)
-	if n == 0 || m.mo.busy() || m.mo.a[animTitle].active {
-		t.Fatalf("flash settles and the ticker stops (%d frames)", n)
+	if n != 1 || m.mo.busy() || m.mo.lit(beatTitle) {
+		t.Fatalf("the beat ends after one timer (%d)", n)
 	}
 }
