@@ -388,6 +388,10 @@ func (m Model) proseHostKey(p *notePane, d *readerDoc, key string, h int) (Model
 		case "zv", "gs", "gb", "ga":
 			mm, cmd, ok := m.commonNoteKey(key)
 			return mm, cmd, ok
+		case "gS":
+			m.notePrefix = ""
+			mm, cmd := m.readerStatusPick(p, d)
+			return mm, cmd, true
 		}
 		if pre == m.leaderKey() {
 			mm, cmd, ok := m.commonNoteKey(key)

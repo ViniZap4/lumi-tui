@@ -55,6 +55,10 @@ func (m Model) updateBoard(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.notePrefix = ""
 		return m.openProjectNote(p)
 	}
+	if m.notePrefix == "g" && key == "S" && p.binput == "" {
+		m.notePrefix = ""
+		return m.boardStatusPick(p, b)
+	}
 	proj, rel, isProject := m.projectOfBuffer(p.buf)
 	if !p.bedit && p.binput != "filter" {
 		return m.updateBoardReading(p, b, key)

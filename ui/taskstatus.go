@@ -8,11 +8,14 @@ package ui
 // post-pass swaps the rendered ☐/☑ of those tasks for the status glyph.
 
 import (
+	"encoding/json"
 	"regexp"
 	"strconv"
 	"strings"
 
+	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/vinizap/lumi/tui-client/kanban"
 	"github.com/vinizap/lumi/tui-client/theme"
 
 	"github.com/ViniZap4/lumi-spec/go/ops"
@@ -201,4 +204,112 @@ func cardMark(sym, mod string, done bool) (mark string, col lipgloss.Color, stri
 	g, c := statusGlyph(sym, mod)
 	st := statusSet.Of(sym)
 	return g, c, st.Type == ops.StatusCancelled || st.Type == ops.StatusDone
+}
+
+// --- the status picker on a note (gS; SPEC-KEYMAP §4.3) --------------
+
+// planSetStatus sets the status of the task on body line l (0-based)
+// with task.setStatus; ok=false when the line is not a lumi-ops task.
+func planSetStatus(body string, l int, meta map[string]any, sym, mod string) (next string, ok bool) {
+	defer func() {
+		if recover() != nil {
+			next, ok = "", false
+		}
+	}()
+	ctx := ops.Ctx{Kind: "markdown", Frontmatter: ops.FrontmatterExternal, Meta: meta, Today: opsToday()}
+	out, oerr := ops.Run("note.outline", body, nil, ctx)
+	if oerr != nil {
+		return "", false
+	}
+	raw, _ := json.Marshal(out.Result)
+	var view struct {
+		Tasks []struct {
+			Addr json.RawMessage `json:"addr"`
+			Line int             `json:"line"`
+		} `json:"tasks"`
+	}
+	if json.Unmarshal(raw, &view) != nil {
+		return "", false
+	}
+	for _, t := range view.Tasks {
+		if t.Line != l+1 {
+			continue
+		}
+		args, _ := json.Marshal(map[string]any{"task": t.Addr, "symbol": sym, "modifier": mod})
+		res, oerr := ops.Run("task.setStatus", body, args, ctx)
+		if oerr != nil {
+			return "", false
+		}
+		n, err := ops.ApplyWire(body, res.Edits)
+		return n, err == nil
+	}
+	return "", false
+}
+
+// readerStatusPick is gS on the reader's cursor line: the status picker
+// of that task (one task.setStatus, saved like x).
+func (m Model) readerStatusPick(p *notePane, d *readerDoc) (Model, tea.Cmd) {
+	c := d.eng.Cursor()
+	if c.Line >= len(d.tasks) || d.tasks[c.Line] < 0 {
+		m.statusMsg = "gS: o cursor não está numa tarefa"
+		return m, nil
+	}
+	src := d.tasks[c.Line]
+	lines := strings.Split(p.buf.eng.Text(), "\n")
+	cur := " "
+	if src < len(lines) {
+		if loc := reTask.FindStringSubmatch(lines[src]); loc != nil {
+			cur = loc[2] + loc[3]
+		}
+	}
+	buf := p.buf
+	m.openPopup(statusPopup("Status da tarefa", cur, func(m Model, sym, mod string) (tea.Model, tea.Cmd) {
+		next, ok := planSetStatus(buf.eng.Text(), src, buf.meta, sym, mod)
+		if !ok {
+			m.statusMsg = "esta tarefa não aceita status"
+			return m, nil
+		}
+		at := buf.eng.Cursor()
+		buf.eng.SetText(next)
+		buf.eng.SetCursor(at)
+		m.statusMsg = "status: " + statusSet.Of(sym).Name
+		return m, m.saveBuffer(buf)
+	}))
+	return m, nil
+}
+
+// boardStatusPick is gS on the focused card (card.setStatus).
+func (m Model) boardStatusPick(p *notePane, b *kanban.Board) (Model, tea.Cmd) {
+	ci := p.cardIndex(b)
+	if ci < 0 {
+		m.statusMsg = "gS: nenhum cartão"
+		return m, nil
+	}
+	addr := opsCardAddr(p, b, p.bcol, ci)
+	if addr == nil {
+		m.statusMsg = "gS: cartão não encontrado"
+		return m, nil
+	}
+	buf := p.buf
+	cur := " "
+	if b.Columns[p.bcol].Cards[ci].Done {
+		cur = "x"
+	}
+	m.openPopup(statusPopup("Status do cartão", cur, func(m Model, sym, mod string) (tea.Model, tea.Cmd) {
+		ctx := ops.Ctx{Kind: "board", Frontmatter: ops.FrontmatterExternal, Meta: buf.meta, Today: opsToday()}
+		args, _ := json.Marshal(map[string]any{"card": addr, "symbol": sym, "modifier": mod})
+		res, oerr := ops.Run("card.setStatus", buf.eng.Text(), args, ctx)
+		if oerr != nil {
+			m.statusMsg = "status: " + oerr.Message
+			return m, nil
+		}
+		next, err := ops.ApplyWire(buf.eng.Text(), res.Edits)
+		if err != nil {
+			return m, nil
+		}
+		buf.eng.SetText(next)
+		m.statusMsg = "status: " + statusSet.Of(sym).Name
+		return m, m.saveBuffer(buf)
+	}))
+	return m, nil
 }

@@ -3,6 +3,7 @@ package ui
 import (
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -282,5 +283,34 @@ func TestHintLabels(t *testing.T) {
 	}
 	if _, ok := dateWord("31/02", time.Now()); ok {
 		t.Fatal("31/02 is not a date")
+	}
+}
+
+// gS on a task in the reader and on a board card: the status picker
+// (task.setStatus / card.setStatus), saved like x.
+func TestStatusPickerReaderAndBoard(t *testing.T) {
+	m, dir := openReader(t, "Tasks")
+	m = moveToText(t, m, "open task")
+	m = keys(t, m, "g", "S")
+	if m.popup == nil || !m.popup.status {
+		t.Fatal("gS on a task opens the picker")
+	}
+	m = keys(t, m, "/")
+	if got := readFile(t, filepath.Join(dir, "tasks.md")); !strings.Contains(got, "- [/] open task") {
+		t.Fatalf("gS /:\n%s", got)
+	}
+	if m2 := keys(t, moveToText(t, m, "alpha beta"), "g", "S"); m2.popup != nil {
+		t.Fatal("gS off a task does nothing")
+	}
+
+	bm := noteGoldenModel(t)
+	bm = openNamed(t, bm, "Board")
+	bm = keys(t, bm, "g", "S")
+	if bm.popup == nil {
+		t.Fatal("gS on a card (Reading) opens the picker")
+	}
+	bm = keys(t, bm, "-")
+	if got := bm.ws.focus.buf.eng.Text(); !strings.Contains(got, "- [-] alpha") {
+		t.Fatalf("card.setStatus -:\n%s", got)
 	}
 }
