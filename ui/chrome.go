@@ -25,7 +25,18 @@ func (m Model) legendVisible() bool {
 	if m.zen {
 		return m.zenReveal()
 	}
+	if m.sheetCarriesLegend() {
+		return false // the full-height sheet takes the row instead
+	}
 	return m.legendOn || m.showInput || m.showConfirm || m.filterTyping || m.legendContext() == CtxFilter
+}
+
+// sheetCarriesLegend: the explorer is the full-height sheet (a small
+// terminal) and its footer carries the legend, so the legend row would
+// be blank: the sheet grows over it instead of wasting a row.
+func (m Model) sheetCarriesLegend() bool {
+	return m.floatExp && m.isSheet() && m.viewMode != ViewConfig && m.acct == nil && !m.showPalette && !m.showHelp &&
+		!m.showInput && !m.showConfirm && !m.filterTyping && m.legendContext() != CtxCmdline
 }
 
 func (m Model) statusVisible() bool { return !m.zen || m.zenReveal() }

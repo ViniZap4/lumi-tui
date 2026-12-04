@@ -48,7 +48,11 @@ func (m Model) explorerFrame() (Model, rect) {
 	inner := m
 	inner.width = max(1, r.w-2)
 	// the last inner row is the footer legend
-	inner.height = max(1, r.h-3) + m.bottomRows()
+	rows := m.bottomRows()
+	if m.sheetCarriesLegend() {
+		rows++ // the copy draws without the overlay: it counts the row
+	}
+	inner.height = max(1, r.h-3) + rows
 	return inner, rect{r.x + 1, r.y + 1, inner.width, max(1, r.h-3)}
 }
 
