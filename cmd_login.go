@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"io"
 	"os"
 	"strings"
@@ -15,25 +16,7 @@ import (
 	"github.com/vinizap/lumi/tui-client/account"
 )
 
-const loginUsage = `lumi login — sign in to a lumi-server v2 instance
-
-Usage:
-  lumi login <server-url>
-
-  Prompts for username and password, calls POST /api/auth/login on the
-  given server, adds the account to ~/.config/lumi/accounts.yaml (shared
-  with Lumi.app on this Mac, no secrets) and stores the TUI's session
-  token in ~/.config/lumi/tokens.yaml (0600).
-
-  If Lumi.app is running and has no session for this account yet, it gets
-  one of its own through a device link (SPEC-LIVROS §8) — the password is
-  typed once.
-
-  Re-running 'lumi login' as the same user on the same server replaces
-  that entry's token. Signing in as a different user on the same server
-  adds a second account (accounts.yaml v2, keyed by server + username);
-  pass --account <username> to server commands to pick one.
-`
+func loginUsage() string { return i18n.T(i18n.CliUsageLogin) }
 
 // runLoginCmd executes the 'login' subcommand. Returns the process exit
 // code. stdin/stdout/stderr are passed in so tests can drive the flow.
@@ -45,11 +28,11 @@ Usage:
 func runLoginCmd(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) < 1 {
 		fmt.Fprint(stderr, "Error: lumi login requires a server URL.\n\n")
-		fmt.Fprint(stderr, loginUsage)
+		fmt.Fprint(stderr, loginUsage())
 		return 64 // EX_USAGE
 	}
 	if args[0] == "--help" || args[0] == "-h" {
-		fmt.Fprint(stdout, loginUsage)
+		fmt.Fprint(stdout, loginUsage())
 		return 0
 	}
 	serverURL := strings.TrimSpace(args[0])

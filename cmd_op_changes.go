@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"io"
 	"net/http"
 	"net/url"
@@ -148,17 +149,7 @@ func listChangesets() []*localChangeset {
 
 // ---- lumi undo ----------------------------------------------------------------
 
-const undoUsage = `lumi undo — revert a changeset (SPEC-OPS §12)
-
-Usage:
-  lumi undo <changeset_id> [--book B] [--account U] [--json]
-
-  cs_…   a server changeset: POST /api/changesets/:id/revert. The server
-         checks that the bytes each inverse removes are still the bytes the
-         op inserted; any drift is exit 5 and nothing changes in that note.
-  lcs_…  a local-book changeset made by this CLI, reverted with the same
-         check. Local changesets are kept 30 days.
-`
+func undoUsage() string { return i18n.T(i18n.CliUsageUndo) }
 
 func runUndoCmd(args []string, stdout, stderr io.Writer) int {
 	jsonOut := hasFlag(args, "--json")
@@ -167,7 +158,7 @@ func runUndoCmd(args []string, stdout, stderr io.Writer) int {
 		a := args[i]
 		switch {
 		case a == "-h" || a == "--help":
-			fmt.Fprint(stdout, undoUsage)
+			fmt.Fprint(stdout, undoUsage())
 			return 0
 		case a == "--json":
 		case a == "--book" || a == "--account":
@@ -358,15 +349,7 @@ func revertLocal(cs *localChangeset) (*opResponse, *cliErr) {
 
 // ---- lumi changes -------------------------------------------------------------
 
-const changesUsage = `lumi changes — a book's change feed
-
-Usage:
-  lumi changes [<book>] [--after N] [--limit N] [--account U] [--json]
-
-  Bound books: GET /api/vaults/:vault/changes?after=N (notes changed after
-  sequence N, tombstones, head, more). Page with --after <head>.
-  Local books: the changesets this CLI wrote (undo with lumi undo <id>).
-`
+func changesUsage() string { return i18n.T(i18n.CliUsageChanges) }
 
 func runChangesCmd(args []string, stdout, stderr io.Writer) int {
 	jsonOut := hasFlag(args, "--json")
@@ -387,7 +370,7 @@ func runChangesCmd(args []string, stdout, stderr io.Writer) int {
 		}
 		switch name {
 		case "-h", "--help":
-			fmt.Fprint(stdout, changesUsage)
+			fmt.Fprint(stdout, changesUsage())
 			return 0
 		case "--json":
 		case "--after", "--limit", "--book", "--account":

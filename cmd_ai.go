@@ -18,6 +18,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"io"
 	"net/http"
 	"net/url"
@@ -36,31 +37,7 @@ import (
 	"github.com/vinizap/lumi/tui-client/books"
 )
 
-const aiUsage = `lumi ai — tokens de IA, aprovações, política do livro e consentimento
-
-Uso:
-  lumi ai token create --name N [--runtime mcp] [--provider P]
-                       (--book B… | --all-books) [--scope read|write|destructive]
-                       [--ttl 90d] [--save | --no-save] [--consent always|once|never|skip]
-  lumi ai token list
-  lumi ai token revoke <id | prefixo>
-  lumi ai pending                       confirmações esperando uma pessoa
-  lumi ai approve <id>                  aprova (só num terminal de verdade; digite sim)
-  lumi ai deny <id>                     recusa (idem)
-  lumi ai policy <livro> [off|read|on|default]   ver ou mudar a política (admin do livro)
-  lumi ai consent list
-  lumi ai consent set [--book B | --all-books] [--provider P] always|once|never
-  lumi ai consent erase <id> | --all [--yes]
-  lumi ai consent export [--out arquivo.json]
-
-Opções comuns: --server URL (qual servidor), --account U, --json.
-Tudo aqui usa a sua sessão do terminal (lumi login), nunca um token lpk_.
-
-Fluxo com o Claude Code:
-  lumi ai token create --name "Claude Code" --book Pessoal --scope write --save
-  claude mcp add lumi -- lumi mcp
-  # quando a IA quiser apagar algo: aprove no app lumi ou com lumi ai approve <id>
-`
+func aiUsage() string { return i18n.T(i18n.CliUsageAi) }
 
 // Test hooks: the controlling terminal and whether stdin is one.
 var (
@@ -208,7 +185,7 @@ func parseAIFlags(args []string) (*aiOpts, *cliErr) {
 // runAICmd dispatches `lumi ai …`.
 func runAICmd(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
-		fmt.Fprint(stdout, aiUsage)
+		fmt.Fprint(stdout, aiUsage())
 		if len(args) == 0 {
 			return 2
 		}
@@ -217,7 +194,7 @@ func runAICmd(args []string, stdout, stderr io.Writer) int {
 	verb, rest := args[0], args[1:]
 	if verb == "token" || verb == "consent" {
 		if len(rest) == 0 {
-			fmt.Fprint(stderr, aiUsage)
+			fmt.Fprint(stderr, aiUsage())
 			return 2
 		}
 		verb, rest = verb+" "+rest[0], rest[1:]

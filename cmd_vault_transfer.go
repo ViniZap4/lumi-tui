@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"io"
 	"os"
 	"strings"
@@ -24,24 +25,7 @@ type transferOpts struct {
 	Yes      bool
 }
 
-const transferUsage = `lumi vault transfer — hand vault ownership to another member
-
-Usage:
-  lumi vault transfer <server-url>/<slug> <username> [--yes]
-
-Behaviour:
-  * Resolves <username> against the vault's member list — ownership can
-    only move to someone who is already a member (invite them first).
-  * Owner-only: the server rejects the call unless your account owns
-    the vault.
-  * Transfer is NOT casually reversible: once it lands, only the NEW
-    owner can transfer it back. You are asked to confirm interactively
-    unless --yes is passed. Non-interactive use (scripts, pipes)
-    requires --yes.
-
-Flags:
-  --yes             Skip the interactive y/N confirmation.
-`
+func transferUsage() string { return i18n.T(i18n.CliUsageTransfer) }
 
 var errTransferHelp = errors.New("vault transfer: help requested")
 
@@ -152,11 +136,11 @@ func runVaultTransferCmd(args []string, stdin io.Reader, stdout, stderr io.Write
 	opts, err := parseTransferArgs(args)
 	if err != nil {
 		if err == errTransferHelp {
-			fmt.Fprint(stdout, transferUsage)
+			fmt.Fprint(stdout, transferUsage())
 			return 0
 		}
 		fmt.Fprintf(stderr, "Error: %v\n\n", err)
-		fmt.Fprint(stderr, transferUsage)
+		fmt.Fprint(stderr, transferUsage())
 		return 64
 	}
 

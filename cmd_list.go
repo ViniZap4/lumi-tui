@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"io"
 	"net/url"
 	"time"
@@ -13,26 +14,7 @@ import (
 	"github.com/vinizap/lumi/tui-client/recents"
 )
 
-const accountsUsage = `lumi accounts — signed-in servers (shared with Lumi.app)
-
-Usage:
-  lumi accounts [--verify]
-  lumi accounts link [<server-url>] [--account <username>]
-  lumi accounts signout <server-url> [--account <username>] [--mac]
-  lumi accounts remove <server-url> [--account <username>]
-
-  Lists every account on this machine (server + username; a server may
-  have several). The list in ~/.config/lumi/accounts.yaml is shared with
-  Lumi.app; each client keeps its own session. Token validity is checked
-  lazily on use; --verify probes each server's /api/users/me.
-
-  link      sign this terminal in through a running Lumi.app (device link,
-            approved in the app); without a server, every account that
-            needs it
-  signout   end this terminal's session only; with --mac, end the
-            sessions of the terminal and Lumi.app on this Mac
-  remove    sign out on this Mac and remove the account from the list
-`
+func accountsUsage() string { return i18n.T(i18n.CliUsageAccounts) }
 
 // runAccountsCmd implements `lumi accounts`. Lists every signed-in server.
 // With --verify, each row also probes /api/users/me to confirm the token.
@@ -51,13 +33,13 @@ func runAccountsCmd(args []string, stdout, stderr io.Writer) int {
 	for _, a := range args {
 		switch a {
 		case "--help", "-h":
-			fmt.Fprint(stdout, accountsUsage)
+			fmt.Fprint(stdout, accountsUsage())
 			return 0
 		case "--verify":
 			verify = true
 		default:
 			fmt.Fprintf(stderr, "Error: unknown flag %q\n\n", a)
-			fmt.Fprint(stderr, accountsUsage)
+			fmt.Fprint(stderr, accountsUsage())
 			return 64
 		}
 	}
@@ -216,7 +198,7 @@ func runAccountsSignOut(args []string, remove bool, stdout, stderr io.Writer) in
 	}
 	rest, username, err := splitAccountFlag(clean)
 	if err != nil || len(rest) != 1 {
-		fmt.Fprint(stderr, accountsUsage)
+		fmt.Fprint(stderr, accountsUsage())
 		return 64
 	}
 	file, err := account.Load()

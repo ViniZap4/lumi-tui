@@ -28,6 +28,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"io"
 	"math"
 	"net/http"
@@ -45,30 +46,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-const projectsUsage = `Projetos (docs/SPEC-PROJECTS.md):
-  lumi project list [--book B] [--json]
-  lumi project status <livro>/<projeto> [--velocity N] [--json]
-  lumi project create --path P --key KEY [--name N] [--cadence 2w]
-  lumi milestone create <livro>/<projeto> <nome> [--due D] [--goal G] [--description T]
-  lumi epic create <livro>/<projeto> <nome> [--milestone M] [--owner O] [--color C] [--start D] [--target D]
-  lumi issue create <livro>/<projeto> <título> [--est N] [--assignee A] [--due D] [--priority p1|p2|p3]
-          [--label L …] [--epic E] [--milestone M] [--sprint S | --board B] [--lane L] [--index N]
-          [--status S] [--no-card] [--template T] [--body T]
-  lumi issue set <livro>/<issue> <campo> <valor|nenhum>
-          campos: título, status, responsável, estimativa, prazo, início, alvo, prioridade,
-                  rótulos, tags, épico, marco, sprint
-  lumi issue move <livro>/<issue> [<coluna>] [--board backlog|<sprint>] [--index N]
-  lumi issue move <livro>/<quadro> --card ID|JSON [<coluna>] [--board B] [--index N]
-          move o cartão e põe o status da issue no nome da coluna (um desfazer)
-  lumi card promote --all <livro>/<quadro> [--dry-run]
-          converte os cartões sem nota em issues (um desfazer)
-  lumi issue list <livro>/<projeto> [--open | --closed] [--sprint S] [--assignee A] [--epic E] [--milestone M] [--label L]
-  lumi roadmap <livro>/<projeto> [--json]
-  lumi task status <livro>/<nota> <status|próximo> [--match T | --line N] [--modifier !|?|*|nenhum]
-  lumi task statuses [--book B] [--json]
-  lumi task toggle <livro>/<nota> (--match T | --line N) [--checked true|false]
-Datas aceitam hoje, amanhã, +3d, 25/12, 2026-12-25.
-`
+func projectsUsage() string { return i18n.T(i18n.CliUsageProjects) }
 
 // ---- flags ------------------------------------------------------------------------
 
@@ -169,7 +147,7 @@ func projectTarget(ref, book string) (*opTarget, string, *cliErr) {
 
 func runProjectCmd(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
-		fmt.Fprint(stdout, projectsUsage)
+		fmt.Fprint(stdout, projectsUsage())
 		if len(args) == 0 {
 			return 2
 		}
@@ -593,7 +571,7 @@ func writeRoadmap(w io.Writer, rm *pmRoadmap, width int) {
 
 func runMilestoneCmd(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 || args[0] != "create" {
-		fmt.Fprint(stdout, projectsUsage)
+		fmt.Fprint(stdout, projectsUsage())
 		return 2
 	}
 	f, cerr := parseCmdFlags(args[1:], []string{"book", "due", "goal", "description"}, nil)
@@ -620,7 +598,7 @@ func runMilestoneCmd(args []string, stdout, stderr io.Writer) int {
 
 func runEpicCmd(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 || args[0] != "create" {
-		fmt.Fprint(stdout, projectsUsage)
+		fmt.Fprint(stdout, projectsUsage())
 		return 2
 	}
 	f, cerr := parseCmdFlags(args[1:], []string{"book", "milestone", "owner", "color", "start", "target", "description"}, nil)
@@ -693,7 +671,7 @@ func createAndReport(stdout, stderr io.Writer, jsonOut bool, op string, a map[st
 
 func runIssueCmd(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprint(stdout, projectsUsage)
+		fmt.Fprint(stdout, projectsUsage())
 		return 2
 	}
 	switch args[0] {
@@ -706,7 +684,7 @@ func runIssueCmd(args []string, stdout, stderr io.Writer) int {
 	case "move", "mover":
 		return runIssueMove(args[1:], stdout, stderr)
 	}
-	fmt.Fprint(stdout, projectsUsage)
+	fmt.Fprint(stdout, projectsUsage())
 	return 2
 }
 

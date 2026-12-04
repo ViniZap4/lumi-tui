@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/rand"
 	"fmt"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"io"
 	"os"
 	"path/filepath"
@@ -13,73 +14,18 @@ import (
 	"github.com/vinizap/lumi/tui-client/books"
 )
 
-const vaultUsage = `lumi vault — manage vault registry entries
-
-Usage:
-  lumi vault link <path> [--name <name>] [--server <url>] [--account <username>]
-      Register a vault directory in ~/.config/lumi/vaults.yaml so it
-      shows up in the startup picker and in 'lumi vaults'. Does NOT
-      touch the server — server-side create / clone is a later slice.
-
-  lumi vault unlink <id-or-path>
-      Drop a row from vaults.yaml. <id-or-path> may be a UUID (matched
-      against the row's id) or a directory path (matched against the
-      stored Path after filepath.Clean). The vault files on disk are
-      NOT touched — unlink is purely a registry operation.
-
-  lumi vault clone <server-url>/<slug> [<path>] [--name <name>] [--force]
-      Download every note from a server-hosted vault to a local
-      directory and register it. Requires 'lumi login <server-url>'
-      first. Re-running on an existing directory skips files that are
-      already there unless --force is passed.
-
-  lumi vault sync <server-url>/<slug> [<path>] [--dry-run]
-      Push every local *.md with an 'id:' via the server's diff
-      endpoint (CRDT-merged) and pull every remote note that's missing
-      locally. Use after 'lumi vault clone' to keep a vault in step.
-      Without <path>, uses the registered vault's path.
-
-  lumi vault transfer <server-url>/<slug> <username> [--yes]
-      Hand vault ownership to another member. Owner-only; the target
-      must already be a member. Asks for interactive confirmation
-      unless --yes is passed (transfer is not casually reversible).
-
-  lumi vault copy <server-url>/<slug> <recipient-username>
-      Share an independent copy: the server forks the vault into a new
-      vault owned by the recipient. No live link — edits diverge
-      permanently. Requires the 'vault.export' capability.
-
-  lumi vault manage
-      Interactive TUI for managing registered vaults — open, unlink,
-      sync, refresh. Adding new vaults still goes through 'link' or
-      'clone' above.
-
-Flags (link):
-  --name <name>       Display name (default: basename of <path>).
-  --server <url>      Bind to a server URL. Must match a row in
-                      ~/.config/lumi/accounts.yaml unless --account is
-                      explicitly passed.
-  --account <user>    Account username on <server>. Implies --server-
-                      bound vault.
-
-Notes:
-  * link: <path> must be an existing directory.
-  * link: Re-running with a new id overwrites no existing rows; pass
-    the existing id (via vaults.yaml or 'lumi vaults') to upsert.
-  * unlink: never deletes the actual files. Use 'rm -rf' yourself if
-    you want the vault gone from disk.
-`
+func vaultUsage() string { return i18n.T(i18n.CliUsageVault) }
 
 // runVaultCmd dispatches `lumi vault <subcommand>`. Slice 4 ships only
 // `link`; `clone`, `unlink`, and `export` are queued for later slices.
 func runVaultCmd(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprint(stderr, vaultUsage)
+		fmt.Fprint(stderr, vaultUsage())
 		return 64
 	}
 	switch args[0] {
 	case "--help", "-h", "help":
-		fmt.Fprint(stdout, vaultUsage)
+		fmt.Fprint(stdout, vaultUsage())
 		return 0
 	case "link":
 		return runVaultLinkCmd(args[1:], stdout, stderr)
@@ -97,7 +43,7 @@ func runVaultCmd(args []string, stdout, stderr io.Writer) int {
 		return runVaultManageCmd(args[1:], stdout, stderr)
 	default:
 		fmt.Fprintf(stderr, "Error: unknown vault subcommand %q\n\n", args[0])
-		fmt.Fprint(stderr, vaultUsage)
+		fmt.Fprint(stderr, vaultUsage())
 		return 64
 	}
 }
@@ -173,11 +119,11 @@ func runVaultLinkCmd(args []string, stdout, stderr io.Writer) int {
 	opts, err := parseVaultLinkArgs(args)
 	if err != nil {
 		if err == errVaultLinkHelp {
-			fmt.Fprint(stdout, vaultUsage)
+			fmt.Fprint(stdout, vaultUsage())
 			return 0
 		}
 		fmt.Fprintf(stderr, "Error: %v\n\n", err)
-		fmt.Fprint(stderr, vaultUsage)
+		fmt.Fprint(stderr, vaultUsage())
 		return 64
 	}
 
@@ -284,7 +230,7 @@ func runVaultLinkCmd(args []string, stdout, stderr io.Writer) int {
 func runVaultUnlinkCmd(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		fmt.Fprintf(stderr, "Error: unlink requires an id-or-path argument\n\n")
-		fmt.Fprint(stderr, vaultUsage)
+		fmt.Fprint(stderr, vaultUsage())
 		return 64
 	}
 	for _, a := range args[1:] {
@@ -295,7 +241,7 @@ func runVaultUnlinkCmd(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	if args[0] == "--help" || args[0] == "-h" {
-		fmt.Fprint(stdout, vaultUsage)
+		fmt.Fprint(stdout, vaultUsage())
 		return 0
 	}
 

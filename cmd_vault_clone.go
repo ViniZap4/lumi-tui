@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"io"
 	"path/filepath"
 	"strings"
@@ -24,32 +25,7 @@ type cloneOpts struct {
 	Force  bool   // overwrite existing files in <path>
 }
 
-const cloneUsage = `lumi vault clone — pull a server-hosted vault to a local directory
-
-Usage:
-  lumi vault clone <server-url>/<slug> [<path>] [--name <name>] [--force]
-  lumi vault clone --server <url> --slug <slug> [<path>] [--name <name>] [--force]
-
-Behaviour:
-  * Reads ~/.config/lumi/accounts.yaml to find a signed-in account for
-    the target server. Run 'lumi login <server-url>' first.
-  * Lists every note in the vault (paginated) and downloads each via
-    GET /api/vaults/:vault/notes/:id/content. Files land at <path>/<note.path>.
-  * Downloads the book's attachments too (images, media, PDF: GET
-    /api/vaults/:vault/files), skipping files whose sha256 already
-    matches.
-  * Skips existing on-disk files unless --force is passed (so re-running
-    a partial clone is safe).
-  * Registers the resulting directory in ~/.config/lumi/vaults.yaml so
-    it shows up in the picker and 'lumi vaults'.
-
-Flags:
-  --server <url>    Server URL (when not embedded in the first arg).
-  --slug <slug>     Vault slug (when not embedded in the first arg).
-  --name <name>     Display name for the local registry row.
-                    Defaults to the server's vault name.
-  --force           Overwrite existing files in <path>.
-`
+func cloneUsage() string { return i18n.T(i18n.CliUsageClone) }
 
 // parseCloneArgs interprets the CLI surface as either:
 //
@@ -179,11 +155,11 @@ func runVaultCloneCmd(args []string, stdout, stderr io.Writer) int {
 	opts, err := parseCloneArgs(args)
 	if err != nil {
 		if err == errCloneHelp {
-			fmt.Fprint(stdout, cloneUsage)
+			fmt.Fprint(stdout, cloneUsage())
 			return 0
 		}
 		fmt.Fprintf(stderr, "Error: %v\n\n", err)
-		fmt.Fprint(stderr, cloneUsage)
+		fmt.Fprint(stderr, cloneUsage())
 		return 64
 	}
 

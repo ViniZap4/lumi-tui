@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"io"
 	"os"
 	"path/filepath"
@@ -27,51 +28,7 @@ type syncOpts struct {
 	DryRun bool
 }
 
-const syncUsage = `lumi vault sync — push local edits and pull remote changes for a server vault
-
-Usage:
-  lumi vault sync <server-url>/<slug> [<path>] [--dry-run]
-  lumi vault sync --server <url> --slug <slug> [<path>] [--dry-run]
-
-Behaviour:
-  * Push: every local *.md file (with an 'id:') modified since its base —
-    the server version it was last synced with, kept in the user cache
-    dir — is sent with that base to POST /api/vaults/:vault/notes/:id/diff.
-    The server merges base -> local edit into its current text (3-way),
-    so remote edits made meanwhile survive; the merged body is written
-    back (frontmatter preserved) and becomes the new base.
-  * Conflict: when there is no usable base and both sides changed, the
-    server version goes into the note and yours is saved next to it as
-    <note>.conflict-<timestamp>.md. Nothing is overwritten.
-  * Pull: unmodified local notes get the server's newer text; remote
-    notes not on disk are fetched via GET .../snapshot and written with
-    synthesized frontmatter.
-  * Attachments (png, jpg, gif, webp, avif, mp4, webm, mov, mp3, m4a,
-    ogg, wav, pdf): server files missing or unchanged here are
-    downloaded; new local files are uploaded (create-only); a local
-    edit of a file the server did not change is uploaded. When both
-    sides changed, the server version takes the name and yours is kept
-    as <name>.conflict-<timestamp>.<ext> (never uploaded). Matching
-    sha256 = nothing to do.
-  * Files without an 'id:' frontmatter are skipped — sync identifies
-    by id, not path. Use 'lumi vault clone' to seed a vault for the
-    first time.
-  * No path is provided: the vault's registered path in vaults.yaml is
-    used. Falls back to ./<slug>.
-
-Flags:
-  --server <url>    Server URL (when not embedded in the first arg).
-  --slug <slug>     Vault slug (when not embedded in the first arg).
-  --dry-run         Print the planned push/pull/skip set without writing
-                    anything (local OR remote).
-
-Notes:
-  * Sync does NOT delete files locally or remotely (an attachment
-    deleted on the server is left here and not re-uploaded). Use 'rm' + a future
-    'lumi note delete' for that.
-  * Sync does NOT create new notes server-side. Files without 'id:' are
-    skipped (write the id via your editor or 'lumi note create').
-`
+func syncUsage() string { return i18n.T(i18n.CliUsageSync) }
 
 var errSyncHelp = errors.New("vault sync: help requested")
 
@@ -163,11 +120,11 @@ func runVaultSyncCmd(args []string, stdout, stderr io.Writer) int {
 	opts, err := parseSyncArgs(args)
 	if err != nil {
 		if err == errSyncHelp {
-			fmt.Fprint(stdout, syncUsage)
+			fmt.Fprint(stdout, syncUsage())
 			return 0
 		}
 		fmt.Fprintf(stderr, "Error: %v\n\n", err)
-		fmt.Fprint(stderr, syncUsage)
+		fmt.Fprint(stderr, syncUsage())
 		return 64
 	}
 

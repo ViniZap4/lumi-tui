@@ -13,6 +13,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"io"
 	"os"
 	"sort"
@@ -34,9 +35,28 @@ type cliErr struct {
 	Code      string         `json:"code"`
 	MessagePT string         `json:"message_pt"`
 	Details   map[string]any `json:"details,omitempty"`
+	// msgEN is the English message when it came from the catalog;
+	// MessagePT stays pt-BR for the JSON contract.
+	msgEN string
 }
 
-func (e *cliErr) Error() string { return e.Code + ": " + e.MessagePT }
+func (e *cliErr) Error() string { return e.Code + ": " + e.Human() }
+
+// Human is the message in the interface language. A pt-BR message
+// without an English rendering (the server's message_pt, free text)
+// falls back to the code's default message in English.
+func (e *cliErr) Human() string {
+	if i18n.IsPT() {
+		return e.MessagePT
+	}
+	if e.msgEN != "" {
+		return e.msgEN
+	}
+	if en := defaultMessageEN[e.Code]; en != "" {
+		return en
+	}
+	return e.MessagePT
+}
 
 // exitFor maps an error code to the §13.1 exit code.
 func exitFor(code string) int {
@@ -68,55 +88,44 @@ func exitFor(code string) int {
 	return 1
 }
 
-var defaultMessagePT = map[string]string{
-	"invalid_args":         "Argumentos inválidos.",
-	"immutable_key":        "Essa chave do frontmatter não pode mudar.",
-	"wrong_kind":           "Essa operação não vale para este tipo de nota.",
-	"unknown_op":           "Operação desconhecida.",
-	"stale_address":        "O alvo mudou desde a última leitura. Leia de novo.",
-	"ambiguous":            "O endereço aponta para mais de um alvo.",
-	"conflict":             "Conflito: o alvo já existe ou mudou.",
-	"unparseable":          "Não foi possível ler a nota para esta operação.",
-	"not_found":            "Não encontrado.",
-	"lineage_changed":      "A nota recomeçou outra história (época mudou).",
-	"forbidden":            "Sem permissão para esta operação.",
-	"mirror_read_only":     "Este livro é um espelho somente leitura.",
-	"sealed_client_only":   "Livro selado: planeje no cliente.",
-	"needs_confirmation":   "Confirmação de uma pessoa necessária: aprove no app lumi ou com lumi ai approve <id>.",
-	"idempotency_mismatch": "Mesma chave de idempotência com outro pedido.",
-	"rate_limited":         "Muitas operações; tente de novo em instantes.",
-	"auth":                 "Sessão ausente ou expirada: rode lumi login.",
-	"offline":              "Servidor inacessível; nada foi enviado.",
-	"usage":                "Uso inválido.",
-	"internal":             "Erro interno.",
-	"resync_required":      "O cursor ficou para trás: leia tudo de novo (sem --after).",
-	// SPEC-AI §8 (the server's message_pt wins when it sends one)
-	"agent_forbidden":        "Tokens de IA não podem fazer isto (rota, livro fora do escopo do token ou piso fixo).",
-	"agent_run_required":     "Pedido de token de IA sem o cabeçalho Lumi-Agent-Run.",
-	"ai_policy_off":          "A IA está desativada neste livro: um administrador do livro pode ligar com lumi ai policy <livro> on.",
-	"ai_policy_read_only":    "Neste livro a IA só pode ler.",
-	"ai_consent_required":    "Autorize o uso de IA neste livro: lumi ai consent set --book <livro> always (ou no app lumi).",
-	"ai_consent_denied":      "Você recusou o uso de IA neste livro (lumi ai consent list).",
-	"confirmation_pending":   "Aguardando aprovação de uma pessoa no app lumi (ou lumi ai approve <id>).",
-	"confirmation_denied":    "A alteração da IA foi recusada.",
-	"confirmation_expired":   "A confirmação venceu sem aprovação; nada foi aplicado.",
-	"confirmation_needs_app": "Aprove pelo app lumi ou pelo TUI num terminal de verdade.",
-	"not_a_terminal":         "Aprovar ou recusar exige um terminal interativo (/dev/tty); scripts e agentes não decidem por uma pessoa.",
-	"token_expired":          "Token de agente vencido: crie outro com lumi ai token create.",
-}
+// defaultMessagePT / defaultMessageEN are the default message of each
+// error code (i18n/msg_cli_errcodes.go). message_pt in the JSON envelope
+// is always the pt-BR one; people read Human().
+var defaultMessagePT, defaultMessageEN = func() (pt, en map[string]string) {
+	pt, en = map[string]string{}, map[string]string{}
+	for code, k := range i18n.ErrCodeKeys {
+		pt[code] = i18n.TIn(i18n.PtBR, k)
+		en[code] = i18n.TIn(i18n.En, k)
+	}
+	return pt, en
+}()
 
 func newCliErr(code, msg string, details map[string]any) *cliErr {
 	if msg == "" {
 		msg = defaultMessagePT[code]
 		if msg == "" {
 			msg = defaultMessagePT["internal"]
+			return &cliErr{Code: code, MessagePT: msg, Details: details, msgEN: defaultMessageEN["internal"]}
 		}
+		return &cliErr{Code: code, MessagePT: msg, Details: details, msgEN: defaultMessageEN[code]}
 	}
 	return &cliErr{Code: code, MessagePT: msg, Details: details}
 }
 
+// newCliErrK is newCliErr with a catalog message (args fill its verbs):
+// message_pt in pt-BR, Human() in the interface language.
+func newCliErrK(code string, k i18n.Key, details map[string]any, args ...any) *cliErr {
+	return &cliErr{Code: code, MessagePT: i18n.TIn(i18n.PtBR, k, args...), Details: details, msgEN: i18n.TIn(i18n.En, k, args...)}
+}
+
+// usageErr is a usage error with free text (pt-BR).
 func usageErr(format string, a ...any) *cliErr {
 	return newCliErr("usage", fmt.Sprintf(format, a...), nil)
+}
+
+// usageErrK is a usage error with a catalog message.
+func usageErrK(k i18n.Key, a ...any) *cliErr {
+	return newCliErrK("usage", k, nil, a...)
 }
 
 // opResult is one op's outcome (§10.3).
@@ -174,7 +183,7 @@ func emit(stdout, stderr io.Writer, jsonOut bool, data any, cerr *cliErr, human 
 			return 1
 		}
 		if cerr != nil {
-			fmt.Fprintf(stderr, "erro (%s): %s\n", cerr.Code, cerr.MessagePT)
+			fmt.Fprintln(stderr, i18n.T(i18n.CliErrLine, cerr.Code, cerr.Human()))
 		}
 		return exitFor(errCode(cerr))
 	}
@@ -182,7 +191,7 @@ func emit(stdout, stderr io.Writer, jsonOut bool, data any, cerr *cliErr, human 
 		human(stdout)
 	}
 	if cerr != nil {
-		fmt.Fprintf(stderr, "erro (%s): %s\n", cerr.Code, cerr.MessagePT)
+		fmt.Fprintln(stderr, i18n.T(i18n.CliErrLine, cerr.Code, cerr.Human()))
 		if cerr.Details != nil {
 			if _, ok := cerr.Details["fresh"]; ok {
 				fmt.Fprintln(stderr, "  uma leitura nova veio em details.fresh (use --json para vê-la)")
@@ -464,51 +473,14 @@ func flagValue(reg *opsreg.Registry, o *opsreg.Op, p opsreg.Property, v string) 
 
 // ---- verbs ----------------------------------------------------------------
 
-const opUsage = `lumi op — run any lumi-ops/1 operation (SPEC-OPS §13)
-
-Usage:
-  lumi op <name> [<book>/<note>] [--book B] [--note N] --args '<json>' [flags]
-  lumi op --list [--json]          every op with its arguments (from the registry)
-  lumi help op <name>              one op: arguments, shapes, examples
-  lumi <verb> …                    sugar verbs from the registry, e.g.
-                                   lumi read B/nota · lumi board B/quadro
-                                   lumi card move B/quadro --card '{…}' --to-lane Feito
-                                   lumi append B/inbox "texto" · lumi search "x" --book B
-                                   lumi links convert B[/nota] [--to wiki] · lumi note move B/nota destino/
-  lumi changes <book> [--after N]  the book's change feed (local books: local changesets)
-  lumi undo <changeset_id>         revert a changeset (cs_… on the server, lcs_… local)
-
-Flags:
-  --book B        book name, id, picker number or folder (default: the book
-                  of the current folder, else the active book)
-  --note N        note path inside the book (".md" optional), or <book>/<note>
-  --args JSON     the op's arguments; each one also works as a flag
-                  (--to-lane Feito, --card '{"lane":"A","h":"…","i":0}');
-                  "-" reads JSON from stdin, and a flag value "-" reads stdin
-  --dry-run       plan and validate; return the edits, apply nothing
-  --edits         include edits and inverse in the result
-  --link-format F markdown | wiki: how links the op writes look (default:
-                  config.yaml link_format, else markdown)
-  --confirm T     confirm token for a destructive agent write (exit 9)
-  --account U     account when a server has several
-  --json          one JSON document on stdout: {ok, data | error}
-
-Exit codes: 0 ok · 1 internal · 2 usage/invalid args · 3 auth · 4 not found
-  5 conflict/stale address · 6 lineage changed · 7 offline · 8 forbidden
-  9 needs confirmation · 10 rate limited. A partial success (207) exits with
-  the first failed op's code.
-
-Bound books go to the server (POST /api/vaults/:vault/ops, one idempotency
-key per call, safe to retry); local books are planned here with the same
-planners and written atomically. Tokens come from tokens.yaml, never argv.
-`
+func opUsage() string { return i18n.T(i18n.CliUsageOp) }
 
 // runOpCmd is `lumi op …`.
 func runOpCmd(args []string, stdout, stderr io.Writer) int {
 	reg := opsreg.Load()
 	jsonOut := hasFlag(args, "--json")
 	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" {
-		fmt.Fprint(stdout, opUsage)
+		fmt.Fprint(stdout, opUsage())
 		return 0
 	}
 	if args[0] == "--list" || args[0] == "list" {
@@ -564,7 +536,7 @@ func runSugarCmd(args []string, stdout, stderr io.Writer) int {
 func runHelpOp(args []string, stdout, stderr io.Writer) int {
 	reg := opsreg.Load()
 	if len(args) == 0 {
-		fmt.Fprint(stdout, opUsage)
+		fmt.Fprint(stdout, opUsage())
 		fmt.Fprintln(stdout)
 		reg.WriteList(stdout)
 		return 0

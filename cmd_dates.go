@@ -17,6 +17,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"io"
 	"net/http"
 	"os"
@@ -437,7 +438,7 @@ func agendaLine(it agendaItem, section string) string {
 
 func runAgendaCmd(args []string, stdout, stderr io.Writer) int {
 	if hasFlag(args, "-h") || hasFlag(args, "--help") {
-		fmt.Fprint(stdout, datesUsage)
+		fmt.Fprint(stdout, datesUsage())
 		return 0
 	}
 	f, rest, cerr := parseAgendaFlags(args, true)
@@ -513,7 +514,7 @@ func dueReminders(items []agendaItem, after, upTo time.Time) []agendaItem {
 
 func runRemindCmd(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 || args[0] != "list" {
-		fmt.Fprint(stderr, datesUsage)
+		fmt.Fprint(stderr, datesUsage())
 		return 2
 	}
 	f, rest, cerr := parseAgendaFlags(args[1:], false)
@@ -607,7 +608,7 @@ func printCompact(w io.Writer, v any) {
 
 func runDailyCmd(args []string, stdout, stderr io.Writer) int {
 	if hasFlag(args, "-h") || hasFlag(args, "--help") {
-		fmt.Fprint(stdout, datesUsage)
+		fmt.Fprint(stdout, datesUsage())
 		return 0
 	}
 	jsonOut := hasFlag(args, "--json")
@@ -707,7 +708,7 @@ var dateFieldsPT = map[string]string{
 func runDateCmd(args []string, stdout, stderr io.Writer) int {
 	jsonOut := hasFlag(args, "--json")
 	if len(args) == 0 || args[0] != "set" || hasFlag(args, "-h") || hasFlag(args, "--help") {
-		fmt.Fprint(stdout, datesUsage)
+		fmt.Fprint(stdout, datesUsage())
 		if len(args) == 0 || args[0] != "set" {
 			return 2
 		}
@@ -912,7 +913,7 @@ type calendarView struct {
 func runCalendarCmd(args []string, stdout, stderr io.Writer) int {
 	jsonOut := hasFlag(args, "--json")
 	if len(args) < 2 || args[0] != "token" {
-		fmt.Fprint(stderr, datesUsage)
+		fmt.Fprint(stderr, datesUsage())
 		return 2
 	}
 	verb := args[1]
@@ -1031,14 +1032,4 @@ func webcalURL(u string) string {
 	return u
 }
 
-const datesUsage = `Datas, agenda e lembretes:
-  lumi agenda [--days N] [--from D] [--book B] [--done] [--undated] [--json] [--watch]
-  lumi remind list [--days N] [--book B] [--json]
-  lumi daily [data] [--book B] [--template T] [--json]
-  lumi date set <livro>/<nota> <campo> <valor|nenhum> [--line N | --match TEXTO | --node ID | --note] [--json]
-      campos: due, scheduled, start, end, date, time, remind, recurrence
-      datas: hoje, amanhã, ontem, +3d, 25/12, 2026-12-25
-  lumi calendar token create --book B [--book B2] [--name N] [--json]
-  lumi calendar token list [--server URL] [--json]
-  lumi calendar token revoke <id> [--server URL]
-`
+func datesUsage() string { return i18n.T(i18n.CliUsageDates) }

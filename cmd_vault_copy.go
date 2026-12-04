@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"io"
 	"strings"
 	"time"
@@ -18,20 +19,7 @@ type copyOpts struct {
 	Recipient string
 }
 
-const copyUsage = `lumi vault copy — share an independent copy of a vault with another user
-
-Usage:
-  lumi vault copy <server-url>/<slug> <recipient-username>
-
-Behaviour:
-  * The server forks the vault's current state into a brand-new vault
-    owned by <recipient-username>. New id, new slug, fresh history.
-  * The copy shares NOTHING after creation: no membership, no live
-    link — edits diverge permanently. Provenance is recorded on the
-    fork (copied_from) and in the audit log.
-  * Requires the 'vault.export' capability on the source vault.
-  * The recipient must already have an account on the server.
-`
+func copyUsage() string { return i18n.T(i18n.CliUsageCopy) }
 
 var errCopyHelp = errors.New("vault copy: help requested")
 
@@ -76,11 +64,11 @@ func runVaultCopyCmd(args []string, stdout, stderr io.Writer) int {
 	opts, err := parseCopyArgs(args)
 	if err != nil {
 		if err == errCopyHelp {
-			fmt.Fprint(stdout, copyUsage)
+			fmt.Fprint(stdout, copyUsage())
 			return 0
 		}
 		fmt.Fprintf(stderr, "Error: %v\n\n", err)
-		fmt.Fprint(stderr, copyUsage)
+		fmt.Fprint(stderr, copyUsage())
 		return 64
 	}
 

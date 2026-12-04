@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"io"
 	"os"
 	"os/exec"
@@ -17,25 +18,7 @@ import (
 	"github.com/vinizap/lumi/tui-client/opener"
 )
 
-const openUsage = `lumi open — open a book or note in the Lumi app or the web client
-
-Usage:
-  lumi open [<book>[/<note-path>]] [--web] [--print]
-
-  <book> is a book name, id, picker number (1-9) or folder; without it,
-  the book of the current folder (or the active book) opens. <note-path>
-  is relative to the book folder (".md" optional).
-
-  macOS opens the Lumi app through lumi://open?… and falls back to the
-  web client when no app handles lumi://. Linux and Windows open the web
-  client in the default browser.
-
-  --web     always open the web client
-  --print   print the URL instead of opening it
-
-  The web address comes from Settings (web_origins in config.yaml) or is
-  derived from the server: https://lumi-api.<host> → https://lumi.<host>.
-`
+func openUsage() string { return i18n.T(i18n.CliUsageOpen) }
 
 // Test hooks: never launch anything from tests.
 var (
@@ -55,11 +38,11 @@ func runOpenCmd(args []string, stdout, stderr io.Writer) int {
 		case "--print":
 			printOnly = true
 		case "-h", "--help":
-			fmt.Fprint(stdout, openUsage)
+			fmt.Fprint(stdout, openUsage())
 			return 0
 		default:
 			if strings.HasPrefix(a, "-") || ref != "" {
-				fmt.Fprintf(stderr, "Error: unexpected argument %q\n\n%s", a, openUsage)
+				fmt.Fprintf(stderr, "Error: unexpected argument %q\n\n%s", a, openUsage())
 				return 64
 			}
 			ref = a

@@ -24,52 +24,7 @@ import (
 // Version is overridden at link time via -ldflags="-X main.Version=...".
 var Version = "dev"
 
-const usage = `lumi — terminal markdown notes
-
-Usage:
-  lumi                       Início: books, recent notes, today (config on_launch: home|last)
-  lumi <directory>           open a directory of .md files (lumi-managed or plain)
-  lumi <file.md>             open a single .md file (parent dir becomes the workspace)
-  lumi login <server-url>    sign in to a lumi-server v2 instance (Phase 5)
-  lumi accounts [--verify]   list signed-in accounts (several per server)
-  lumi accounts link|signout|remove   share sign-in with Lumi.app; sign out here or on the whole Mac
-  lumi books [list|refresh|link|unlink|rename|use]   manage books (livros)
-  lumi vaults                alias of 'lumi books list'
-  lumi vault link <path>     register a directory as a vault (Phase 5)
-  lumi vault clone <url>/<slug> [<path>]   pull a server vault locally (Phase 5)
-  lumi vault transfer <url>/<slug> <username>   hand vault ownership to a member (v3)
-  lumi vault copy <url>/<slug> <recipient>      share an independent copy (v3)
-  lumi open [<book>[/<note>]] [--web]   open in the Lumi app (macOS) or the web client
-  lumi read|outline|board|search|append|card …|task …   read and edit notes (lumi-cli/1)
-  lumi op <name> --args '{…}' [--json]   run any lumi-ops/1 operation (lumi op --list)
-  lumi changes <book> [--after N]        the book's change feed
-  lumi undo <changeset_id>               revert a change made with lumi op
-  lumi agenda [--days N] [--book B] [--json] [--watch]   dated tasks, cards, notes; --watch prints due reminders
-  lumi remind list [--days N] [--book B]  upcoming reminders
-  lumi daily [date] [--book B]           open (create) the daily note
-  lumi date set <book>/<note> <field> <value> [--match T | --line N | --node ID | --note]
-  lumi calendar token create|list|revoke  ICS calendar feeds (lpc_ tokens) for bound books
-  lumi note create <path> [--template M] [--kind note|board|canvas] [--rules=false]   new note (folder rules apply)
-  lumi template list [--book B] | template insert <book>/<note> <template> [--at '{"line":N}']
-  lumi task promote <book>/<note> (--line N | --match T) [--title T] [--folder F] [--template M]   task → note
-  lumi project list|status|create …      projects: status, velocity, milestones, epics
-  lumi milestone|epic create <book>/<project> <name> …   milestones and epics
-  lumi issue create|set|list …           issues (KEY-n notes with a card on the board)
-  lumi roadmap <book>/<project>          text timeline: sprints, milestones, epics
-  lumi task status <book>/<note> <status> [--match T]    task markers [/] [-] [x!] … (lumi task statuses)
-  lumi help op [<name>]                  operations, arguments and exit codes
-  lumi mcp [--read-only] [--book B]      MCP server on stdio (claude mcp add lumi -- lumi mcp)
-  lumi ai token|pending|approve|deny|policy|consent …   AI tokens, approvals, book policy, consent
-  lumi --reduce-motion ...   no highlight beats or spinner frames (also REDUCE_MOTION=1 or the setting)
-  lumi [dir|note] | cmd      piped: plain text (one "path<TAB>title" line per note, or the note itself)
-  lumi --lang pt-BR|en|auto ...   interface language (also config language:, LUMI_LANG, LANG)
-  lumi --help, -h            show this help
-  lumi --version, -v         print version
-
-Plain markdown notes (no YAML frontmatter) are supported. Lumi reads them
-without modification and preserves the on-disk format on save unless the
-note already had frontmatter or you explicitly add metadata from the UI.
-`
+func usage() string { return i18n.T(i18n.CliUsageMain) }
 
 func main() {
 	// Interface language: --lang (any command) > config `language` >
@@ -159,7 +114,7 @@ func main() {
 	// failure here never blocks opening notes.
 	store, berr := books.Open()
 	if berr != nil {
-		fmt.Fprintf(os.Stderr, "Warning: books.yaml: %v\n", berr)
+		fmt.Fprintf(os.Stderr, i18n.T(i18n.CliWarnBooksYaml), berr)
 		store = &books.Store{Registry: &books.Registry{}}
 	}
 
@@ -240,7 +195,7 @@ func main() {
 				if store.Registry.ReadOnly {
 					// never rewrite a newer books.yaml
 				} else if err := mgr.SetActive(b.ID); err != nil {
-					fmt.Fprintf(os.Stderr, "Warning: could not update books.yaml: %v\n", err)
+					fmt.Fprintf(os.Stderr, i18n.T(i18n.CliWarnBooksYamlUpdate), err)
 				}
 			}
 			// Keep vaults.yaml's last_opened_at fresh for older clients.
@@ -270,7 +225,7 @@ func main() {
 			fm.FlushEdits()
 		}
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+			fmt.Fprintf(os.Stderr, i18n.T(i18n.CliErrorV), err)
 			os.Exit(1)
 		}
 		// `gb` / `g1`–`g9` picked another book: restart the model on it.
@@ -306,7 +261,7 @@ func parseArgs(args []string) (rootDir, initialNote string, splash bool, exitCod
 
 	switch args[0] {
 	case "--help", "-h", "help":
-		fmt.Print(usage)
+		fmt.Print(usage())
 		return "", "", false, 0, false
 	case "--version", "-v", "version":
 		fmt.Printf("lumi %s\n", Version)
@@ -314,15 +269,15 @@ func parseArgs(args []string) (rootDir, initialNote string, splash bool, exitCod
 	}
 
 	if strings.HasPrefix(args[0], "-") {
-		fmt.Fprintf(os.Stderr, "Error: unknown flag %q\n\n", args[0])
-		fmt.Fprint(os.Stderr, usage)
+		fmt.Fprintf(os.Stderr, i18n.T(i18n.CliErrUnknownFlag), args[0])
+		fmt.Fprint(os.Stderr, usage())
 		return "", "", false, 64, false
 	}
 
 	target := args[0]
 	info, err := os.Stat(target)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error: cannot open %q: %v\n", target, err)
+		fmt.Fprintf(os.Stderr, i18n.T(i18n.CliErrCannotOpen), target, err)
 		return "", "", false, 1, false
 	}
 	if info.IsDir() {
@@ -330,7 +285,7 @@ func parseArgs(args []string) (rootDir, initialNote string, splash bool, exitCod
 	}
 	// Single file: must be markdown for lumi to make sense of it.
 	if !strings.HasSuffix(strings.ToLower(target), ".md") {
-		fmt.Fprintf(os.Stderr, "Error: %q is not a directory or .md file\n", target)
+		fmt.Fprintf(os.Stderr, i18n.T(i18n.CliErrNotDirOrMd), target)
 		return "", "", false, 1, false
 	}
 	parent := filepath.Dir(target)
@@ -343,11 +298,11 @@ func parseArgs(args []string) (rootDir, initialNote string, splash bool, exitCod
 func validateDir(dir string) (string, string, int, bool) {
 	info, err := os.Stat(dir)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error: cannot open %q: %v\n", dir, err)
+		fmt.Fprintf(os.Stderr, i18n.T(i18n.CliErrCannotOpen), dir, err)
 		return "", "", 1, false
 	}
 	if !info.IsDir() {
-		fmt.Fprintf(os.Stderr, "Error: %q is not a directory\n", dir)
+		fmt.Fprintf(os.Stderr, i18n.T(i18n.CliErrNotDir), dir)
 		return "", "", 1, false
 	}
 	return dir, "", 0, true

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"io"
 	"strings"
 	"time"
@@ -23,7 +24,7 @@ func splitAccountFlag(args []string) ([]string, string, error) {
 		switch {
 		case a == "--account":
 			if i+1 >= len(args) {
-				return nil, "", fmt.Errorf("--account requires a value")
+				return nil, "", errors.New(i18n.T(i18n.CliErrAccountNeedsValue))
 			}
 			username = args[i+1]
 			i++
@@ -42,13 +43,13 @@ func splitAccountFlag(args []string) ([]string, string, error) {
 func lookupAccount(server, username string, stderr io.Writer) (*account.Account, int) {
 	file, err := account.Load()
 	if err != nil {
-		fmt.Fprintf(stderr, "Error reading accounts.yaml: %v\n", err)
+		fmt.Fprintf(stderr, i18n.T(i18n.CliErrReadAccounts), err)
 		return nil, 1
 	}
 	acc, err := file.Resolve(server, username)
 	switch {
 	case errors.Is(err, account.ErrAmbiguousAccount):
-		fmt.Fprintf(stderr, "Error: %s has more than one signed-in account; pass --account <username>.\n", server)
+		fmt.Fprintf(stderr, i18n.T(i18n.CliErrManyAccounts), server)
 		return nil, 1
 	case err != nil:
 		who := server
@@ -56,7 +57,7 @@ func lookupAccount(server, username string, stderr io.Writer) (*account.Account,
 			who = username + "@" + server
 		}
 		fmt.Fprintf(stderr,
-			"Error: no signed-in account for %s. Run 'lumi login %s' first.\n",
+			i18n.T(i18n.CliErrNoAccount),
 			who, server)
 		return nil, 1
 	}
@@ -80,21 +81,20 @@ var linkWait = 2 * time.Minute
 func linkFromApp(acc account.Account, optedOut bool, stderr io.Writer) (*account.Account, int) {
 	ch, err := account.NewLinkChannel()
 	if err != nil || optedOut || !ch.PeerAlive(account.LinkClientApple) {
-		fmt.Fprintf(stderr, "Error: this terminal is not signed in as %s on %s. Run 'lumi login %s'",
-			acc.Username, acc.Server, acc.Server)
 		if err == nil && !optedOut {
-			fmt.Fprint(stderr, ", or open Lumi.app and run 'lumi accounts link'")
+			fmt.Fprintln(stderr, i18n.T(i18n.CliErrNotSignedInOrLink, acc.Username, acc.Server, acc.Server))
+		} else {
+			fmt.Fprintln(stderr, i18n.T(i18n.CliErrNotSignedIn, acc.Username, acc.Server, acc.Server))
 		}
-		fmt.Fprintln(stderr, ".")
 		return nil, 1
 	}
-	fmt.Fprintf(stderr, "Asking Lumi.app to sign this terminal in as %s on %s — approve it in the app (Ctrl-C cancels)…\n",
+	fmt.Fprintf(stderr, i18n.T(i18n.CliAskingAppLink),
 		acc.Username, acc.Server)
 	ctx, cancel := context.WithTimeout(context.Background(), linkWait)
 	defer cancel()
 	got, err := account.LinkAndSave(ctx, ch, acc.Server, acc.Username, 0, nil)
 	if err != nil {
-		fmt.Fprintf(stderr, "Error: link from Lumi.app failed: %v\n", err)
+		fmt.Fprintf(stderr, i18n.T(i18n.CliErrAppLinkFailed), err)
 		return nil, 1
 	}
 	return got, 0

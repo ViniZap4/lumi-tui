@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"io"
 	"os"
 	"path/filepath"
@@ -14,33 +15,7 @@ import (
 	"github.com/vinizap/lumi/tui-client/books"
 )
 
-const booksUsage = `lumi books — manage books (livros): local folders and server vaults
-
-A book is a separate space of notes. It lives only on this device
-(local) or is bound to exactly one (server, account, vault). The registry
-is ~/.config/lumi/books.yaml, shared with lumi-apple. On first use it is
-imported once from vaults.yaml, which is left untouched for older clients.
-
-Usage:
-  lumi books [list]                 list books in picker order (g1..g9)
-  lumi books refresh                fetch every account's vaults; new ones
-                                    become books, federated copies become
-                                    alternates of a single book
-  lumi books link <path> [--name <name>]
-                                    register a folder as a local book
-  lumi books link <path|book> --server <url> [--account <user>] [--vault <slug|id>]
-                                    bind a book (or folder) to a server vault;
-                                    also repairs an "incomplete binding"
-  lumi books unlink <book>          bound+folder -> local book (server
-                                    untouched); otherwise remove from list.
-                                    Files are never deleted.
-  lumi books rename <book> <name>   local: renames here; bound: renames the
-                                    vault for every member (vault.manage)
-  lumi books use <book>             make <book> the active book (alias: switch)
-
-<book> is a book id, its 1-based position, its folder path or its name.
-'lumi vaults' is an alias of 'lumi books list'.
-`
+func booksUsage() string { return i18n.T(i18n.CliUsageBooks) }
 
 // openBooks is swapped by tests.
 var openBooks = books.Open
@@ -51,7 +26,7 @@ func runBooksCmd(args []string, stdout, stderr io.Writer) int {
 	}
 	switch args[0] {
 	case "--help", "-h", "help":
-		fmt.Fprint(stdout, booksUsage)
+		fmt.Fprint(stdout, booksUsage())
 		return 0
 	case "list", "ls":
 		return runBooksList(args[1:], stdout, stderr)
@@ -67,7 +42,7 @@ func runBooksCmd(args []string, stdout, stderr io.Writer) int {
 		return runBooksUse(args[1:], stdout, stderr)
 	default:
 		fmt.Fprintf(stderr, "Error: unknown books subcommand %q\n\n", args[0])
-		fmt.Fprint(stderr, booksUsage)
+		fmt.Fprint(stderr, booksUsage())
 		return 64
 	}
 }
@@ -112,7 +87,7 @@ func bookBinding(b books.Book) string {
 func runBooksList(args []string, stdout, stderr io.Writer) int {
 	for _, a := range args {
 		if a == "--help" || a == "-h" {
-			fmt.Fprint(stdout, booksUsage)
+			fmt.Fprint(stdout, booksUsage())
 			return 0
 		}
 		fmt.Fprintf(stderr, "Error: unknown flag %q\n", a)
@@ -146,7 +121,7 @@ func runBooksList(args []string, stdout, stderr io.Writer) int {
 func runBooksRefresh(args []string, stdout, stderr io.Writer) int {
 	if len(args) > 0 {
 		if args[0] == "--help" || args[0] == "-h" {
-			fmt.Fprint(stdout, booksUsage)
+			fmt.Fprint(stdout, booksUsage())
 			return 0
 		}
 		fmt.Fprintf(stderr, "Error: unexpected argument %q\n", args[0])
@@ -253,12 +228,12 @@ func parseBooksLinkArgs(args []string) (booksLinkOpts, error) {
 
 func runBooksLink(args []string, stdout, stderr io.Writer) int {
 	if len(args) > 0 && (args[0] == "--help" || args[0] == "-h") {
-		fmt.Fprint(stdout, booksUsage)
+		fmt.Fprint(stdout, booksUsage())
 		return 0
 	}
 	o, err := parseBooksLinkArgs(args)
 	if err != nil {
-		fmt.Fprintf(stderr, "Error: %v\n\n%s", err, booksUsage)
+		fmt.Fprintf(stderr, "Error: %v\n\n%s", err, booksUsage())
 		return 64
 	}
 	st, code := loadBooks(stdout, stderr)
@@ -399,7 +374,7 @@ func matchVault(vaults []account.RemoteVault, want string, hints []string) *acco
 func runBooksUnlink(args []string, stdout, stderr io.Writer) int {
 	if len(args) != 1 || strings.HasPrefix(args[0], "-") {
 		if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
-			fmt.Fprint(stdout, booksUsage)
+			fmt.Fprint(stdout, booksUsage())
 			return 0
 		}
 		fmt.Fprintf(stderr, "Error: unlink takes exactly one <book>\n")

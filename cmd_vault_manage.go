@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"fmt"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"io"
 	"os"
 	"os/exec"
@@ -14,26 +15,7 @@ import (
 	"github.com/vinizap/lumi/tui-client/account"
 )
 
-const manageUsage = `lumi vault manage — interactive vault manager
-
-Usage:
-  lumi vault manage
-
-Opens a Bubbletea TUI listing every vault from ~/.config/lumi/vaults.yaml.
-Lets you open a vault (in-place exec), unlink (with confirmation), or
-sync a server-bound vault — all without leaving the terminal.
-
-Keys:
-  j/k / ↑↓       Move cursor
-  g / G          Jump to top / bottom
-  Enter / o      Open the selected vault (re-execs 'lumi <path>')
-  d              Unlink the selected vault (registry only; files untouched)
-  s              Sync (server-bound only — runs 'lumi vault sync' inline)
-  r              Refresh from disk
-  q / Esc        Quit
-
-Adding new vaults still goes through 'lumi vault link' or 'lumi vault clone'.
-`
+func manageUsage() string { return i18n.T(i18n.CliUsageManage) }
 
 // vaultManageMode tracks what the manager is currently presenting.
 type vaultManageMode int
@@ -365,11 +347,11 @@ func runVaultManageCmd(args []string, stdout, stderr io.Writer) int {
 	for _, a := range args {
 		switch a {
 		case "--help", "-h":
-			fmt.Fprint(stdout, manageUsage)
+			fmt.Fprint(stdout, manageUsage())
 			return 0
 		default:
 			fmt.Fprintf(stderr, "Error: unknown flag %q\n\n", a)
-			fmt.Fprint(stderr, manageUsage)
+			fmt.Fprint(stderr, manageUsage())
 			return 64
 		}
 	}

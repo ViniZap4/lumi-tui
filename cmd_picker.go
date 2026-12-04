@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -83,10 +84,10 @@ func (m vaultPickerModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (m vaultPickerModel) View() string {
 	if len(m.vaults) == 0 {
-		return "No vaults to pick.\n"
+		return i18n.T(i18n.CliPickerNoVaults)
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "Pick a book  (%d available — j/k to move, enter to open, q to skip)\n\n", len(m.vaults))
+	fmt.Fprintf(&b, i18n.T(i18n.CliPickerTitle), len(m.vaults))
 	for i, v := range m.vaults {
 		marker := "  "
 		if i == m.cursor {
