@@ -165,6 +165,13 @@ func (m *Mirror) ApplyNote(ctx context.Context, rn account.RemoteNote, st *Mirro
 		return err
 	}
 	text := snap.Text
+	canvas := filesystem.IsCanvas(dest)
+	var fm []byte
+	fmKnown := false
+	if !canvas {
+		fm, fmKnown = m.serverFrontmatter(ctx, rn.ID)
+	}
+	wrote := true
 	if exists {
 		if localPath != dest {
 			if _, err := os.Stat(dest); err == nil {
@@ -180,16 +187,33 @@ func (m *Mirror) ApplyNote(ctx context.Context, rn account.RemoteNote, st *Mirro
 				st.Moved++
 			}
 		}
-		local.Path = dest
-		if !filesystem.IsCanvas(dest) {
-			local.Title = firstNonEmpty(rn.Title, local.Title)
-		}
-		local.Content = text
-		if t, err := time.Parse(time.RFC3339, rn.UpdatedAt); err == nil {
-			local.UpdatedAt = t
-		}
-		if err := filesystem.WriteNote(local); err != nil {
-			return err
+		switch {
+		case fmKnown:
+			// The server's frontmatter, verbatim keys and all: Obsidian,
+			// other tools and every detector (kanban-plugin, lumi-view)
+			// see the file the server holds.
+			if wrote, err = filesystem.WriteIfChanged(dest, filesystem.MarkdownBytes(fm, text)); err != nil {
+				return err
+			}
+		case !canvas && local.HadFrontmatter:
+			// Frontmatter unknown (older server, /content failed): keep
+			// the local head byte for byte. Re-marshalling it from
+			// domain.Note would drop every key lumi does not model.
+			if err := filesystem.WriteBody(dest, text, false, time.Time{}); err != nil {
+				return err
+			}
+		default:
+			local.Path = dest
+			if !canvas {
+				local.Title = firstNonEmpty(rn.Title, local.Title)
+			}
+			local.Content = text
+			if t, err := time.Parse(time.RFC3339, rn.UpdatedAt); err == nil {
+				local.UpdatedAt = t
+			}
+			if err := filesystem.WriteNote(local); err != nil {
+				return err
+			}
 		}
 	} else {
 		if _, err := os.Stat(dest); err == nil {
@@ -200,20 +224,55 @@ func (m *Mirror) ApplyNote(ctx context.Context, rn account.RemoteNote, st *Mirro
 		if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 			return err
 		}
-		n := &domain.Note{ID: rn.ID, Title: rn.Title, Path: dest, Content: text, HadFrontmatter: !filesystem.IsCanvas(dest)}
-		if t, err := time.Parse(time.RFC3339, rn.CreatedAt); err == nil {
-			n.CreatedAt = t
-		}
-		if t, err := time.Parse(time.RFC3339, rn.UpdatedAt); err == nil {
-			n.UpdatedAt = t
-		}
-		if err := filesystem.WriteNote(n); err != nil {
-			return err
+		if fmKnown {
+			if _, err := filesystem.WriteIfChanged(dest, filesystem.MarkdownBytes(fm, text)); err != nil {
+				return err
+			}
+		} else {
+			n := &domain.Note{ID: rn.ID, Title: rn.Title, Path: dest, Content: text, HadFrontmatter: !canvas}
+			if t, err := time.Parse(time.RFC3339, rn.CreatedAt); err == nil {
+				n.CreatedAt = t
+			}
+			if t, err := time.Parse(time.RFC3339, rn.UpdatedAt); err == nil {
+				n.UpdatedAt = t
+			}
+			if err := filesystem.WriteNote(n); err != nil {
+				return err
+			}
 		}
 	}
 	m.index[rn.ID] = dest
-	st.Written++
+	if wrote {
+		st.Written++
+	}
 	return m.Record(rn.ID, dest, snap)
+}
+
+// ContentAPI reads a note's frontmatter (GET .../content; satisfied by
+// *account.Client). Optional: a Syncer whose API lacks it mirrors the
+// way older clients did (lumi's own id/title/timestamps only).
+type ContentAPI interface {
+	GetNoteContent(ctx context.Context, vaultID, noteID string) (*account.NoteContent, error)
+}
+
+// serverFrontmatter is the YAML of the note's frontmatter on the server,
+// with its id. ok is false when it is unknown (no ContentAPI, the
+// request failed) or the server file has none: the caller then keeps the
+// local head.
+func (m *Mirror) serverFrontmatter(ctx context.Context, id string) ([]byte, bool) {
+	api, ok := m.API.(ContentAPI)
+	if !ok {
+		return nil, false
+	}
+	c, err := api.GetNoteContent(ctx, m.VaultID, id)
+	if err != nil || c == nil || len(c.Frontmatter) == 0 {
+		return nil, false
+	}
+	fm, err := filesystem.RenderFrontmatter(c.Frontmatter, id)
+	if err != nil {
+		return nil, false
+	}
+	return fm, true
 }
 
 // ApplyDelete removes a tombstoned note when it is clean.

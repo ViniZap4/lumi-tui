@@ -15,6 +15,8 @@
 //   - GET /api/vaults/:v/files, GET|PUT /api/vaults/:v/files/*path (files.go)
 //   - GET  /api/vaults/:v/changes?after=N, GET /api/vaults/:v/notes,
 //     GET /api/vaults, GET /api/vaults/:v/notes/:id/content
+//     ({id, path, body, frontmatter}: body without frontmatter, like the
+//     real server; SetFrontmatter sets the object)
 //
 // The "CRDT" is a version history: every text the server ever held gets
 // an opaque state token. The merge applies the client's base→edited hunk
@@ -39,10 +41,13 @@ import (
 type Note struct {
 	ID, Path, Title string
 	Text            string
-	Seq             int64
-	Epoch           string
-	version         int
-	client          uint64 // the history's Yjs client id
+	// Front is the note file's frontmatter as GET .../content serves it
+	// (the real server parses it from the file); nil = {id, title}.
+	Front   map[string]any
+	Seq     int64
+	Epoch   string
+	version int
+	client  uint64 // the history's Yjs client id
 }
 
 // DiffRequest records one POST /diff body.
@@ -87,8 +92,12 @@ type Server struct {
 	// NoStateVector makes /state-vector an unknown route.
 	NoStateVector bool
 
+	// NoContentFrontmatter leaves `frontmatter` out of GET .../content.
+	NoContentFrontmatter bool
+
 	stateVectors int
 	epochSeq     int
+	contents     int
 
 	files   map[string][]byte // attachments (files.go)
 	uploads []string
@@ -215,6 +224,25 @@ func (s *Server) AddNote(id, path, text string) {
 	s.notes[id] = n
 	s.order = append(s.order, id)
 	s.stateLocked(n)
+}
+
+// SetFrontmatter sets a note's frontmatter (served by GET .../content;
+// the CRDT text never holds it) and bumps its change seq, like an edit
+// of the file's metadata on the server.
+func (s *Server) SetFrontmatter(id string, fm map[string]any) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := s.notes[id]
+	n.Front = fm
+	s.head++
+	n.Seq = s.head
+}
+
+// Contents returns how many GET .../content requests were served.
+func (s *Server) Contents() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.contents
 }
 
 // RemoteEdit simulates another client (web) editing a note.
@@ -387,9 +415,20 @@ func (s *Server) note(w http.ResponseWriter, r *http.Request, id, op string) {
 		writeJSON(w, 200, body)
 	case op == "content" && r.Method == http.MethodGet:
 		s.mu.Lock()
-		body := fmt.Sprintf("---\nid: %s\ntitle: %s\n---\n\n%s", n.ID, n.Title, n.Text)
+		front := n.Front
+		if front == nil {
+			front = map[string]any{"id": n.ID, "title": n.Title}
+		}
+		if s.NoContentFrontmatter {
+			front = nil
+		}
+		body := map[string]any{"id": n.ID, "path": n.Path, "body": n.Text}
+		if front != nil {
+			body["frontmatter"] = front
+		}
+		s.contents++
 		s.mu.Unlock()
-		writeJSON(w, 200, map[string]any{"id": n.ID, "path": n.Path, "body": body})
+		writeJSON(w, 200, body)
 	case op == "diff" && r.Method == http.MethodPost:
 		s.diff(w, r, n)
 	default:

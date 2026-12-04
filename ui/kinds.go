@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 	"os"
@@ -104,8 +105,12 @@ func kindOf(path string) noteKind {
 	if f, err := os.Open(path); err == nil {
 		head := make([]byte, 4096)
 		n, _ := io.ReadFull(f, head)
-		f.Close()
 		k = kindOfData(path, head[:n])
+		if k == kindMarkdown && st.Size() > int64(n) {
+			// The Kanban settings block sits at the end of the file.
+			k = kindOfTail(f, st.Size())
+		}
+		f.Close()
 	}
 	kindCache.Store(path, kindEntry{mod: st.ModTime(), size: st.Size(), kind: k, checked: now})
 	return k
@@ -117,9 +122,30 @@ func kindOfData(path string, data []byte) noteKind {
 		return kindCanvas
 	}
 	if len(data) > 4096 {
-		data = data[:4096]
+		if kanban.IsBoard(string(data[:4096])) || kanban.HasSettingsBlock(string(data[len(data)-4096:])) {
+			return kindKanban
+		}
+		return kindMarkdown
 	}
 	if kanban.IsBoard(string(data)) {
+		return kindKanban
+	}
+	return kindMarkdown
+}
+
+// kindOfTail is kindKanban when the last 4 KB of a file hold the
+// Kanban settings block (kanban.HasSettingsBlock).
+func kindOfTail(f *os.File, size int64) noteKind {
+	off := max(size-4096, 0)
+	tail := make([]byte, size-off)
+	n, _ := f.ReadAt(tail, off)
+	tail = tail[:n]
+	if off > 0 {
+		if i := bytes.IndexByte(tail, '\n'); i >= 0 {
+			tail = tail[i+1:]
+		}
+	}
+	if kanban.HasSettingsBlock(string(tail)) {
 		return kindKanban
 	}
 	return kindMarkdown

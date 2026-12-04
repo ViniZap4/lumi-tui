@@ -25,6 +25,9 @@ type BookCache struct {
 	Cursor       int64                `json:"cursor"`
 	LastSyncedAt time.Time            `json:"last_synced_at,omitempty"`
 	Notes        map[string]NoteEntry `json:"notes"`
+	// MirrorFormat is the on-disk format the folder was last brought to
+	// (see MirrorFormat); older mirrors are healed once.
+	MirrorFormat int `json:"mirror_format,omitempty"`
 }
 
 // NoteEntry records what the mirror last wrote for a note.

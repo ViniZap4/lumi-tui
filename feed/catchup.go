@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/vinizap/lumi/tui-client/account"
+	"github.com/vinizap/lumi/tui-client/filesystem"
 )
 
 // ChangesAPI is the REST surface catch-up needs (satisfied by
@@ -40,7 +41,11 @@ type CatchUpResult struct {
 // This form never pushes: dirty notes are reported and left alone, and no
 // bases are stored. The feed manager uses Syncer.CatchUp.
 func CatchUp(ctx context.Context, api ChangesAPI, vaultID, root string, cache *BookCache) (CatchUpResult, error) {
-	s := &Syncer{API: pullOnly{api}, VaultID: vaultID, Root: root, Cache: cache, NoPush: true}
+	var na NoteAPI = pullOnly{api}
+	if c, ok := api.(ContentAPI); ok {
+		na = pullOnlyContent{pullOnly{api}, c}
+	}
+	s := &Syncer{API: na, VaultID: vaultID, Root: root, Cache: cache, NoPush: true}
 	return s.CatchUp(ctx, api)
 }
 
@@ -49,6 +54,12 @@ type pullOnly struct{ ChangesAPI }
 
 func (pullOnly) PushEdit(context.Context, string, string, account.EditBase, string) (*account.NoteSnapshot, error) {
 	return nil, errors.New("push not supported")
+}
+
+// pullOnlyContent is pullOnly over an API that can also read frontmatter.
+type pullOnlyContent struct {
+	pullOnly
+	ContentAPI
 }
 
 // CatchUp is CatchUp with this syncer's bases and push policy: clean
@@ -61,6 +72,9 @@ func (s *Syncer) CatchUp(ctx context.Context, api ChangesAPI) (CatchUpResult, er
 	if s.Root != "" {
 		m = &Mirror{Syncer: s}
 	}
+	// A book this client has never mirrored gets every note (with its
+	// frontmatter) from the first pass: nothing to heal.
+	fresh := cache.Cursor == 0 && len(cache.Notes) == 0
 	resyncs := 0
 	for {
 		page, err := api.Changes(ctx, vaultID, cache.Cursor, ChangesPageSize)
@@ -123,7 +137,56 @@ func (s *Syncer) CatchUp(ctx context.Context, api ChangesAPI) (CatchUpResult, er
 		}
 		cache.Cursor = next
 		if !page.More {
+			if m != nil && cache.MirrorFormat < MirrorFormat {
+				if fresh {
+					cache.MirrorFormat = MirrorFormat
+				} else {
+					m.heal(ctx, api, &res.Stats)
+				}
+			}
 			return res, nil
 		}
 	}
+}
+
+// MirrorFormat is the mirror's on-disk format version (BookCache.MirrorFormat):
+//
+//	0: clone and mirror wrote the CRDT body with lumi's own id/title/
+//	   timestamps at most (clone: no frontmatter at all), so a board's
+//	   `kanban-plugin` and every other server key were missing on disk;
+//	1: markdown notes carry the server's frontmatter.
+const MirrorFormat = 1
+
+// heal brings a mirror written by an older client up to MirrorFormat:
+// every clean note (body unchanged since this client last synced it) is
+// pulled again, which rewrites its frontmatter from the server. Dirty
+// notes are left alone (their next push/pull keeps the local head) and a
+// file whose bytes already match is not touched. Best effort: on a
+// failure the format stays old and the next catch-up retries.
+func (m *Mirror) heal(ctx context.Context, api ChangesAPI, st *MirrorStats) {
+	if _, ok := m.API.(ContentAPI); !ok {
+		return
+	}
+	notes, err := api.ListAllNotes(ctx, m.VaultID)
+	if err != nil {
+		return
+	}
+	m.buildIndex()
+	for _, n := range notes {
+		if n.Kind == "canvas" {
+			continue
+		}
+		p, ok := m.index[n.ID]
+		if !ok || filesystem.IsCanvas(p) {
+			continue
+		}
+		local, _ := filesystem.ReadNote(p)
+		if local == nil || !m.IsClean(n.ID, local) {
+			continue
+		}
+		if err := m.ApplyNote(ctx, n, st); err != nil {
+			return
+		}
+	}
+	m.Cache.MirrorFormat = MirrorFormat
 }

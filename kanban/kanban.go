@@ -74,8 +74,28 @@ type Edit = ops.WireEdit
 var Today = func() string { return time.Now().Format("2006-01-02") }
 
 // IsBoard reports whether text (a whole file or its frontmatter head) is
-// a kanban note: `kanban-plugin: board|basic` in the frontmatter.
-func IsBoard(text string) bool { return ops.IsKanbanText(text) }
+// a kanban note: `kanban-plugin: board|basic` in the frontmatter, or a
+// whole file that carries the plugin's settings block (HasSettingsBlock).
+func IsBoard(text string) bool { return ops.IsKanbanText(text) || HasSettingsBlock(text) }
+
+// HasSettingsBlock reports a text (a body, a whole file, or the tail of
+// one) that carries Obsidian Kanban's `%% kanban:settings` block naming
+// a format (`"kanban-plugin":"board"|"basic"`). It is the fallback for a
+// board whose frontmatter is not at hand (a mirror written before it
+// kept the server's frontmatter, a copied body), the same rule as the
+// Mac's `Kanban.hasSettingsBlock` (NoteKindResolver); the web reads the
+// server's frontmatter instead.
+func HasSettingsBlock(text string) bool {
+	if !strings.Contains(text, "kanban:settings") {
+		return false
+	}
+	pb := parseKanban(text)
+	if pb == nil || pb.Settings[0] < 0 {
+		return false
+	}
+	f, _ := ops.BoardSettings(pb)["kanban-plugin"].(string)
+	return f == "board" || f == "basic"
+}
 
 // Parse reads a board. text is a whole file or a body; meta (optional)
 // is the frontmatter of a body.

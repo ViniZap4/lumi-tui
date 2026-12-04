@@ -240,7 +240,17 @@ func DownloadNote(ctx context.Context, client *account.Client, vaultID string, n
 	if err != nil {
 		return "", false, fmt.Errorf("fetch %s: %w", note.ID, err)
 	}
-	if err := os.WriteFile(dest, []byte(content.Body), 0o644); err != nil {
+	data := []byte(content.Body)
+	if len(content.Frontmatter) > 0 && !filesystem.IsCanvas(dest) {
+		// The server's frontmatter goes on disk with the body (a board's
+		// `kanban-plugin`, `lumi-view`, dates...), like the feed mirror.
+		fm, err := filesystem.RenderFrontmatter(content.Frontmatter, note.ID)
+		if err != nil {
+			return "", false, fmt.Errorf("frontmatter %s: %w", note.ID, err)
+		}
+		data = filesystem.MarkdownBytes(fm, content.Body)
+	}
+	if err := os.WriteFile(dest, data, 0o644); err != nil {
 		return "", false, fmt.Errorf("write %s: %w", dest, err)
 	}
 	return dest, true, nil
@@ -256,6 +266,9 @@ func RecordBases(ctx context.Context, client *account.Client, newSyncer func(fee
 	}
 	syncer, save := newSyncer(client, server, vaultID, root)
 	defer save()
+	// The files were written with the server's frontmatter: nothing for
+	// the mirror to heal.
+	syncer.Cache.MirrorFormat = feed.MirrorFormat
 	missed := 0
 	for id, dest := range wrote {
 		local, _ := filesystem.ReadNote(dest)

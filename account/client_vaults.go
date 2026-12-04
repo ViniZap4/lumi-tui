@@ -81,13 +81,16 @@ type noteListResponse struct {
 }
 
 // NoteContent mirrors the body shape of `GET /api/vaults/:vault/notes/:id/content`.
-// Slice 4 step 3 only needs `Body`; `Frontmatter` is decoded as raw JSON
-// for forward-compat but ignored by clone. `Path` lets the caller
+// Body is the markdown without frontmatter (what the CRDT text holds);
+// Frontmatter is the file's frontmatter as the server parsed it (nil on
+// a canvas, an empty object for a plain file). Clone and the mirror write
+// it back on disk (filesystem.RenderFrontmatter). `Path` lets the caller
 // double-check the on-disk write target.
 type NoteContent struct {
-	ID   string `json:"id"`
-	Path string `json:"path"`
-	Body string `json:"body"`
+	ID          string         `json:"id"`
+	Path        string         `json:"path"`
+	Body        string         `json:"body"`
+	Frontmatter map[string]any `json:"frontmatter,omitempty"`
 }
 
 // ListVaults pulls the vault list visible to the signed-in user.

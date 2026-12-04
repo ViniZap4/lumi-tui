@@ -40,7 +40,7 @@ func fakeServer(t *testing.T, status map[string]int) *httptest.Server {
 				{"id":"n1","vault_id":"v","path":"hello.md","title":"Hello"},
 				{"id":"n2","vault_id":"v","path":"sub/world.md","title":"World"}],"limit":200,"offset":0}`))
 		case "/api/vaults/" + vaultID + "/notes/n1/content":
-			_, _ = w.Write([]byte(`{"id":"n1","path":"hello.md","body":"# Hello\n"}`))
+			_, _ = w.Write([]byte(`{"id":"n1","path":"hello.md","body":"# Hello\n","frontmatter":{"id":"n1","title":"Hello","kanban-plugin":"board"}}`))
 		case "/api/vaults/" + vaultID + "/notes/n2/content":
 			_, _ = w.Write([]byte(`{"id":"n2","path":"sub/world.md","body":"# World\n"}`))
 		default:
@@ -94,6 +94,10 @@ func TestRunByVaultIDRegistersBookAndReportsProgress(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(filepath.Join(dest, "sub", "world.md")); string(b) != "# World\n" {
 		t.Fatalf("world.md = %q", b)
+	}
+	// The server's frontmatter is written with the body.
+	if b, _ := os.ReadFile(filepath.Join(dest, "hello.md")); string(b) != "---\nid: n1\ntitle: Hello\nkanban-plugin: board\n---\n\n# Hello\n" {
+		t.Fatalf("hello.md = %q", b)
 	}
 	if got := reg.Get(vaultID).Path; got != "~/lumi/test" {
 		t.Fatalf("book path %q", got)

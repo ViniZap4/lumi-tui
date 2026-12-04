@@ -237,7 +237,7 @@ func (m *Model) bufferFor(note *domain.Note) (*noteBuffer, error) {
 	eng := vim.New(body, m.engineOptions())
 	eng.Clip = systemClipboard
 	b := &noteBuffer{path: note.Path, note: note, eng: eng, savedGen: eng.Gen(), savedBody: body,
-		isBoard: kanban.IsBoard(head), isCanvas: isCanvasPath(note.Path), meta: ops.ReadFrontmatter(head)}
+		isBoard: !isCanvasPath(note.Path) && (kanban.IsBoard(head) || kanban.HasSettingsBlock(body)), isCanvas: isCanvasPath(note.Path), meta: ops.ReadFrontmatter(head)}
 	m.ws.bufs[note.Path] = b
 	return b, nil
 }
