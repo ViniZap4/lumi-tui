@@ -134,8 +134,9 @@ func (m Model) updateBoard(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		p.bpending = ""
 		if key == "d" && p.cardIndex(b) >= 0 {
 			p.bconfirm = true
-			return m, nil
 		}
+		// d is an operator: d + anything but d is nothing (d x does not toggle)
+		return m, nil
 	}
 	ncol := len(b.Columns)
 	vis := visibleCards(b, p.bcol, p.bfilter)
@@ -388,7 +389,8 @@ func (m Model) updateBoardReading(p *notePane, b *kanban.Board, key string) (tea
 	case "o":
 		// the card's link (the issue note on a project board) in a vsplit
 		return m.openCardLink(p, b, "vsplit")
-	case "x", " ", "H", "L", "J", "a", "A", "d", "u", "D":
+	case "x", "H", "L", "J", "a", "A", "d", "u", "D":
+		// Space is the leader in Reading too (SPEC-KEYMAP §3.1)
 		m.statusMsg = readOnlyHint
 		return m, nil
 	}
@@ -455,6 +457,24 @@ func (m Model) updateCanvas(key string) (tea.Model, tea.Cmd) {
 		return m, nil
 	case "enter", "l":
 		return m.openCanvasRow(p, "replace")
+	case "K":
+		// the focused file node's hover card (a link node's URL card)
+		if p.crow >= 0 && p.crow < len(rows) {
+			r := rows[p.crow]
+			switch {
+			case r.File != "":
+				abs := filepath.Join(m.rootDir, filepath.FromSlash(r.File))
+				if n, err := filesystem.ReadNote(abs); err == nil && pathIsInsideVault(m.rootDir, abs) {
+					m.hover = &hoverCard{note: n, anchor: strings.TrimPrefix(r.Subpath, "#"), from: p}
+					m.mo.to(animHover, 0, 1)
+					return m, nil
+				}
+			case r.URL != "":
+				return m.openHover(p, noteLink{target: r.URL, external: true})
+			}
+		}
+		m.statusMsg = "K: só nós de arquivo e de link têm cartão"
+		return m, nil
 	case "i", "e":
 		// Edit is the app / web canvas; the TUI has Reading and Source
 		m.statusMsg = "editar o canvas: no app ou na web · zv / :source mostra o JSON"

@@ -2,6 +2,7 @@ package ui
 
 import (
 	"path/filepath"
+	"time"
 
 	"github.com/charmbracelet/glamour"
 	"github.com/vinizap/lumi/tui-client/config"
@@ -251,6 +252,8 @@ type Model struct {
 	newProj string
 	// tplPick is the template `Space n t` picked (the name prompt follows).
 	tplPick string
+	// prefixAt is when the explorer's pending chord (treePrefix) started.
+	prefixAt time.Time
 }
 
 // NewModelWithInitialNote builds the model for the book at rootDir.

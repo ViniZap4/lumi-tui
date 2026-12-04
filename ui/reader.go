@@ -392,6 +392,14 @@ func (m Model) proseHostKey(p *notePane, d *readerDoc, key string, h int) (Model
 			m.notePrefix = ""
 			mm, cmd := m.readerStatusPick(p, d)
 			return mm, cmd, true
+		case "]]", "[[":
+			m.notePrefix = ""
+			m.proseHeading(p, d, key == "]")
+			return m, nil, true
+		}
+		if pre == "]" || pre == "[" {
+			m.notePrefix = "" // ]x: nothing
+			return m, nil, true
 		}
 		if pre == m.leaderKey() {
 			mm, cmd, ok := m.commonNoteKey(key)
@@ -455,6 +463,13 @@ func (m Model) proseHostKey(p *notePane, d *readerDoc, key string, h int) (Model
 		return m, nil, true
 	case "e", "/", "n", "N", "*", "#":
 		return m, nil, false // the engine's motion / search
+	case "]", "[":
+		// the split preview: ]] / [[ next / previous heading (the reader
+		// keeps [ ] for the books)
+		if p.view == viewSplit && p.previewFocus {
+			m.notePrefix = key
+			return m, nil, true
+		}
 	}
 	mm, cmd, ok := m.commonNoteKey(key)
 	return mm, cmd, ok
@@ -688,4 +703,37 @@ func overlayCells(l string, a, b int, st lipgloss.Style) string {
 		seg += strings.Repeat(" ", b-a-w)
 	}
 	return cutVisual(l, 0, a) + "\x1b[0m" + st.Render(seg) + cutVisual(l, b, 1<<30)
+}
+
+// proseHeading moves a prose document's cursor to the next (fwd) or
+// previous heading: the rendered lines whose text is a heading of the
+// note's source.
+func (m *Model) proseHeading(p *notePane, d *readerDoc, fwd bool) {
+	heads := map[string]bool{}
+	fence := false
+	for _, l := range strings.Split(p.buf.eng.Text(), "\n") {
+		t := strings.TrimSpace(l)
+		if strings.HasPrefix(t, "```") || strings.HasPrefix(t, "~~~") {
+			fence = !fence
+		}
+		if fence || !strings.HasPrefix(t, "#") {
+			continue
+		}
+		h := strings.TrimSpace(strings.TrimLeft(t, "#"))
+		if h != "" && len(t)-len(strings.TrimLeft(t, "#")) <= 6 {
+			heads[h] = true
+		}
+	}
+	c := d.eng.Cursor().Line
+	step, from := 1, c+1
+	if !fwd {
+		step, from = -1, c-1
+	}
+	for i := from; i >= 0 && i < len(d.plain); i += step {
+		if heads[strings.TrimSpace(string(d.plain[i]))] {
+			d.eng.SetCursor(vim.Pos{Line: i})
+			return
+		}
+	}
+	m.statusMsg = "nenhum título"
 }

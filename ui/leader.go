@@ -51,6 +51,9 @@ func editorHostMaps() map[string]string {
 	// SPEC-PROJECTS §2.3: gt toggles the task on the line, gS opens its
 	// status picker (g s stays sync.details)
 	out["gt"], out["gS"] = "task:toggle", "task:status"
+	// the global layer in the editor (SPEC-KEYMAP §3): g b books, g s sync
+	// details, Space p the split preview beside the source
+	out["gb"], out["gs"], out["<Space>p"] = "books", "sync", "view-preview"
 	return out
 }
 

@@ -354,3 +354,37 @@ func TestStartMenuLinkedNoteAndPromote(t *testing.T) {
 	}
 	_ = a
 }
+
+// Explorer chords keep their count (3g is pending "3g") and expire after
+// 800 ms (keymap vectors' chord_timeout_ms); board Edit's d x does
+// nothing; Space is the leader on a board in Reading.
+func TestChordTimeoutCountAndBoardKeys(t *testing.T) {
+	dir := notesVault(t)
+	m := newTreeModel(t, dir)
+	clock := time.Date(2026, 12, 2, 9, 0, 0, 0, time.Local)
+	old := nowFn
+	nowFn = func() time.Time { return clock }
+	t.Cleanup(func() { nowFn = old })
+	if p := keys(t, m, "3", "g").pendingInput(); p != "3g" {
+		t.Fatalf("3g pending %q", p)
+	}
+	m = keys(t, m, "j", "g")
+	clock = clock.Add(800 * time.Millisecond)
+	m = keys(t, m, "g")
+	if m.cursor == 0 || m.pendingInput() != "g" {
+		t.Fatalf("g <800 ms> g: cursor %d pending %q", m.cursor, m.pendingInput())
+	}
+	clock = clock.Add(799 * time.Millisecond)
+	if m = keys(t, m, "g"); m.cursor != 0 {
+		t.Fatal("g <799 ms> g is gg")
+	}
+	b := openNamed(t, newTreeModel(t, dir), "Board")
+	if p := keys(t, b, " "); !p.showPalette {
+		t.Fatal("Space in Reading opens the palette")
+	}
+	b = keys(t, b, "i")
+	before := b.ws.focus.buf.eng.Text()
+	if e := keys(t, b, "d", "x"); e.ws.focus.buf.eng.Text() != before {
+		t.Fatal("d x changed the board")
+	}
+}

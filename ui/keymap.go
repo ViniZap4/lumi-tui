@@ -41,6 +41,10 @@ type clickInfo struct {
 // nowFn is the clock (tests replace it).
 var nowFn = time.Now
 
+// chordTimeout is how long an unfinished explorer chord (g, z) waits for
+// its second key (SPEC-KEYMAP §2, keymap vectors' chord_timeout_ms).
+const chordTimeout = 800 * time.Millisecond
+
 // persist applies a change to the saved settings.
 func (m Model) persist(apply func(c *config.Config)) {
 	cfg := config.Load()
@@ -217,6 +221,10 @@ func (m Model) updateTree(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 	key := msg.String()
 
+	if m.treePrefix != "" && !m.prefixAt.IsZero() && nowFn().Sub(m.prefixAt) >= chordTimeout {
+		// SPEC-KEYMAP §2: an unfinished chord expires after 800 ms
+		m.treePrefix, m.count = "", ""
+	}
 	if m.treePrefix != "" {
 		prefix := m.treePrefix
 		m.treePrefix = ""
@@ -422,7 +430,9 @@ func (m Model) updateListPane(key string) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	}
-	m.count = ""
+	if key != "g" && key != "z" {
+		m.count = "" // a chord keeps its count (3g is pending "3g")
+	}
 	switch key {
 	case "q":
 		m.closeOverlay()
@@ -433,7 +443,7 @@ func (m Model) updateListPane(key string) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	case "g", "z":
-		m.treePrefix = key
+		m.treePrefix, m.prefixAt = key, nowFn()
 	case "h", "left", "backspace":
 		return m, m.goParent()
 	case "l", "right", "enter":
