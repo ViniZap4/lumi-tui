@@ -51,6 +51,7 @@ type calView struct {
 	fullDay  bool
 	filter   string
 	count    string
+	hints    paneHints // f / F: hint mode
 
 	items        []StartItem
 	from, to     string // the window read
@@ -431,6 +432,10 @@ func (m Model) updateSolo(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 // calKey runs one calendar key; ok=false lets the host handle it.
 func (m Model) calKey(cv *calView, key string) (Model, tea.Cmd, bool) {
+	if cv.hints.on {
+		mm, cmd := m.calHintKey(cv, key)
+		return mm, cmd, true
+	}
 	if len(key) == 1 && key[0] >= '0' && key[0] <= '9' && (key[0] != '0' || cv.count != "") {
 		if len(cv.count) < 3 {
 			cv.count += key
@@ -618,6 +623,13 @@ func (m Model) calKey(cv *calView, key string) (Model, tea.Cmd, bool) {
 	case "q":
 		mm, cmd := m.closeCal(cv)
 		return mm, cmd, true
+	case "f", "F":
+		if len(cv.hintTargets()) == 0 {
+			m.statusMsg = "nada para abrir aqui"
+			return m, nil, true
+		}
+		cv.hints.start(key == "F")
+		return m, nil, true
 	case "R", "r":
 		return m, m.loadCal(cv), true
 	}
@@ -838,7 +850,7 @@ func (m Model) dayList(cv *calView, w, h int) []string {
 		if len(out) >= h {
 			break
 		}
-		out = append(out, m.calItemLine(cv, it, i == cv.sel, w, true))
+		out = append(out, m.calItemLine(cv, it, i == cv.sel, w, true, cv.hintTag(d, i)))
 	}
 	return out
 }
@@ -854,9 +866,14 @@ func itemsLabel(n int) string {
 }
 
 // calItemLine is one item row ("  ☐ 10:00 Título   Livro").
-func (m Model) calItemLine(cv *calView, it StartItem, on bool, w int, withTime bool) string {
+func (m Model) calItemLine(cv *calView, it StartItem, on bool, w int, withTime bool, tag string) string {
 	t := theme.Current
 	left := " " + itemGlyph(it) + " "
+	tagW := lipgloss.Width(tag)
+	if tag != "" {
+		on = false
+		left = itemGlyph(it) + " "
+	}
 	if withTime && it.Time != "" {
 		left += it.Time + " "
 	}
@@ -868,11 +885,14 @@ func (m Model) calItemLine(cv *calView, it StartItem, on bool, w int, withTime b
 	if it.Lane != "" {
 		right = strings.TrimSpace(it.Lane + "  " + right)
 	}
-	left = truncate(left, max(4, w-lipgloss.Width(right)-2))
-	pad := max(1, w-lipgloss.Width(left)-lipgloss.Width(right)-1)
+	left = truncate(left, max(4, w-lipgloss.Width(right)-2-tagW))
+	pad := max(1, w-lipgloss.Width(left)-tagW-lipgloss.Width(right)-1)
 	if on {
 		return lipgloss.NewStyle().Foreground(t.Background).Background(accentColor).Bold(true).
 			Render(padRight(left+strings.Repeat(" ", pad)+right, w))
+	}
+	if tag != "" {
+		return " " + tag + itemStyle(it).Render(left) + strings.Repeat(" ", max(0, pad-1)) + lipgloss.NewStyle().Foreground(t.TextDim).Render(right)
 	}
 	return itemStyle(it).Render(left) + strings.Repeat(" ", pad) + lipgloss.NewStyle().Foreground(t.TextDim).Render(right)
 }
@@ -928,6 +948,11 @@ func (m Model) renderCalMonth(cv *calView, w, h int) []string {
 					if ds == dayStr(a) && k == cv.sel {
 						st = lipgloss.NewStyle().Foreground(t.Background).Background(accentColor)
 					}
+					if tag := cv.hintTag(ds, k); tag != "" {
+						txt = truncate(itemGlyph(it)+" "+it.Title, max(1, cellW-1-lipgloss.Width(tag)))
+						txt = tag + itemStyle(it).Render(txt)
+						st = lipgloss.NewStyle()
+					}
 					cell[i] = st.Render(txt) + strings.Repeat(" ", max(0, cellW-lipgloss.Width(txt)))
 				case k < len(items):
 					more := fmt.Sprintf("+%d", len(items)-k)
@@ -977,29 +1002,38 @@ func (m Model) renderCalWeek(cv *calView, w, h int) []string {
 		hdr += lab
 	}
 	out := []string{hdr}
-	cellAt := func(d string, hour int) (string, lipgloss.Style, int) {
+	cellAt := func(d string, hour int) (string, lipgloss.Style, int, string) {
 		var at []StartItem
-		for _, it := range cv.dayItems(d) {
-			if hour < 0 && it.Time == "" {
-				at = append(at, it)
-			} else if hh, ok := hourOf(it.Time); ok && hh == hour {
+		first := -1
+		for i, it := range cv.dayItems(d) {
+			hh, ok := hourOf(it.Time)
+			if (hour < 0 && it.Time == "") || (ok && hh == hour) {
+				if first < 0 {
+					first = i
+				}
 				at = append(at, it)
 			}
 		}
 		if len(at) == 0 {
-			return "", lipgloss.NewStyle(), 0
+			return "", lipgloss.NewStyle(), 0, ""
 		}
-		return itemGlyph(at[0]) + " " + at[0].Title, itemStyle(at[0]), len(at)
+		return itemGlyph(at[0]) + " " + at[0].Title, itemStyle(at[0]), len(at), cv.hintTag(d, first)
 	}
 	row := func(label string, hour int) string {
 		line := dim.Render(padRight(label, gut))
 		for _, d := range days {
-			txt, st, n := cellAt(d, hour)
+			txt, st, n, tag := cellAt(d, hour)
+			tw := lipgloss.Width(tag)
 			if n > 1 {
-				txt = truncate(txt, colW-4) + fmt.Sprintf("+%d", n-1)
+				txt = truncate(txt, max(1, colW-4-tw)) + fmt.Sprintf("+%d", n-1)
 			}
-			txt = truncate(txt, colW-1)
-			cell := padRight(" "+txt, colW)
+			txt = truncate(txt, max(1, colW-1-tw))
+			cell := padRight(" "+txt, colW-tw)
+			if tag != "" {
+				cell = " " + tag + st.Render(padRight(txt, colW-1-tw))
+				line += cell
+				continue
+			}
 			if d == cur && hour == cv.hour {
 				cell = lipgloss.NewStyle().Background(t.SelectedBg).Foreground(t.Text).Render(cell)
 			} else {
@@ -1044,7 +1078,7 @@ func (m Model) renderCalDay(cv *calView, w, h int) []string {
 		if i == cv.sel {
 			cursorLine = len(out)
 		}
-		out = append(out, dim.Render(" dia  ")+m.calItemLine(cv, it, i == cv.sel, w-6, false))
+		out = append(out, dim.Render(" dia  ")+m.calItemLine(cv, it, i == cv.sel, w-6, false, cv.hintTag(d, i)))
 	}
 	if untimed == 0 {
 		out = append(out, dim.Render(" dia   —"))
@@ -1064,7 +1098,7 @@ func (m Model) renderCalDay(cv *calView, w, h int) []string {
 				if i == cv.sel {
 					cursorLine = len(out)
 				}
-				out = append(out, ls.Render(label)+m.calItemLine(cv, it, i == cv.sel, w-6, true))
+				out = append(out, ls.Render(label)+m.calItemLine(cv, it, i == cv.sel, w-6, true, cv.hintTag(d, i)))
 				label = "      "
 				any = true
 			}
@@ -1119,7 +1153,7 @@ func (m Model) renderCalAgenda(cv *calView, w, h int) []string {
 		if i == cv.agCur {
 			cursorLine = len(out)
 		}
-		out = append(out, m.calItemLine(cv, it, i == cv.agCur, w, true))
+		out = append(out, m.calItemLine(cv, it, i == cv.agCur, w, true, cv.hintTag("", i)))
 	}
 	if len(out) > h {
 		top := clamp(cursorLine-h/2, 0, len(out)-h)

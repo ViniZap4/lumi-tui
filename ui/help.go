@@ -49,6 +49,7 @@ var keymapHelp = []keymapSection{
 		{"> <  2>", "reschedule ±1 day (date.set)"},
 		{"+ -", "±15 min"},
 		{"/  b  z", "filter · every book · 24 h"},
+		{"f  F", "hints: a label on every item (F: beside)"},
 	}},
 	{"Project view (project.md in Reading)", [][2]string{
 		{"1–6  ]v [v", "Projeto · Backlog · Sprint · Roadmap · Issues · Relatórios"},
@@ -62,6 +63,7 @@ var keymapHelp = []keymapSection{
 		{"Roadmap", "h l move dates · H L the end · + - zoom · t today"},
 		{"Issues", "h l column · ⏎ e edit cell · s S sort · gr group"},
 		{"Relatórios", "h l chart · t table"},
+		{"f  F", "hints: a label on every row / card (F: beside)"},
 		{"q", "show the note (zv / :reader too)"},
 	}},
 	{"Navigate (floating explorer)", [][2]string{

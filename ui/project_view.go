@@ -124,6 +124,8 @@ type projView struct {
 	vAnchor int
 	confirm bool // dd waiting for y / n
 
+	hints paneHints // f / F: hint mode
+
 	undo, redo [][]fileChange
 	last       string // the verb `.` repeats
 }
@@ -756,6 +758,10 @@ func (m Model) updateProjPane(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 // projKey runs one project key; ok=false lets the host handle it.
 func (m Model) projKey(pv *projView, key string) (Model, tea.Cmd, bool) {
+	if pv.hints.on {
+		mm, cmd := m.projHintKey(pv, key)
+		return mm, cmd, true
+	}
 	if pv.confirm {
 		pv.confirm = false
 		if key == "y" || key == "enter" {
@@ -994,6 +1000,12 @@ func (m Model) projKey(pv *projView, key string) (Model, tea.Cmd, bool) {
 		m.statusMsg = "vista: " + m.ws.focus.modeLabel()
 	case "R", "r":
 		m.loadProj(pv)
+	case "f", "F":
+		if len(pv.hintTargets()) == 0 {
+			m.statusMsg = "nada para abrir aqui"
+			return m, nil, true
+		}
+		pv.hints.start(key == "F")
 	default:
 		return m, nil, false
 	}
@@ -1729,7 +1741,7 @@ func projLegend(tab int, plan bool) []LegendItem {
 	}
 	rest := []LegendItem{{"1–6", "abas"}, {"]v [v", "aba"}, {"⏎ o", "abrir"}, {"gS", "status"}, {"dd", "arquivar"},
 		{"u ⌃r .", "desfazer · refazer · repetir"}, {":", "comandos"}, {"/", "filtrar"}, {"V", "selecionar"},
-		{"yy", "copiar link"}, {"q", "nota"}, {"?", "teclas"}}
+		{"yy", "copiar link"}, {"f F", "dicas"}, {"q", "nota"}, {"?", "teclas"}}
 	return append(first, rest...)
 }
 
@@ -1850,6 +1862,10 @@ func (m Model) renderProjHome(pv *projView, w, h int) []string {
 		if on && i == pv.cur[pv.tab] {
 			cursorLine = len(out)
 		}
+		if tag := pv.hintTag(-1, i); tag != "" {
+			out = append(out, " "+tag+rowLine(strings.TrimPrefix(left, " "), r.right, w-1-lipgloss.Width(tag), s, false))
+			continue
+		}
 		out = append(out, rowLine(left, r.right, w, s, on))
 	}
 	if len(rows) == 0 {
@@ -1905,6 +1921,11 @@ func (m Model) renderProjBoard(pv *projView, w, h int) []string {
 				mark = "◆"
 			}
 			txt := " " + mark + " " + cardTitle(c.text)
+			if tag := pv.hintTag(li, ci); tag != "" {
+				tw := lipgloss.Width(tag)
+				col = append(col, " "+tag+padRight(truncate(mark+" "+cardTitle(c.text), max(1, colW-1-tw)), max(1, colW-1-tw)))
+				continue
+			}
 			s, on := lipgloss.NewStyle(), false
 			if li == pv.col {
 				s, on = pv.rowStyle(ci)
@@ -2048,6 +2069,11 @@ func (m Model) renderProjRoadmap(pv *projView, w, h int) []string {
 		if on && i == pv.cur[pv.tab] {
 			cursorLine = len(out)
 		}
+		if tag := pv.hintTag(-1, i); tag != "" {
+			tw := lipgloss.Width(tag)
+			label = " " + tag + padRight(truncate(glyph+" "+r.title, max(1, labelW-1-tw)), max(1, labelW-1-tw))
+			on = false
+		}
 		if on {
 			label = s.Render(padRight(label, labelW))
 		} else {
@@ -2120,6 +2146,12 @@ func (m Model) renderProjIssues(pv *projView, w, h int) []string {
 			cells = append(cells, txt)
 		}
 		line := " " + strings.Join(cells, " ")
+		if tag := pv.hintTag(-1, i); tag != "" {
+			if i == pv.cur[pv.tab] {
+				cursorLine = len(out)
+			}
+			line, on = " "+tag+strings.Join(cells, " "), false
+		}
 		if on {
 			if i == pv.cur[pv.tab] {
 				cursorLine = len(out)

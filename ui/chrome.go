@@ -203,8 +203,15 @@ func (m Model) renderLegendRow() string {
 		// the overlay's own footer carries the legend (float_mouse.go)
 		return padVisual("", m.width)
 	}
+	hintLegend := []LegendItem{{"a–z", "o rótulo abre"}, {"⌫", "apagar letra"}, {"Esc", "sair das dicas"}}
 	if pv := m.focusedProj(); pv != nil && m.legendContext() == CtxProject {
+		if pv.hints.on {
+			return renderLegendLine(hintLegend, m.width)
+		}
 		return renderLegendLine(projLegend(pv.tab, pv.plan), m.width)
+	}
+	if cv := m.focusedCal(); cv != nil && cv.hints.on && m.legendContext() == CtxCalendar {
+		return renderLegendLine(hintLegend, m.width)
 	}
 	return renderLegendLine(legendFor(m.legendContext(), m.pendingInput()), m.width)
 }

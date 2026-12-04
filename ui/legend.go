@@ -217,7 +217,7 @@ func legendFor(ctx LegendContext, pending string) []LegendItem {
 			{"h l", "dia"}, {"j k", "semana / hora"}, {"H L", "mês / semana"}, {"t", "hoje"}, {"m w d", "mês · semana · dia"},
 			{"Tab", "item"}, {"⏎", "abrir"}, {"o", "ao lado"}, {"a", "nova tarefa"}, {"x", "concluir"},
 			{"> <", "±1 dia"}, {"+ -", "±15 min"}, {"/", "filtrar"}, {"b", "todos os livros"}, {"z", "24 h"},
-			{"q", "fechar"}, {"?", "teclas"},
+			{"f F", "dicas"}, {"q", "fechar"}, {"?", "teclas"},
 		}
 	case CtxProject:
 		return []LegendItem{
