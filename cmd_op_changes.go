@@ -3,7 +3,6 @@ package main
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/vinizap/lumi/tui-client/i18n"
 	"io"
 	"net/http"
 	"net/url"
@@ -17,6 +16,7 @@ import (
 
 	"github.com/ViniZap4/lumi-spec/go/ops"
 	"github.com/vinizap/lumi/tui-client/books"
+	"github.com/vinizap/lumi/tui-client/i18n"
 )
 
 // ---- changeset store --------------------------------------------------------
@@ -163,7 +163,7 @@ func runUndoCmd(args []string, stdout, stderr io.Writer) int {
 		case a == "--json":
 		case a == "--book" || a == "--account":
 			if i+1 >= len(args) {
-				return emit(stdout, stderr, jsonOut, nil, usageErr("%s precisa de um valor", a), nil)
+				return emit(stdout, stderr, jsonOut, nil, usageErrK(i18n.CliErrFlagNeedsValuePT, a), nil)
 			}
 			if a == "--book" {
 				bookRef = args[i+1]
@@ -176,15 +176,15 @@ func runUndoCmd(args []string, stdout, stderr io.Writer) int {
 		case strings.HasPrefix(a, "--account="):
 			acct = strings.TrimPrefix(a, "--account=")
 		case strings.HasPrefix(a, "-"):
-			return emit(stdout, stderr, jsonOut, nil, usageErr("opção desconhecida %q", a), nil)
+			return emit(stdout, stderr, jsonOut, nil, usageErrK(i18n.CliErrUnknownOptQ, a), nil)
 		case id == "":
 			id = a
 		default:
-			return emit(stdout, stderr, jsonOut, nil, usageErr("argumento sobrando %q", a), nil)
+			return emit(stdout, stderr, jsonOut, nil, usageErrK(i18n.CliErrLeftoverArgQ, a), nil)
 		}
 	}
 	if id == "" || !reChangesetID.MatchString(id) {
-		return emit(stdout, stderr, jsonOut, nil, usageErr("diga o id do changeset (lumi undo <id>)"), nil)
+		return emit(stdout, stderr, jsonOut, nil, usageErrK(i18n.CliUndoNeedsID), nil)
 	}
 	resp, cerr := undoChangeset(id, bookRef, acct, nil)
 	var data any
@@ -197,11 +197,11 @@ func runUndoCmd(args []string, stdout, stderr io.Writer) int {
 		}
 		for _, r := range resp.Results {
 			if r.OK {
-				fmt.Fprintf(w, "desfeito: %s\n", firstNonEmpty(r.Note, id))
+				fmt.Fprintf(w, i18n.T(i18n.CliUndoDone), firstNonEmpty(r.Note, id))
 			}
 		}
 		if resp.ChangesetID != "" && resp.ChangesetID != id {
-			fmt.Fprintf(w, "refazer: lumi undo %s\n", resp.ChangesetID)
+			fmt.Fprintf(w, i18n.T(i18n.CliUndoRedo), resp.ChangesetID)
 		}
 	})
 }
@@ -211,14 +211,14 @@ func runUndoCmd(args []string, stdout, stderr io.Writer) int {
 // book bookRef). Shared by lumi undo and lumi mcp's lumi_undo.
 func undoChangeset(id, bookRef, acct string, auth *remoteAuth) (*opResponse, *cliErr) {
 	if id == "" || !reChangesetID.MatchString(id) {
-		return nil, usageErr("diga o id do changeset (lumi undo <id>)")
+		return nil, usageErrK(i18n.CliUndoNeedsID)
 	}
 	cs, _ := loadChangeset(id)
 	var resp *opResponse
 	var cerr *cliErr
 	if strings.HasPrefix(id, "lcs_") {
 		if cs == nil {
-			return nil, newCliErr("not_found", "changeset local "+id+" não encontrado (expira em 30 dias)", nil)
+			return nil, newCliErrK("not_found", i18n.CliUndoLocalNotFound, nil, id)
 		}
 		resp, cerr = revertLocal(cs)
 	} else {
@@ -234,7 +234,7 @@ func undoChangeset(id, bookRef, acct string, auth *remoteAuth) (*opResponse, *cl
 				return nil, terr
 			}
 			if !t.remote() {
-				return nil, usageErr("%s não é um livro de servidor; diga --book", t.bookName())
+				return nil, usageErrK(i18n.CliChangesNotServerBook, t.bookName())
 			}
 			server = t.book.ServerURL
 			if user == "" {
@@ -272,11 +272,11 @@ func utf16Slice(text string, from, to int) (string, bool) {
 // what the op inserted (any drift: stale_address, nothing changes).
 func revertLocal(cs *localChangeset) (*opResponse, *cliErr) {
 	if cs.Root == "" {
-		return nil, newCliErr("not_found", "changeset sem pasta", nil)
+		return nil, newCliErrK("not_found", i18n.CliUndoNoFolder, nil)
 	}
 	unlock, err := lockBook(cs.Root)
 	if err != nil {
-		return nil, newCliErr("conflict", "outro processo do lumi está escrevendo neste livro", nil)
+		return nil, newCliErrK("conflict", i18n.CliLocalLockedPlain, nil)
 	}
 	defer unlock()
 	type planned struct {
@@ -289,35 +289,35 @@ func revertLocal(cs *localChangeset) (*opResponse, *cliErr) {
 	for i := len(cs.Steps) - 1; i >= 0; i-- {
 		s := cs.Steps[i]
 		if !safeRel(s.Note) {
-			return nil, newCliErr("invalid_args", "caminho inválido no changeset", nil)
+			return nil, newCliErrK("invalid_args", i18n.CliUndoBadPath, nil)
 		}
 		abs := filepath.Join(cs.Root, filepath.FromSlash(s.Note))
 		data, rerr := os.ReadFile(abs)
 		if rerr != nil {
-			return nil, newCliErr("stale_address", "a nota "+s.Note+" não existe mais", map[string]any{"note": s.Note})
+			return nil, newCliErrK("stale_address", i18n.CliUndoNoteGone, map[string]any{"note": s.Note}, s.Note)
 		}
 		cur := string(data)
 		if len(s.Inverse) != len(s.Edits) {
-			return nil, newCliErr("internal", "changeset corrompido", nil)
+			return nil, newCliErrK("internal", i18n.CliUndoCorrupt, nil)
 		}
 		for k, inv := range s.Inverse {
 			got, ok := utf16Slice(cur, inv.From, inv.To)
 			if !ok || got != s.Edits[k].Insert {
-				return nil, newCliErr("stale_address", "a nota "+s.Note+" mudou depois da operação; nada foi desfeito", map[string]any{"note": s.Note})
+				return nil, newCliErrK("stale_address", i18n.CliUndoNoteChangedNothing, map[string]any{"note": s.Note}, s.Note)
 			}
 		}
 		next, aerr := ops.ApplyWire(cur, s.Inverse)
 		if aerr != nil {
-			return nil, newCliErr("stale_address", "a nota "+s.Note+" mudou depois da operação", map[string]any{"note": s.Note})
+			return nil, newCliErrK("stale_address", i18n.CliUndoNoteChanged, map[string]any{"note": s.Note}, s.Note)
 		}
 		pl := planned{abs: abs, cur: cur, next: next, remove: s.Create && next == "", note: s.Note}
 		if s.MovedFrom != "" {
 			if !safeRel(s.MovedFrom) {
-				return nil, newCliErr("invalid_args", "caminho inválido no changeset", nil)
+				return nil, newCliErrK("invalid_args", i18n.CliUndoBadPath, nil)
 			}
 			pl.moveBack = filepath.Join(cs.Root, filepath.FromSlash(s.MovedFrom))
 			if _, err := os.Lstat(pl.moveBack); err == nil && !sameFile(abs, pl.moveBack) {
-				return nil, newCliErr("conflict", "já existe uma nota em "+s.MovedFrom+"; nada foi desfeito", map[string]any{"note": s.MovedFrom})
+				return nil, newCliErrK("conflict", i18n.CliUndoNoteAt, map[string]any{"note": s.MovedFrom}, s.MovedFrom)
 			}
 		}
 		plan = append(plan, pl)
@@ -376,13 +376,13 @@ func runChangesCmd(args []string, stdout, stderr io.Writer) int {
 		case "--after", "--limit", "--book", "--account":
 			v, ok := next()
 			if !ok {
-				return emit(stdout, stderr, jsonOut, nil, usageErr("%s precisa de um valor", name), nil)
+				return emit(stdout, stderr, jsonOut, nil, usageErrK(i18n.CliErrFlagNeedsValuePT, name), nil)
 			}
 			switch name {
 			case "--after", "--limit":
 				n, err := strconv.ParseInt(v, 10, 64)
 				if err != nil || n < 0 {
-					return emit(stdout, stderr, jsonOut, nil, usageErr("%s precisa de um número", name), nil)
+					return emit(stdout, stderr, jsonOut, nil, usageErrK(i18n.CliErrFlagNeedsNumber, name), nil)
 				}
 				if name == "--after" {
 					after = n
@@ -396,7 +396,7 @@ func runChangesCmd(args []string, stdout, stderr io.Writer) int {
 			}
 		default:
 			if strings.HasPrefix(a, "-") || bookRef != "" {
-				return emit(stdout, stderr, jsonOut, nil, usageErr("argumento inesperado %q", a), nil)
+				return emit(stdout, stderr, jsonOut, nil, usageErrK(i18n.CliErrUnexpectedArgQ, a), nil)
 			}
 			bookRef = a
 		}
@@ -413,7 +413,7 @@ func runChangesCmd(args []string, stdout, stderr io.Writer) int {
 		rows, _ := page["changesets"].([]changesetRow)
 		return emit(stdout, stderr, jsonOut, page, nil, func(w io.Writer) {
 			if len(rows) == 0 {
-				fmt.Fprintln(w, "nenhum changeset local")
+				fmt.Fprintln(w, i18n.T(i18n.CliChangesNoLocal))
 			}
 			for _, r := range rows {
 				fmt.Fprintf(w, "%s  %s  %s  %s\n", r.CreatedAt.Local().Format("2006-01-02 15:04"), r.ID, strings.Join(r.Ops, ","), strings.Join(r.Notes, ", "))
@@ -440,11 +440,11 @@ func runChangesCmd(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintf(w, "%6d  %s  %s\n", n.ChangeSeq, n.Path, n.UpdatedAt)
 		}
 		for _, d := range p.Deleted {
-			fmt.Fprintf(w, "%6d  (apagada) %s\n", d.Seq, d.ID)
+			fmt.Fprintf(w, i18n.T(i18n.CliChangesDeleted), d.Seq, d.ID)
 		}
 		more := ""
 		if p.More {
-			more = fmt.Sprintf(" · há mais: lumi changes %s --after %d", t.book.Name, p.Head)
+			more = i18n.T(i18n.CliChangesMore, t.book.Name, p.Head)
 		}
 		fmt.Fprintf(w, "head %d%s\n", p.Head, more)
 	})
@@ -503,7 +503,7 @@ func bookChanges(t *opTarget, acct string, after int64, limit int, auth *remoteA
 	}
 	var page map[string]any
 	if err := json.Unmarshal(data, &page); err != nil {
-		return nil, nil, newCliErr("internal", "resposta ilegível: "+err.Error(), nil)
+		return nil, nil, newCliErrK("internal", i18n.CliBadResponse, nil, err.Error())
 	}
 	return page, data, nil
 }

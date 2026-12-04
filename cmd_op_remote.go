@@ -16,6 +16,7 @@ import (
 
 	"github.com/vinizap/lumi/tui-client/account"
 	"github.com/vinizap/lumi/tui-client/books"
+	"github.com/vinizap/lumi/tui-client/i18n"
 )
 
 // Test hooks.
@@ -112,8 +113,7 @@ func sessionWith(server, username string, auth *remoteAuth) (*opSession, *cliErr
 		return &opSession{server: server, token: tok, bearer: true, agentRun: auth.run}, nil
 	}
 	if auth != nil && auth.agentOnly {
-		return nil, newCliErr("auth", "sem token de agente (lpk_) para "+server+": crie um com lumi ai token create --server "+server+
-			" (lumi mcp age só com tokens de agente, nunca com a sua sessão)", map[string]any{"server": server})
+		return nil, newCliErrK("auth", i18n.CliRemoteNoAgentToken, map[string]any{"server": server}, server, server)
 	}
 	s, cerr := sessionFor(server, username)
 	if s != nil && auth != nil {
@@ -125,17 +125,17 @@ func sessionWith(server, username string, auth *remoteAuth) (*opSession, *cliErr
 func sessionFor(server, username string) (*opSession, *cliErr) {
 	f, err := account.Load()
 	if err != nil {
-		return nil, newCliErr("internal", "accounts.yaml: "+err.Error(), nil)
+		return nil, newCliErrK("internal", i18n.CliAccountsYamlErr, nil, err.Error())
 	}
 	acc, err := f.Resolve(server, username)
 	switch {
 	case errors.Is(err, account.ErrAmbiguousAccount):
-		return nil, usageErr("%s tem mais de uma conta; passe --account <usuário>", server)
+		return nil, usageErrK(i18n.CliRemoteManyAccounts, server)
 	case err != nil:
-		return nil, newCliErr("auth", "nenhuma conta conectada em "+server+": rode lumi login "+server, map[string]any{"server": server})
+		return nil, newCliErrK("auth", i18n.CliRemoteNoAccount, map[string]any{"server": server}, server, server)
 	}
 	if acc.Token == "" {
-		return nil, newCliErr("auth", "este terminal não tem sessão como "+acc.Username+" em "+server+": rode lumi login "+server+" (ou lumi accounts link)", map[string]any{"server": server})
+		return nil, newCliErrK("auth", i18n.CliRemoteNoSession, map[string]any{"server": server}, acc.Username, server, server)
 	}
 	return &opSession{server: server, user: acc.Username, token: acc.Token}, nil
 }
@@ -154,7 +154,7 @@ func bookSession(b *books.Book, accountFlag string, auth *remoteAuth) (*opSessio
 func (s *opSession) do(method, path string, body any) (int, http.Header, []byte, *cliErr) {
 	u, err := url.Parse(s.server)
 	if err != nil {
-		return 0, nil, nil, usageErr("URL do servidor inválida: %v", err)
+		return 0, nil, nil, usageErrK(i18n.CliRemoteBadURL, err)
 	}
 	pathPart, query, _ := strings.Cut(path, "?")
 	u.Path = strings.TrimRight(u.Path, "/") + pathPart
@@ -211,7 +211,7 @@ func (s *opSession) do(method, path string, body any) (int, http.Header, []byte,
 		}
 		return resp.StatusCode, resp.Header, data, nil
 	}
-	return 0, nil, nil, newCliErr("offline", "servidor "+s.server+" inacessível: "+errString(lastErr), map[string]any{"server": s.server})
+	return 0, nil, nil, newCliErrK("offline", i18n.CliRemoteUnreachable, map[string]any{"server": s.server}, s.server, errString(lastErr))
 }
 
 func errString(err error) string {
@@ -226,7 +226,7 @@ func errString(err error) string {
 // {"error":"code","detail":"…"}, and a §10.3 body whose results failed.
 func decodeFailure(status int, h http.Header, body []byte) (*cliErr, *opResponse) {
 	if status == http.StatusUnauthorized {
-		return newCliErr("auth", "sessão expirada ou revogada: rode lumi login", nil), nil
+		return newCliErrK("auth", i18n.CliRemoteSessionExpired, nil), nil
 	}
 	var env struct {
 		Error     json.RawMessage `json:"error"`
@@ -276,7 +276,7 @@ func decodeFailure(status int, h http.Header, body []byte) (*cliErr, *opResponse
 		case http.StatusGone:
 			code = "resync_required"
 		}
-		ce = newCliErr(code, fmt.Sprintf("%s (HTTP %d)", defaultMessagePT[code], status), nil)
+		ce = &cliErr{Code: code, MessagePT: fmt.Sprintf("%s (HTTP %d)", defaultMessagePT[code], status), msgEN: fmt.Sprintf("%s (HTTP %d)", defaultMessageEN[code], status)}
 	}
 	ce = normalizeCode(ce, status, body)
 	if status == http.StatusTooManyRequests || ce.Code == "rate_limited" {
@@ -334,11 +334,13 @@ func normalizeCode(ce *cliErr, status int, body []byte) *cliErr {
 	for k, v := range ce.Details {
 		d[k] = v
 	}
-	msg := ce.MessagePT
+	msg, en := ce.MessagePT, ce.msgEN
 	if msg == "" || msg == defaultMessagePT["internal"] {
-		msg = defaultMessagePT[code]
+		msg, en = defaultMessagePT[code], defaultMessageEN[code]
 	}
-	return newCliErr(code, msg, d)
+	out := newCliErr(code, msg, d)
+	out.msgEN = en
+	return out
 }
 
 // failure is decodeFailure with the agent token's own wording for a 401
@@ -350,11 +352,11 @@ func (s *opSession) failure(status int, h http.Header, body []byte) (*cliErr, *o
 			Error string `json:"error"`
 		}
 		_ = json.Unmarshal(body, &e)
-		msg := "token de agente (lpk_) desconhecido ou revogado: crie outro com lumi ai token create"
+		k := i18n.CliRemoteAgentTokenUnknown
 		if e.Error == "token_expired" {
-			msg = defaultMessagePT["token_expired"]
+			k = i18n.ErrCodeTokenExpired
 		}
-		ce = newCliErr("auth", msg, map[string]any{"server": s.server, "server_code": e.Error})
+		ce = newCliErrK("auth", k, map[string]any{"server": s.server, "server_code": e.Error})
 	}
 	return ce, resp
 }
@@ -419,7 +421,7 @@ func execRemoteOnce(inv *opInvocation, t *opTarget) (*opResponse, *cliErr) {
 		// idempotency key, same body) with the confirm token, once.
 		if ce.Code == "needs_confirmation" && inv.waitConfirm != nil && s.bearer {
 			if waited {
-				return resp, newCliErr("confirmation_expired", "a confirmação aprovada não valeu mais no reenvio (venceu ou já foi usada); nada foi aplicado", nil)
+				return resp, newCliErrK("confirmation_expired", i18n.CliRemoteConfirmStale, nil)
 			}
 			tok, _ := ce.Details["confirm_token"].(string)
 			if tok == "" {
@@ -436,7 +438,7 @@ func execRemoteOnce(inv *opInvocation, t *opTarget) (*opResponse, *cliErr) {
 	}
 	var resp opResponse
 	if err := json.Unmarshal(data, &resp); err != nil {
-		return nil, newCliErr("internal", "resposta do servidor ilegível: "+err.Error(), nil)
+		return nil, newCliErrK("internal", i18n.CliBadServerResponse, nil, err.Error())
 	}
 	resp.DryRun = resp.DryRun || inv.dryRun
 	for i := range resp.Results {
@@ -464,7 +466,7 @@ func revertRemote(s *opSession, id string) (*opResponse, *cliErr) {
 	}
 	var resp opResponse
 	if err := json.Unmarshal(data, &resp); err != nil {
-		return nil, newCliErr("internal", "resposta do servidor ilegível: "+err.Error(), nil)
+		return nil, newCliErrK("internal", i18n.CliBadServerResponse, nil, err.Error())
 	}
 	return &resp, nil
 }
