@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -105,16 +106,18 @@ const startTodayMax = 8
 
 // startAction is one quick action.
 type startAction struct {
-	id, label, keys string
+	id    string
+	label i18n.Key // translated at display time
+	keys  string
 }
 
 var startActions = []startAction{
-	{"new", "Nova nota", "a"},
-	{"agenda", "Agenda", "␣da"},
-	{"calendar", "Calendário", "␣dc"},
-	{"daily", "Hoje", "␣dh"},
-	{"palette", "Paleta", "␣␣"},
-	{"search", "Buscar", ""},
+	{"new", i18n.StartActNewNote, "a"},
+	{"agenda", i18n.StartActAgenda, "␣da"},
+	{"calendar", i18n.StartActCalendar, "␣dc"},
+	{"daily", i18n.StartActToday, "␣dh"},
+	{"palette", i18n.StartActPalette, "␣␣"},
+	{"search", i18n.StartActSearch, ""},
 }
 
 // startState is Início's state (shared by Model copies).
@@ -184,20 +187,21 @@ func dayStr(t time.Time) string { return t.Format("2006-01-02") }
 func greeting(t time.Time) string {
 	switch h := t.Hour(); {
 	case h >= 5 && h < 12:
-		return "Bom dia"
+		return i18n.T(i18n.StartGoodMorning)
 	case h >= 12 && h < 18:
-		return "Boa tarde"
+		return i18n.T(i18n.StartGoodAfternoon)
 	}
-	return "Boa noite"
+	return i18n.T(i18n.StartGoodEvening)
 }
 
+// weekdaysPT and monthsPT are kept for calendar.go until it reads the
+// i18n date helpers.
 var weekdaysPT = []string{"domingo", "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado"}
 var monthsPT = []string{"janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"}
 
-// longDatePT is "quarta-feira, 2 de dezembro de 2026".
-func longDatePT(t time.Time) string {
-	return weekdaysPT[t.Weekday()] + ", " + itoa(t.Day()) + " de " + monthsPT[t.Month()-1] + " de " + itoa(t.Year())
-}
+// longDate is "quarta-feira, 2 de dezembro de 2026" /
+// "Wednesday, December 2, 2026".
+func longDate(t time.Time) string { return i18n.LongDate(t) }
 
 func itoa(n int) string {
 	if n == 0 {
@@ -245,24 +249,24 @@ func startToday(items []StartItem, today string, limit int) ([]StartItem, int) {
 	return out, n
 }
 
-// agendaSectionOf files an item under the agenda's pt-BR sections.
+// agendaSectionOf files an item under the agenda's sections.
 func agendaSectionOf(it StartItem, today string) string {
 	switch {
 	case it.Date == "":
-		return "Sem data"
+		return i18n.T(i18n.StartSecNoDate)
 	case it.Overdue || (it.Date < today && !it.Done):
-		return "Atrasadas"
+		return i18n.T(i18n.StartSecOverdue)
 	case it.Date == today:
-		return "Hoje"
+		return i18n.T(i18n.StartSecToday)
 	}
 	t, _ := time.Parse("2006-01-02", today)
 	if it.Date == dayStr(t.AddDate(0, 0, 1)) {
-		return "Amanhã"
+		return i18n.T(i18n.StartSecTomorrow)
 	}
 	if it.Date <= dayStr(t.AddDate(0, 0, 7)) {
-		return "Próximos 7 dias"
+		return i18n.T(i18n.StartSecNext7)
 	}
-	return "Mais tarde"
+	return i18n.T(i18n.StartSecLater)
 }
 
 // --- the model side ------------------------------------------------------
@@ -879,7 +883,7 @@ func sameRoot(a, b string) bool {
 // model's book, else the program restarts on that book with the note.
 func (m Model) startOpenNote(bookID, root, rel string) (tea.Model, tea.Cmd) {
 	if root == "" {
-		return m, m.showToast("este livro não tem pasta neste terminal (gb → clonar)", ToastInfo, 3*time.Second)
+		return m, m.showToast(i18n.T(i18n.StartNoFolder), ToastInfo, 3*time.Second)
 	}
 	abs := filepath.Join(root, filepath.FromSlash(rel))
 	if !pathIsInsideVault(root, abs) {
@@ -893,7 +897,7 @@ func (m Model) startOpenNote(bookID, root, rel string) (tea.Model, tea.Cmd) {
 				m.start.recent = recents.Load()
 				m.clampStart()
 			}
-			return m, m.showToast("nota não encontrada: "+rel, ToastError, 3*time.Second)
+			return m, m.showToast(i18n.T(i18n.StartNoteNotFound, rel), ToastError, 3*time.Second)
 		}
 		m.currentDir = filepath.Dir(abs)
 		m.pendingSelect = abs
@@ -940,7 +944,7 @@ func (m Model) startAction(id string) (tea.Model, tea.Cmd) {
 	switch id {
 	case "new":
 		if !m.hasBook() {
-			return m, m.showToast("abra um livro primeiro (gb)", ToastInfo, 3*time.Second)
+			return m, m.showToast(i18n.T(i18n.StartOpenBookFirst), ToastInfo, 3*time.Second)
 		}
 		m.viewMode = ViewHome
 		if m.ws != nil && m.ws.root != nil {
@@ -955,7 +959,7 @@ func (m Model) startAction(id string) (tea.Model, tea.Cmd) {
 		m.openPalette("")
 	case "search":
 		if !m.hasBook() {
-			return m, m.showToast("abra um livro primeiro (gb)", ToastInfo, 3*time.Second)
+			return m, m.showToast(i18n.T(i18n.StartOpenBookFirst), ToastInfo, 3*time.Second)
 		}
 		m.showSearch, m.searchQuery, m.searchType, m.searchCursor = true, "", "content", 0
 		return m, m.dispatchSearch()
@@ -984,7 +988,7 @@ func (m Model) startToggle() (tea.Model, tea.Cmd) {
 
 func (m Model) toggleCmd(it StartItem) tea.Cmd {
 	if it.Kind != "task" && it.Kind != "card" {
-		return m.showToast("só tarefas e cartões se marcam", ToastInfo, 2*time.Second)
+		return m.showToast(i18n.T(i18n.StartOnlyTasks), ToastInfo, 2*time.Second)
 	}
 	if Services.Toggle == nil {
 		return nil
@@ -998,20 +1002,20 @@ func (m Model) toggleCmd(it StartItem) tea.Cmd {
 
 func (m Model) onStartToggled(msg startToggledMsg) (tea.Model, tea.Cmd) {
 	if msg.err != nil {
-		return m, m.showToast("não foi possível marcar: "+msg.err.Error(), ToastError, 4*time.Second)
+		return m, m.showToast(i18n.T(i18n.StartToggleErr, msg.err.Error()), ToastError, 4*time.Second)
 	}
-	label := "Concluída: "
+	label := i18n.StartDone
 	if !msg.done {
-		label = "Reaberta: "
+		label = i18n.StartReopened
 	}
 	reload := m.loadStartAgenda(0)
-	return m, tea.Batch(m.showToast(label+truncate(msg.title, 40), ToastSuccess, 2*time.Second), reload, m.reloadCalendars())
+	return m, tea.Batch(m.showToast(i18n.T(label, truncate(msg.title, 40)), ToastSuccess, 2*time.Second), reload, m.reloadCalendars())
 }
 
 // startDaily opens today's daily note of this book (daily.open).
 func (m Model) startDaily() (tea.Model, tea.Cmd) {
 	if !m.hasBook() {
-		return m, m.showToast("abra um livro primeiro (gb)", ToastInfo, 3*time.Second)
+		return m, m.showToast(i18n.T(i18n.StartOpenBookFirst), ToastInfo, 3*time.Second)
 	}
 	if Services.Daily == nil {
 		return m, nil
@@ -1025,7 +1029,7 @@ func (m Model) startDaily() (tea.Model, tea.Cmd) {
 
 func (m Model) onStartDaily(msg startDailyMsg) (tea.Model, tea.Cmd) {
 	if msg.err != nil || msg.path == "" {
-		e := "nota do dia indisponível"
+		e := i18n.T(i18n.StartDailyUnavailable)
 		if msg.err != nil {
 			e = msg.err.Error()
 		}
@@ -1064,4 +1068,14 @@ func (m *Model) rememberRecent(abs string) {
 // Recentes (LGPD: nothing of that account stays listed here).
 func ClearRecentsForAccount(username, server string) {
 	_ = recents.ClearAccount(username + "@" + books.Host(server))
+}
+
+// shortDayMonth is a YYYY-MM-DD date as "04/12" (pt-BR) / "12/04" (en);
+// the input itself when it does not parse.
+func shortDayMonth(date string) string {
+	d, err := time.Parse("2006-01-02", date)
+	if err != nil {
+		return date
+	}
+	return i18n.NumericDayMonth(d)
 }

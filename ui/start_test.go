@@ -68,7 +68,7 @@ func TestGreetingAndLongDate(t *testing.T) {
 			t.Errorf("greeting(%d) = %q", h, got)
 		}
 	}
-	if got := longDatePT(at(9)); got != "quarta-feira, 2 de dezembro de 2026" {
+	if got := longDate(at(9)); got != "quarta-feira, 2 de dezembro de 2026" {
 		t.Fatalf("long date %q", got)
 	}
 }

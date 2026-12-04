@@ -1,0 +1,24 @@
+ ◫ 002  this device ▫ ▾
+
+
+
+              ╭──────────────────────────────────────────────────────────────────────╮
+              │                                                                      │
+              │  sign in to a server                                                 │
+              │                                                                      │
+              │    server    https://lumi-api.example.com                            │
+              │                                                                      │
+              │    username  ana                                                     │
+              │  ▸ password  •••••••▏                                                │
+              │                                                                      │
+              │                                                                      │
+              │                                                                      │
+              │  ⏎ sign in   Esc cancel   ⌃t show password                           │
+              │  Tab / ⇧Tab field · the password is never saved                      │
+              │                                                                      │
+              ╰──────────────────────────────────────────────────────────────────────╯
+
+
+
+ ⏎ sign in   Tab ⇧Tab field   ⌃t show/hide password   Esc cancel
+ SIGN IN  ~ · 1/4                                                                             local

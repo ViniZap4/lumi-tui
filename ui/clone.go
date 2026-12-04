@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"net"
 	"net/http"
 	"strings"
@@ -124,13 +125,13 @@ func bookAccount(b books.Book) (*account.Account, error) {
 // signing in first when needed.
 func (m Model) beginBookFlow(b books.Book, kind cloneKind) (tea.Model, tea.Cmd) {
 	if !b.IsBound() {
-		return m, m.showToast(fmt.Sprintf("%q é um livro local — não há o que clonar", b.Name), ToastInfo, 3*time.Second)
+		return m, m.showToast(i18n.T(i18n.CloneLocalBook, b.Name), ToastInfo, 3*time.Second)
 	}
 	if b.VaultID == "" {
-		return m, m.showToast(fmt.Sprintf("%q tem uma ligação incompleta — religue com: lumi books link <pasta> --server %s", b.Name, b.ServerURL), ToastError, 6*time.Second)
+		return m, m.showToast(i18n.T(i18n.CloneIncomplete, b.Name, b.ServerURL), ToastError, 6*time.Second)
 	}
 	if b.Path != "" {
-		return m, m.showToast(fmt.Sprintf("%q já tem pasta: %s", b.Name, b.Path), ToastInfo, 3*time.Second)
+		return m, m.showToast(i18n.T(i18n.CloneHasFolder, b.Name, b.Path), ToastInfo, 3*time.Second)
 	}
 	if m.bookNeedsSignIn(b) {
 		m.openSignInFor(b, kind)
@@ -230,7 +231,7 @@ func (m Model) submitClone() (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.clone = nil
-		cmd := m.showToast(fmt.Sprintf("%q ligado a %s", f.book.Name, books.EncodeHome(abs)), ToastSuccess, 3*time.Second)
+		cmd := m.showToast(i18n.T(i18n.CloneLinked, f.book.Name, books.EncodeHome(abs)), ToastSuccess, 3*time.Second)
 		mm, c2 := m.openBookByVault(f.book)
 		return mm, tea.Batch(cmd, c2)
 	}
@@ -314,10 +315,10 @@ func (m Model) onCloneDone(msg cloneDoneMsg) (tea.Model, tea.Cmd) {
 	f.running, f.cancel = false, nil
 	if msg.err == nil {
 		m.clone = nil
-		toast := fmt.Sprintf("%q clonado — %s em %s", f.book.Name, notesLabel(msg.res.Written), books.EncodeHome(f.dest))
+		toast := i18n.T(i18n.CloneDone, f.book.Name, notesLabel(msg.res.Written), books.EncodeHome(f.dest))
 		level := ToastSuccess
 		if msg.res.BooksErr != nil {
-			toast = "books.yaml não foi atualizado: " + msg.res.BooksErr.Error()
+			toast = i18n.T(i18n.CloneBooksYAML, msg.res.BooksErr.Error())
 			level = ToastError
 		}
 		cmd := m.showToast(toast, level, 4*time.Second)
@@ -330,13 +331,13 @@ func (m Model) onCloneDone(msg cloneDoneMsg) (tea.Model, tea.Cmd) {
 	switch {
 	case errors.Is(msg.err, context.Canceled):
 		m.clone = nil
-		return m, m.showToast("clone cancelado — nada foi registrado", ToastInfo, 3*time.Second)
+		return m, m.showToast(i18n.T(i18n.CloneCancelled), ToastInfo, 3*time.Second)
 	case errors.Is(msg.err, account.ErrUnauthorized) && !f.retriedAuth:
 		// the session died: sign in, then clone again into the same folder
 		dest := f.input
 		m.openSignInFor(f.book, cloneKindClone)
 		m.acct.then.dest = dest
-		m.acct.form.err = "sua sessão expirou — entre de novo para clonar"
+		m.acct.form.err = i18n.T(i18n.CloneSessionExpired)
 		return m, m.acct.form.checkNow()
 	}
 	f.err = cloneErrText(msg.err)
@@ -344,30 +345,27 @@ func (m Model) onCloneDone(msg cloneDoneMsg) (tea.Model, tea.Cmd) {
 }
 
 func notesLabel(n int) string {
-	if n == 1 {
-		return "1 nota"
-	}
-	return fmt.Sprintf("%d notas", n)
+	return plural(n, i18n.T(i18n.BookNounNote), i18n.T(i18n.BookNounNotes))
 }
 
-// cloneErrText is the pt-BR reason a clone failed.
+// cloneErrText is the reason (UI language) a clone failed.
 func cloneErrText(err error) string {
 	var api *account.APIError
 	switch {
 	case bookclone.StageOf(err) == bookclone.StageNotFound:
-		return "este livro não está mais visível para esta conta"
+		return i18n.T(i18n.CloneErrNotFound)
 	case errors.Is(err, account.ErrUnauthorized):
-		return "o servidor recusou a sessão — entre de novo (ga)"
+		return i18n.T(i18n.CloneErrUnauthorized)
 	case errors.Is(err, context.DeadlineExceeded):
-		return "o clone demorou demais — tente de novo"
+		return i18n.T(i18n.CloneErrTimeout)
 	case errors.As(err, &api) && api.Status == http.StatusConflict:
-		return "uma nota mudou de linhagem (crdt_epoch) durante o download — tente de novo"
+		return i18n.T(i18n.CloneErrEpoch)
 	case errors.As(err, &api) && api.Status == http.StatusForbidden:
-		return "sem permissão para ler este livro"
+		return i18n.T(i18n.CloneErrForbidden)
 	case bookclone.StageOf(err) == bookclone.StageMkdir:
-		return "não foi possível criar a pasta: " + errors.Unwrap(err).Error()
+		return i18n.T(i18n.CloneErrMkdir, errors.Unwrap(err).Error())
 	case bookclone.StageOf(err) == bookclone.StageVaultsYAML:
-		return "notas baixadas, mas vaults.yaml falhou: " + errors.Unwrap(err).Error()
+		return i18n.T(i18n.CloneErrVaultsYAML, errors.Unwrap(err).Error())
 	}
 	if t := netErrText(err); t != "" {
 		return t
@@ -375,23 +373,36 @@ func cloneErrText(err error) string {
 	return err.Error()
 }
 
+// clonePhaseText is the clone phase in the UI language.
+func clonePhaseText(phase string) string {
+	switch phase {
+	case "conectando":
+		return i18n.T(i18n.ClonePhaseConnecting)
+	case "baixando":
+		return i18n.T(i18n.ClonePhaseDownloading)
+	case "registrando":
+		return i18n.T(i18n.ClonePhaseRegistering)
+	}
+	return phase
+}
+
 // netErrText names network / TLS failures; "" for anything else.
 func netErrText(err error) string {
 	msg := err.Error()
 	switch {
 	case strings.Contains(msg, "x509:") || strings.Contains(msg, "tls:") || strings.Contains(msg, "certificate"):
-		return "erro de TLS: certificado do servidor não confiável"
+		return i18n.T(i18n.CloneErrTLS)
 	}
 	var ne net.Error
 	var oe *net.OpError
 	var de *net.DNSError
 	switch {
 	case errors.As(err, &de):
-		return "servidor não encontrado (DNS)"
+		return i18n.T(i18n.CloneErrDNS)
 	case errors.As(err, &oe):
-		return "servidor inacessível — sem conexão"
+		return i18n.T(i18n.CloneErrUnreachable)
 	case errors.As(err, &ne) && ne.Timeout():
-		return "o servidor não respondeu a tempo"
+		return i18n.T(i18n.CloneErrNoAnswer)
 	}
 	return ""
 }
@@ -425,16 +436,16 @@ func (m Model) cloneCard() card {
 	host := books.Host(f.book.ServerURL)
 	switch {
 	case f.running:
-		c.line(title.Render("clonando " + quoteName(f.book.Name)))
+		c.line(title.Render(i18n.T(i18n.CloneCloning, quoteName(f.book.Name))))
 		c.line(dim.Render(f.book.Account + "@" + host + "  →  " + books.EncodeHome(f.dest)))
 		c.nl()
-		label := f.phase
+		label := clonePhaseText(f.phase)
 		if f.cancelling {
-			label = "cancelando"
+			label = i18n.T(i18n.CloneCancelling)
 		}
 		count := ""
 		if f.total > 0 {
-			count = fmt.Sprintf("  %d/%d notas", f.done, f.total)
+			count = i18n.T(i18n.CloneProgress, f.done, f.total)
 		}
 		c.line(m.spinner() + " " + text.Render(label) + dim.Render(count))
 		pct := ""
@@ -444,18 +455,18 @@ func (m Model) cloneCard() card {
 		c.line(progressBar(f.done, max(1, f.total), w-len(pct)) + dim.Render(pct))
 		c.line(dim.Render(truncate(f.current, w)))
 		c.nl()
-		c.button("Esc", "cancelar", "esc")
+		c.button("Esc", i18n.T(i18n.AcctBtnCancel), "esc")
 	default:
-		verb := "clonar"
-		hint := "pasta nova ou vazia — o livro abre ao terminar"
+		verb := i18n.T(i18n.CloneVerbClone)
+		hint := i18n.T(i18n.CloneHintClone)
 		if f.kind == cloneKindLink {
-			verb = "ligar pasta"
-			hint = "uma pasta que já existe — as notas do servidor chegam pelo feed"
+			verb = i18n.T(i18n.AcctBtnLinkFolder)
+			hint = i18n.T(i18n.CloneHintLink)
 		}
 		c.line(title.Render(verb + " " + quoteName(f.book.Name)))
 		c.line(dim.Render(f.book.Account + "@" + host))
 		c.nl()
-		c.line(dim.Render("pasta"))
+		c.line(dim.Render(i18n.T(i18n.BookRowFolder)))
 		c.line(lipgloss.NewStyle().Foreground(t.Accent).Render("▸ ") + text.Underline(true).Render(padRight(f.input+"▏", w-2)))
 		if f.err != "" {
 			c.line(lipgloss.NewStyle().Foreground(t.Error).Render("✕ " + truncate(f.err, w-2)))
@@ -465,10 +476,10 @@ func (m Model) cloneCard() card {
 		c.nl()
 		c.button("⏎", verb, "enter")
 		c.gap(3)
-		c.button("Esc", "cancelar", "esc")
+		c.button("Esc", i18n.T(i18n.AcctBtnCancel), "esc")
 		if f.kind == cloneKindClone {
 			c.gap(3)
-			c.text(dim.Render("⌃u limpa · ~ = sua pasta pessoal"))
+			c.text(dim.Render(i18n.T(i18n.CloneFoot)))
 		}
 	}
 	return m.buildCard(&c, w)

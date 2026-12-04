@@ -13,6 +13,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"github.com/vinizap/lumi/tui-client/theme"
 )
 
@@ -143,7 +144,7 @@ func (m Model) startCurrentToday() (StartItem, bool) {
 func (m Model) startStatusPick() (tea.Model, tea.Cmd) {
 	it, ok := m.startCurrentToday()
 	if !ok || (it.Kind != "task" && it.Kind != "card") {
-		return m, m.showToast("g S: só tarefas e cartões de Hoje têm status", ToastInfo, 2*time.Second)
+		return m, m.showToast(i18n.T(i18n.StartStatusOnlyTasks), ToastInfo, 2*time.Second)
 	}
 	m.openPopup(itemStatusPopup(it))
 	return m, nil
@@ -159,12 +160,12 @@ func itemStatusPopup(it StartItem) *popup {
 			cur = "x"
 		}
 	}
-	return statusPopup("Status · "+truncate(it.Title, 30), cur, func(m Model, sym, mod string) (tea.Model, tea.Cmd) {
+	return statusPopup(i18n.T(i18n.StartStatusTitle, truncate(it.Title, 30)), cur, func(m Model, sym, mod string) (tea.Model, tea.Cmd) {
 		op, key := "task.setStatus", "task"
 		if it.Kind == "card" {
 			op, key = "card.setStatus", "card"
 		}
-		return m, m.itemOpCmd(it, op, map[string]any{key: it.Addr, "symbol": sym, "modifier": mod}, "Status: "+statusSet.Of(sym).Name)
+		return m, m.itemOpCmd(it, op, map[string]any{key: it.Addr, "symbol": sym, "modifier": mod}, i18n.T(i18n.StartStatusSet, statusSet.Of(sym).Name))
 	})
 }
 
@@ -177,7 +178,7 @@ type itemOpMsg struct {
 // itemOpCmd runs one op on an item's note off the UI thread.
 func (m Model) itemOpCmd(it StartItem, op string, args map[string]any, ok string) tea.Cmd {
 	if Services.ItemOp == nil {
-		return m.showToast("indisponível neste terminal", ToastInfo, 2*time.Second)
+		return m.showToast(i18n.T(i18n.StartUnavailable), ToastInfo, 2*time.Second)
 	}
 	fn := Services.ItemOp
 	return func() tea.Msg {
@@ -187,7 +188,7 @@ func (m Model) itemOpCmd(it StartItem, op string, args map[string]any, ok string
 
 func (m Model) onItemOp(msg itemOpMsg) (tea.Model, tea.Cmd) {
 	if msg.err != nil {
-		return m, m.showToast("não foi possível: "+msg.err.Error(), ToastError, 4*time.Second)
+		return m, m.showToast(i18n.T(i18n.StartOpErr, msg.err.Error()), ToastError, 4*time.Second)
 	}
 	m.localEdit()
 	var reload tea.Cmd
@@ -235,9 +236,9 @@ func rescheduleArgs(it StartItem, date string) (string, map[string]any) {
 func (m Model) rescheduleCmd(it StartItem, date string) tea.Cmd {
 	op, args := rescheduleArgs(it, date)
 	if op == "" {
-		return m.showToast("a nota diária fica no dia dela", ToastInfo, 2*time.Second)
+		return m.showToast(i18n.T(i18n.StartDailyStays), ToastInfo, 2*time.Second)
 	}
-	return m.itemOpCmd(it, op, args, "Reagendado para "+date[8:10]+"/"+date[5:7])
+	return m.itemOpCmd(it, op, args, i18n.T(i18n.StartRescheduled, shortDayMonth(date)))
 }
 
 // startMenu is `m`: the cursor row's actions, one letter each.
@@ -255,35 +256,35 @@ func (m Model) startMenu() (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		p.title = truncate(it.Title, 36)
-		p.items = []popItem{{key: "enter", label: "abrir", value: "open"}, {key: "o", label: "abrir ao lado", value: "split"}}
+		p.items = []popItem{{key: "enter", label: i18n.T(i18n.StartMenuOpen), value: "open"}, {key: "o", label: i18n.T(i18n.StartMenuBeside), value: "split"}}
 		if it.LinkedNote != "" {
-			p.items = append(p.items, popItem{key: "n", label: "abrir nota", value: "linked"})
+			p.items = append(p.items, popItem{key: "n", label: i18n.T(i18n.StartMenuOpenNote), value: "linked"})
 		}
 		if it.Kind == "task" || it.Kind == "card" {
-			done := "concluir"
+			done := i18n.T(i18n.StartMenuComplete)
 			if it.Done {
-				done = "reabrir"
+				done = i18n.T(i18n.StartMenuReopen)
 			}
-			p.items = append(p.items, popItem{key: "x", label: done, value: "toggle"}, popItem{key: "s", label: "mudar status", value: "status"})
+			p.items = append(p.items, popItem{key: "x", label: done, value: "toggle"}, popItem{key: "s", label: i18n.T(i18n.StartMenuStatus), value: "status"})
 		}
 		if it.Kind != "daily" {
 			today := dayStr(startNow())
 			if it.Date < today {
-				p.items = append(p.items, popItem{key: "h", label: "reagendar para hoje", value: "d0"})
+				p.items = append(p.items, popItem{key: "h", label: i18n.T(i18n.StartMenuToday), value: "d0"})
 			}
-			p.items = append(p.items, popItem{key: "a", label: "amanhã", value: "d1"}, popItem{key: "w", label: "próxima semana", value: "d7"})
+			p.items = append(p.items, popItem{key: "a", label: i18n.T(i18n.StartMenuTomorrow), value: "d1"}, popItem{key: "w", label: i18n.T(i18n.StartMenuNextWeek), value: "d7"})
 		}
 		if (it.Kind == "task" || it.Kind == "card") && it.LinkedNote == "" {
-			p.items = append(p.items, popItem{key: "t", label: "transformar em nota", value: "promote"})
+			p.items = append(p.items, popItem{key: "t", label: i18n.T(i18n.StartMenuPromote), value: "promote"})
 		}
 	case secRecent, secBooks:
-		p.title = map[int]string{secRecent: "Recentes", secBooks: "Livros"}[s.sec]
-		p.items = []popItem{{key: "enter", label: "abrir", value: "open"}, {key: "o", label: "abrir ao lado", value: "split"},
-			{key: "b", label: "recentes do livro", value: "book"}}
+		p.title = map[int]string{secRecent: i18n.T(i18n.StartRecent), secBooks: i18n.T(i18n.StartBooks)}[s.sec]
+		p.items = []popItem{{key: "enter", label: i18n.T(i18n.StartMenuOpen), value: "open"}, {key: "o", label: i18n.T(i18n.StartMenuBeside), value: "split"},
+			{key: "b", label: i18n.T(i18n.StartMenuBookRecents), value: "book"}}
 	case secActions:
 		a := startActions[s.cur[secActions]]
-		p.title = a.label
-		p.items = []popItem{{key: "enter", label: "executar", value: "open"}}
+		p.title = i18n.T(a.label)
+		p.items = []popItem{{key: "enter", label: i18n.T(i18n.StartMenuRun), value: "open"}}
 	}
 	p.run = func(m Model, it popItem, _ string) (tea.Model, tea.Cmd) {
 		switch it.value {
@@ -346,10 +347,10 @@ type promotedMsg struct {
 func (m Model) promoteCmd(it StartItem) tea.Cmd {
 	op, args := promoteArgs(it)
 	if op == "" {
-		return m.showToast("só tarefas e cartões viram nota", ToastInfo, 2*time.Second)
+		return m.showToast(i18n.T(i18n.StartOnlyTasksPromote), ToastInfo, 2*time.Second)
 	}
 	if Services.BookOp == nil {
-		return m.showToast("indisponível neste terminal", ToastInfo, 2*time.Second)
+		return m.showToast(i18n.T(i18n.StartUnavailable), ToastInfo, 2*time.Second)
 	}
 	fn := Services.BookOp
 	return func() tea.Msg {
@@ -371,16 +372,16 @@ func promotedPath(res any) string {
 
 func (m Model) onPromoted(msg promotedMsg) (tea.Model, tea.Cmd) {
 	if msg.err != nil {
-		return m, m.showToast("não virou nota: "+msg.err.Error(), ToastError, 4*time.Second)
+		return m, m.showToast(i18n.T(i18n.StartPromoteErr, msg.err.Error()), ToastError, 4*time.Second)
 	}
 	m.localEdit()
 	var reload tea.Cmd
 	if m.start != nil {
 		reload = m.loadStartAgenda(0)
 	}
-	label := "Virou nota"
+	label := i18n.T(i18n.StartPromoted)
 	if msg.path != "" {
-		label += ": " + msg.path
+		label = i18n.T(i18n.StartPromotedTo, msg.path)
 	}
 	return m, tea.Batch(m.showToast(label, ToastSuccess, 3*time.Second), reload, m.reloadCalendars())
 }

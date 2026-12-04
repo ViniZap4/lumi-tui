@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"io/fs"
 	"path/filepath"
 	"strings"
@@ -92,15 +93,15 @@ func bookAccountLabel(b books.Book) string {
 	if b.IsBound() {
 		return b.Account + "@" + books.Host(b.ServerURL)
 	}
-	return "este aparelho"
+	return i18n.T(i18n.BookThisDevice)
 }
 
 // bookBadge is the row's kind badge.
 func bookBadge(b books.Book) string {
 	if b.IsBound() {
-		return "servidor"
+		return i18n.T(i18n.BookBadgeServer)
 	}
-	return "local"
+	return i18n.T(i18n.BookBadgeLocal)
 }
 
 // bookLastOpen is when a note of b (or b itself) was last opened here.
@@ -131,7 +132,7 @@ func (m Model) bookHero(b books.Book, w int) []string {
 	state := m.syncGlyph(st) + " " + lipgloss.NewStyle().Foreground(stateColor(st)).Render(st.Label())
 	if b.Path != "" {
 		if n := bookNoteCount(b.AbsPath()); n >= 0 {
-			state += dim.Render(" · " + plural(n, "nota", "notas"))
+			state += dim.Render(" · " + plural(n, i18n.T(i18n.BookNounNote), i18n.T(i18n.BookNounNotes)))
 		}
 	}
 	return []string{name, cutVisual(state, 0, w), dim.Render(truncate(bookAccountLabel(b), max(4, w)))}

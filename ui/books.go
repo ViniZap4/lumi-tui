@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"strings"
 	"time"
 
@@ -75,9 +76,9 @@ func (m *Model) localEdit() {
 // pendingLabel is "1 pendente" / "N pendentes".
 func pendingLabel(n int) string {
 	if n == 1 {
-		return "1 pendente"
+		return i18n.T(i18n.BookPendingOne)
 	}
-	return fmt.Sprintf("%d pendentes", n)
+	return i18n.T(i18n.BookPendingMany, n)
 }
 
 // switchToBook opens book n (0-based picker index).
@@ -101,7 +102,7 @@ func (m Model) switchToBook(idx int) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if err := m.bookMgr.SetActive(b.ID); err != nil {
-		return m, m.showToast("Livro: "+err.Error(), ToastError, 4*time.Second)
+		return m, m.showToast(i18n.T(i18n.BookToastErr, err.Error()), ToastError, 4*time.Second)
 	}
 	m.switchTo = b.AbsPath()
 	return m, tea.Quit
@@ -162,103 +163,90 @@ func (m Model) renderBookDetails() string {
 	text := lipgloss.NewStyle().Foreground(theme.Current.Text)
 	v, ok := m.bookMgr.View(m.activeBookID)
 	if !ok {
-		return m.modalBox("estado do livro", text.Render("Esta pasta não é um livro registrado.\n\n")+
-			dim.Render("lumi books link <pasta>"), 60)
+		return m.modalBox(i18n.T(i18n.BookDetailsTitle), text.Render(i18n.T(i18n.BookNotRegistered)+"\n\n")+
+			dim.Render(i18n.T(i18n.BookLinkHint)), 60)
 	}
 	b := v.Book
 	row := func(k, val string) string { return dim.Render(padRight(k, 12)) + text.Render(val) + "\n" }
 	var s strings.Builder
 	st := v.Status.State
-	s.WriteString(row("estado", lipgloss.NewStyle().Foreground(stateColor(st)).Render(st.Glyph()+" "+st.Label())))
+	s.WriteString(row(i18n.T(i18n.BookRowState), lipgloss.NewStyle().Foreground(stateColor(st)).Render(st.Glyph()+" "+st.Label())))
 	if v.Status.Reason != "" {
-		s.WriteString(row("motivo", v.Status.Reason))
+		s.WriteString(row(i18n.T(i18n.BookRowReason), v.Status.Reason))
 	}
 	if !b.IsBound() {
-		s.WriteString(row("pasta", b.Path))
+		s.WriteString(row(i18n.T(i18n.BookRowFolder), b.Path))
 		return m.modalBox(b.Name, s.String(), 64)
 	}
-	s.WriteString(row("servidor", b.ServerURL))
-	s.WriteString(row("conta", b.Account))
+	s.WriteString(row(i18n.T(i18n.BookRowServer), b.ServerURL))
+	s.WriteString(row(i18n.T(i18n.BookRowAccount), b.Account))
 	if v.Role != "" {
-		s.WriteString(row("papel", v.Role))
+		s.WriteString(row(i18n.T(i18n.BookRowRole), v.Role))
 	}
 	feedLine := v.Feed.String()
 	if v.RetryIn > 0 && (v.Feed == books.FeedBackoff || v.Feed == books.FeedDisabled) {
-		feedLine += fmt.Sprintf(" (nova tentativa em %s)", v.RetryIn.Round(time.Second))
+		feedLine += i18n.T(i18n.BookRetryIn, v.RetryIn.Round(time.Second))
 	}
 	s.WriteString(row("feed", feedLine))
 	if v.FeedErr != "" {
 		s.WriteString(row("", truncate(v.FeedErr, 48)))
 	}
 	if v.LastSynced.IsZero() {
-		s.WriteString(row("sincronizou", "nunca"))
+		s.WriteString(row(i18n.T(i18n.BookRowSynced), i18n.T(i18n.BookNever)))
 	} else {
-		s.WriteString(row("sincronizou", "há "+humanSince(time.Since(v.LastSynced))))
+		s.WriteString(row(i18n.T(i18n.BookRowSynced), i18n.Since(time.Since(v.LastSynced))))
 	}
 	s.WriteString(row("cursor/head", fmt.Sprintf("%d/%d", v.Cursor, v.Head)))
 	for i, a := range b.Alternates {
 		label := ""
 		if i == 0 {
-			label = "alternativas"
+			label = i18n.T(i18n.BookRowAlternates)
 		}
 		s.WriteString(row(label, a.Account+"@"+books.Host(a.ServerURL)))
 	}
 	if n := len(v.Pending); n > 0 {
-		hint := "enviadas quando voltar a conexão"
+		hint := i18n.T(i18n.BookPendingOffline)
 		if st != books.StateOffline {
-			hint = "enviando"
+			hint = i18n.T(i18n.BookPendingSending)
 		}
-		s.WriteString(row("pendentes", fmt.Sprintf("%s — %s", pendingLabel(n), hint)))
+		s.WriteString(row(i18n.T(i18n.BookRowPending), fmt.Sprintf("%s — %s", pendingLabel(n), hint)))
 		for i, p := range v.Pending {
 			if i == 3 {
-				s.WriteString(row("", fmt.Sprintf("… e mais %d", n-3)))
+				s.WriteString(row("", i18n.T(i18n.BookAndMore, n-3)))
 				break
 			}
 			s.WriteString(row("", truncate(p, 48)))
 		}
 	}
 	if len(v.Dirty) > 0 {
-		s.WriteString(row("não enviadas", fmt.Sprintf("%d nota(s) — livro somente leitura", len(v.Dirty))))
+		s.WriteString(row(i18n.T(i18n.BookRowUnsent), i18n.T(i18n.BookUnsentReadOnly, len(v.Dirty))))
 	}
 	for i, c := range v.Conflicts {
 		label := ""
 		if i == 0 {
-			label = "conflitos"
+			label = i18n.T(i18n.BookRowConflicts)
 		}
-		s.WriteString(row(label, truncate(c.Path+" → sua versão em "+c.Copy, 48)))
+		s.WriteString(row(label, truncate(i18n.T(i18n.BookConflictCopy, c.Path, c.Copy), 48)))
 	}
 	for i, e := range v.Errors {
 		label := ""
 		if i == 0 {
-			label = "erros"
+			label = i18n.T(i18n.BookRowErrors)
 		}
 		s.WriteString(row(label, truncate(e, 48)))
 	}
 	s.WriteString("\n")
 	switch st {
 	case books.StateSignIn:
-		s.WriteString(dim.Render("Entre em " + books.Host(b.ServerURL) + " para sincronizar: lumi login " + b.ServerURL))
+		s.WriteString(dim.Render(i18n.T(i18n.BookSignInHint, books.Host(b.ServerURL), b.ServerURL)))
 	case books.StateError:
 		if b.IncompleteBinding() {
-			s.WriteString(dim.Render("[Religar] lumi books link " + b.Path + " --server " + b.ServerURL))
+			s.WriteString(dim.Render(i18n.T(i18n.BookRelinkHint, b.Path, b.ServerURL)))
 		} else {
-			s.WriteString(dim.Render("[Remover da lista] lumi books unlink " + b.ID))
+			s.WriteString(dim.Render(i18n.T(i18n.BookUnlinkHint, b.ID)))
 		}
 	default:
-		s.WriteString(dim.Render("qualquer tecla fecha"))
+		s.WriteString(dim.Render(i18n.T(i18n.BookAnyKeyCloses)))
 	}
 	return m.modalBox(b.Name, s.String(), 72)
-}
-
-func humanSince(d time.Duration) string {
-	switch {
-	case d < time.Minute:
-		return fmt.Sprintf("%d s", int(d.Seconds()))
-	case d < time.Hour:
-		return fmt.Sprintf("%d min", int(d.Minutes()))
-	case d < 48*time.Hour:
-		return fmt.Sprintf("%d h", int(d.Hours()))
-	default:
-		return fmt.Sprintf("%d dias", int(d.Hours()/24))
-	}
 }
