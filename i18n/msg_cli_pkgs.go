@@ -1,0 +1,101 @@
+package i18n
+
+// account, bookclone and feed: messages that reach people (sign-in,
+// device links, clone destinations, feed notices).
+
+const (
+	CliLocked              Key = "cli.locked"
+	CliLockedUnderMin      Key = "cli.locked_under_min"
+	CliLockedMin           Key = "cli.locked_min"
+	CliErrInvalidLink      Key = "cli.err_invalid_link"
+	CliErrLinkDenied       Key = "cli.err_link_denied"
+	CliErrLinkNoSession    Key = "cli.err_link_no_session"
+	CliErrLinkFailed       Key = "cli.err_link_failed"
+	CliErrLinkNoPeer       Key = "cli.err_link_no_peer"
+	CliDestEmpty           Key = "cli.dest.empty"
+	CliDestRelative        Key = "cli.dest.relative"
+	CliDestTraversal       Key = "cli.dest.traversal"
+	CliDestNotDir          Key = "cli.dest.not_dir"
+	CliDestNotEmpty        Key = "cli.dest.not_empty"
+	CliDestMissing         Key = "cli.dest.missing"
+	CliDestInsideBook      Key = "cli.dest.inside_book"
+	CliFeedLostAccess      Key = "cli.feed.lost_access"
+	CliFeedSevered         Key = "cli.feed.severed"
+	CliFeedConflictLineage Key = "cli.feed.conflict_lineage"
+	CliFeedConflict        Key = "cli.feed.conflict"
+	CliFeedPushErr         Key = "cli.feed.push_err"
+
+	CliFeedBooksAdded Key = "cli.feed.books_added"
+)
+
+func init() {
+	def(map[Key][2]string{
+		CliLocked:              {"conta bloqueada", "account locked"},
+		CliLockedUnderMin:      {"conta bloqueada — menos de 1 min", "account locked — under 1 min"},
+		CliLockedMin:           {"conta bloqueada — %d min", "account locked — %d min"},
+		CliErrInvalidLink:      {"o link do aparelho é inválido ou venceu", "device link is invalid or expired"},
+		CliErrLinkDenied:       {"o Lumi.app não permitiu a entrada", "Lumi.app did not allow the sign-in"},
+		CliErrLinkNoSession:    {"o Lumi.app não tem sessão para esta conta", "Lumi.app has no session for this account"},
+		CliErrLinkFailed:       {"o Lumi.app não conseguiu criar um link", "Lumi.app could not create a link"},
+		CliErrLinkNoPeer:       {"o Lumi.app não está aberto", "Lumi.app is not running"},
+		CliDestEmpty:           {"informe uma pasta", "enter a folder"},
+		CliDestRelative:        {"use um caminho absoluto ou começando com ~/", "use an absolute path or one starting with ~/"},
+		CliDestTraversal:       {"o caminho não pode conter ..", "the path cannot contain .."},
+		CliDestNotDir:          {"já existe um arquivo com esse nome", "a file with that name already exists"},
+		CliDestNotEmpty:        {"a pasta já existe e não está vazia", "the folder already exists and is not empty"},
+		CliDestMissing:         {"a pasta não existe", "the folder does not exist"},
+		CliDestInsideBook:      {"fica dentro do livro %q — escolha outra pasta", "it is inside the book %q — choose another folder"},
+		CliFeedLostAccess:      {"Você não tem mais acesso a %q", "You no longer have access to %q"},
+		CliFeedSevered:         {"Este livro deixou de sincronizar com %s", "This book stopped syncing with %s"},
+		CliFeedConflictLineage: {"%s foi recriada no servidor: sua edição offline foi salva em %s (conflito offline)", "%s was recreated on the server: your offline edit was saved to %s (offline conflict)"},
+		CliFeedConflict:        {"Conflito em %s: a versão do servidor ficou na nota; a sua foi salva em %s", "Conflict in %s: the server version stayed in the note; yours was saved to %s"},
+		CliFeedPushErr:         {"%s envio %s", "%s push %s"},
+	})
+	defN(map[Key][2][2]string{
+		CliFeedBooksAdded: {{"%d livro adicionado de %s", "%d livros adicionados de %s"}, {"%d book added from %s", "%d books added from %s"}},
+	})
+}
+
+const (
+	CliErrNoSignedInAccount Key = "cli.err_no_signed_in_account"
+	CliErrAmbiguousAccount  Key = "cli.err_ambiguous_account"
+	CliErrFilesUnsupported  Key = "cli.err_files_unsupported"
+	CliErrFileExists        Key = "cli.err_file_exists"
+	CliErrFeedUnsupported   Key = "cli.err_feed_unsupported"
+	CliErrServerURLRequired Key = "cli.err_server_url_required"
+	CliErrParseServerURL    Key = "cli.err_parse_server_url"
+	CliErrServerURLScheme   Key = "cli.err_server_url_scheme"
+	CliErrServerURLHost     Key = "cli.err_server_url_host"
+	CliErrLockOther         Key = "cli.err_lock_other"
+	CliFileTooLarge         Key = "cli.file.too_large"
+	CliFileBadType          Key = "cli.file.bad_type"
+	CliFileNoPerm           Key = "cli.file.no_perm"
+	CliFileAppeared         Key = "cli.file.appeared"
+	CliFileChecksum         Key = "cli.file.checksum"
+	CliLinkNotBound         Key = "cli.link.not_bound"
+	CliLinkGone             Key = "cli.link.gone"
+	CliLinkAlready          Key = "cli.link.already"
+)
+
+func init() {
+	def(map[Key][2]string{
+		CliErrNoSignedInAccount: {"nenhuma conta conectada", "no signed-in account"},
+		CliErrAmbiguousAccount:  {"mais de uma conta neste servidor; passe --account <usuário>", "more than one account on this server; pass --account <username>"},
+		CliErrFilesUnsupported:  {"o servidor ainda não aceita anexos", "server does not support attachments yet"},
+		CliErrFileExists:        {"o arquivo já existe no servidor", "file already exists on the server"},
+		CliErrFeedUnsupported:   {"o servidor ainda não tem o feed de livros", "server does not support the book feed yet"},
+		CliErrServerURLRequired: {"a URL do servidor é obrigatória", "server URL is required"},
+		CliErrParseServerURL:    {"ler a URL do servidor: %w", "parse server URL: %w"},
+		CliErrServerURLScheme:   {"a URL do servidor precisa usar http ou https, veio %q", "server URL must use http or https, got %q"},
+		CliErrServerURLHost:     {"a URL do servidor precisa de um host", "server URL must include a host"},
+		CliErrLockOther:         {"o tempo de espera por outro processo do lumi acabou", "timed out waiting for another lumi process"},
+		CliFileTooLarge:         {"arquivo maior do que o servidor aceita: %w", "file larger than the server allows: %w"},
+		CliFileBadType:          {"tipo de arquivo não aceito, ou o conteúdo não bate com a extensão: %w", "file type not supported, or content does not match the extension: %w"},
+		CliFileNoPerm:           {"sem permissão para enviar arquivos a este livro: %w", "no permission to upload to this book: %w"},
+		CliFileAppeared:         {"um arquivo com este nome apareceu no servidor enquanto isso; sincronize de novo", "a file with this name appeared on the server meanwhile; sync again"},
+		CliFileChecksum:         {"o checksum não bate (o arquivo mudou no servidor enquanto isso?)", "checksum mismatch (file changed on the server meanwhile?)"},
+		CliLinkNotBound:         {"o livro %q não está ligado a um servidor", "the book %q is not bound to a server"},
+		CliLinkGone:             {"livro %q não está mais na lista", "book %q is no longer in the list"},
+		CliLinkAlready:          {"a pasta já é o livro %q", "the folder already is the book %q"},
+	})
+}

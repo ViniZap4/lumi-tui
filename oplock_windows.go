@@ -4,6 +4,7 @@ package main
 
 import (
 	"errors"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"os"
 	"time"
 )
@@ -27,7 +28,7 @@ func acquireOpLock(path string, timeout time.Duration) (func(), error) {
 			continue
 		}
 		if time.Now().After(deadline) {
-			return nil, errors.New("timed out waiting for the lock")
+			return nil, errors.New(i18n.T(i18n.CliErrLockTimeout))
 		}
 		time.Sleep(15 * time.Millisecond)
 	}

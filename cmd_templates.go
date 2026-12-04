@@ -16,14 +16,13 @@ package main
 
 import (
 	"fmt"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"io"
 	"strconv"
 	"strings"
 
 	"github.com/vinizap/lumi/tui-client/internal/opsreg"
 )
-
-const taskPromoteUsage = "uso: lumi task promote <livro>/<nota> (--line N | --match TEXTO) [--title T] [--folder F] [--template M] [--json]"
 
 // isTaskPromote reports whether argv is `task promote …`.
 func isTaskPromote(argv []string) bool {
@@ -33,7 +32,7 @@ func isTaskPromote(argv []string) bool {
 func runTaskPromoteCmd(args []string, stdout, stderr io.Writer) int {
 	jsonOut := hasFlag(args, "--json")
 	if hasFlag(args, "-h") || hasFlag(args, "--help") {
-		fmt.Fprintln(stdout, taskPromoteUsage)
+		fmt.Fprintln(stdout, i18n.T(i18n.CliTaskPromoteUsage))
 		return 0
 	}
 	var pos []string
@@ -54,13 +53,13 @@ func runTaskPromoteCmd(args []string, stdout, stderr io.Writer) int {
 		case "--line", "--match", "--title", "--folder", "--template":
 			v, ok := val()
 			if !ok {
-				return emit(stdout, stderr, jsonOut, nil, usageErr("%s precisa de um valor", a), nil)
+				return emit(stdout, stderr, jsonOut, nil, usageErrK(i18n.CliErrFlagNeedsValuePT, a), nil)
 			}
 			switch a {
 			case "--line":
 				n, err := strconv.Atoi(v)
 				if err != nil || n < 1 {
-					return emit(stdout, stderr, jsonOut, nil, usageErr("--line é um número de linha (1, 2, …)"), nil)
+					return emit(stdout, stderr, jsonOut, nil, usageErrK(i18n.CliErrLineNumber), nil)
 				}
 				line = n
 			case "--match":
@@ -70,13 +69,13 @@ func runTaskPromoteCmd(args []string, stdout, stderr io.Writer) int {
 			}
 		default:
 			if strings.HasPrefix(a, "--") {
-				return emit(stdout, stderr, jsonOut, nil, usageErr("opção desconhecida %s", a), nil)
+				return emit(stdout, stderr, jsonOut, nil, usageErrK(i18n.CliErrUnknownOptS, a), nil)
 			}
 			pos = append(pos, a)
 		}
 	}
 	if len(pos) != 1 || (line == 0 && match == "") {
-		return emit(stdout, stderr, jsonOut, nil, usageErr(taskPromoteUsage), nil)
+		return emit(stdout, stderr, jsonOut, nil, usageErrK(i18n.CliTaskPromoteUsage), nil)
 	}
 	t, cerr := resolveOpTarget("", pos[0], true)
 	if cerr != nil {
@@ -129,15 +128,15 @@ func printTemplates(w io.Writer, res any) bool {
 		return false
 	}
 	if len(r.Templates) == 0 {
-		fmt.Fprintf(w, "nenhum modelo em %s/\n", r.Folder)
+		fmt.Fprintf(w, i18n.T(i18n.CliTplNone), r.Folder)
 		return true
 	}
-	fmt.Fprintf(w, "modelos em %s/\n", r.Folder)
+	fmt.Fprintf(w, i18n.T(i18n.CliTplIn), r.Folder)
 	for _, x := range r.Templates {
 		kind := ""
 		switch x.Kind {
 		case "board":
-			kind = "  [quadro]"
+			kind = i18n.T(i18n.CliTplKindBoard)
 		case "canvas":
 			kind = "  [canvas]"
 		}
@@ -148,7 +147,7 @@ func printTemplates(w io.Writer, res any) bool {
 		fmt.Fprintf(w, "  %s%s%s\n", x.Name, kind, first)
 	}
 	if r.Truncated {
-		fmt.Fprintln(w, "  … (lista cortada em 200)")
+		fmt.Fprintln(w, i18n.T(i18n.CliTplCut))
 	}
 	return true
 }
@@ -169,19 +168,19 @@ func printCreated(w io.Writer, name string, res any) bool {
 	if p == "" {
 		return false
 	}
-	fmt.Fprintf(w, "criada: %s\n", p)
+	fmt.Fprintf(w, i18n.T(i18n.CliTplCreated), p)
 	if r.Template != "" {
-		fmt.Fprintf(w, "  modelo: %s\n", r.Template)
+		fmt.Fprintf(w, i18n.T(i18n.CliTplTemplate), r.Template)
 	}
 	if r.Rule != nil {
 		folder := *r.Rule
 		if folder == "" {
 			folder = "(raiz)"
 		}
-		fmt.Fprintf(w, "  regra da pasta: %s\n", folder)
+		fmt.Fprintf(w, i18n.T(i18n.CliTplFolderRule), folder)
 	}
 	if r.Link != "" && name != "note.create" {
-		fmt.Fprintf(w, "  o item agora aponta para a nota: %s\n", r.Link)
+		fmt.Fprintf(w, i18n.T(i18n.CliTplItemLinks), r.Link)
 	}
 	return true
 }

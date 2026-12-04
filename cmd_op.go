@@ -13,6 +13,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"io"
 	"os"
 	"sort"
@@ -34,9 +35,28 @@ type cliErr struct {
 	Code      string         `json:"code"`
 	MessagePT string         `json:"message_pt"`
 	Details   map[string]any `json:"details,omitempty"`
+	// msgEN is the English message when it came from the catalog;
+	// MessagePT stays pt-BR for the JSON contract.
+	msgEN string
 }
 
-func (e *cliErr) Error() string { return e.Code + ": " + e.MessagePT }
+func (e *cliErr) Error() string { return e.Code + ": " + e.Human() }
+
+// Human is the message in the interface language. A pt-BR message
+// without an English rendering (the server's message_pt, free text)
+// falls back to the code's default message in English.
+func (e *cliErr) Human() string {
+	if i18n.IsPT() {
+		return e.MessagePT
+	}
+	if e.msgEN != "" {
+		return e.msgEN
+	}
+	if en := defaultMessageEN[e.Code]; en != "" {
+		return en
+	}
+	return e.MessagePT
+}
 
 // exitFor maps an error code to the §13.1 exit code.
 func exitFor(code string) int {
@@ -68,55 +88,44 @@ func exitFor(code string) int {
 	return 1
 }
 
-var defaultMessagePT = map[string]string{
-	"invalid_args":         "Argumentos inválidos.",
-	"immutable_key":        "Essa chave do frontmatter não pode mudar.",
-	"wrong_kind":           "Essa operação não vale para este tipo de nota.",
-	"unknown_op":           "Operação desconhecida.",
-	"stale_address":        "O alvo mudou desde a última leitura. Leia de novo.",
-	"ambiguous":            "O endereço aponta para mais de um alvo.",
-	"conflict":             "Conflito: o alvo já existe ou mudou.",
-	"unparseable":          "Não foi possível ler a nota para esta operação.",
-	"not_found":            "Não encontrado.",
-	"lineage_changed":      "A nota recomeçou outra história (época mudou).",
-	"forbidden":            "Sem permissão para esta operação.",
-	"mirror_read_only":     "Este livro é um espelho somente leitura.",
-	"sealed_client_only":   "Livro selado: planeje no cliente.",
-	"needs_confirmation":   "Confirmação de uma pessoa necessária: aprove no app lumi ou com lumi ai approve <id>.",
-	"idempotency_mismatch": "Mesma chave de idempotência com outro pedido.",
-	"rate_limited":         "Muitas operações; tente de novo em instantes.",
-	"auth":                 "Sessão ausente ou expirada: rode lumi login.",
-	"offline":              "Servidor inacessível; nada foi enviado.",
-	"usage":                "Uso inválido.",
-	"internal":             "Erro interno.",
-	"resync_required":      "O cursor ficou para trás: leia tudo de novo (sem --after).",
-	// SPEC-AI §8 (the server's message_pt wins when it sends one)
-	"agent_forbidden":        "Tokens de IA não podem fazer isto (rota, livro fora do escopo do token ou piso fixo).",
-	"agent_run_required":     "Pedido de token de IA sem o cabeçalho Lumi-Agent-Run.",
-	"ai_policy_off":          "A IA está desativada neste livro: um administrador do livro pode ligar com lumi ai policy <livro> on.",
-	"ai_policy_read_only":    "Neste livro a IA só pode ler.",
-	"ai_consent_required":    "Autorize o uso de IA neste livro: lumi ai consent set --book <livro> always (ou no app lumi).",
-	"ai_consent_denied":      "Você recusou o uso de IA neste livro (lumi ai consent list).",
-	"confirmation_pending":   "Aguardando aprovação de uma pessoa no app lumi (ou lumi ai approve <id>).",
-	"confirmation_denied":    "A alteração da IA foi recusada.",
-	"confirmation_expired":   "A confirmação venceu sem aprovação; nada foi aplicado.",
-	"confirmation_needs_app": "Aprove pelo app lumi ou pelo TUI num terminal de verdade.",
-	"not_a_terminal":         "Aprovar ou recusar exige um terminal interativo (/dev/tty); scripts e agentes não decidem por uma pessoa.",
-	"token_expired":          "Token de agente vencido: crie outro com lumi ai token create.",
-}
+// defaultMessagePT / defaultMessageEN are the default message of each
+// error code (i18n/msg_cli_errcodes.go). message_pt in the JSON envelope
+// is always the pt-BR one; people read Human().
+var defaultMessagePT, defaultMessageEN = func() (pt, en map[string]string) {
+	pt, en = map[string]string{}, map[string]string{}
+	for code, k := range i18n.ErrCodeKeys {
+		pt[code] = i18n.TIn(i18n.PtBR, k)
+		en[code] = i18n.TIn(i18n.En, k)
+	}
+	return pt, en
+}()
 
 func newCliErr(code, msg string, details map[string]any) *cliErr {
 	if msg == "" {
 		msg = defaultMessagePT[code]
 		if msg == "" {
 			msg = defaultMessagePT["internal"]
+			return &cliErr{Code: code, MessagePT: msg, Details: details, msgEN: defaultMessageEN["internal"]}
 		}
+		return &cliErr{Code: code, MessagePT: msg, Details: details, msgEN: defaultMessageEN[code]}
 	}
 	return &cliErr{Code: code, MessagePT: msg, Details: details}
 }
 
+// newCliErrK is newCliErr with a catalog message (args fill its verbs):
+// message_pt in pt-BR, Human() in the interface language.
+func newCliErrK(code string, k i18n.Key, details map[string]any, args ...any) *cliErr {
+	return &cliErr{Code: code, MessagePT: i18n.TIn(i18n.PtBR, k, args...), Details: details, msgEN: i18n.TIn(i18n.En, k, args...)}
+}
+
+// usageErr is a usage error with free text (pt-BR).
 func usageErr(format string, a ...any) *cliErr {
 	return newCliErr("usage", fmt.Sprintf(format, a...), nil)
+}
+
+// usageErrK is a usage error with a catalog message.
+func usageErrK(k i18n.Key, a ...any) *cliErr {
+	return newCliErrK("usage", k, nil, a...)
 }
 
 // opResult is one op's outcome (§10.3).
@@ -174,7 +183,7 @@ func emit(stdout, stderr io.Writer, jsonOut bool, data any, cerr *cliErr, human 
 			return 1
 		}
 		if cerr != nil {
-			fmt.Fprintf(stderr, "erro (%s): %s\n", cerr.Code, cerr.MessagePT)
+			fmt.Fprintln(stderr, i18n.T(i18n.CliErrLine, cerr.Code, cerr.Human()))
 		}
 		return exitFor(errCode(cerr))
 	}
@@ -182,13 +191,13 @@ func emit(stdout, stderr io.Writer, jsonOut bool, data any, cerr *cliErr, human 
 		human(stdout)
 	}
 	if cerr != nil {
-		fmt.Fprintf(stderr, "erro (%s): %s\n", cerr.Code, cerr.MessagePT)
+		fmt.Fprintln(stderr, i18n.T(i18n.CliErrLine, cerr.Code, cerr.Human()))
 		if cerr.Details != nil {
 			if _, ok := cerr.Details["fresh"]; ok {
-				fmt.Fprintln(stderr, "  uma leitura nova veio em details.fresh (use --json para vê-la)")
+				fmt.Fprintln(stderr, i18n.T(i18n.CliOpFreshRead))
 			}
 			if tok, ok := cerr.Details["confirm_token"].(string); ok {
-				fmt.Fprintf(stderr, "  confirme com: --confirm %s\n", tok)
+				fmt.Fprintf(stderr, i18n.T(i18n.CliOpConfirmWith), tok)
 			}
 		}
 	}
@@ -258,7 +267,7 @@ func parseOpFlags(reg *opsreg.Registry, o *opsreg.Op, argv []string, sugar bool)
 		}
 		if !strings.HasPrefix(a, "--") || a == "-" {
 			if strings.HasPrefix(a, "-") && a != "-" && len(a) > 1 && !isNumber(a) {
-				return nil, usageErr("opção desconhecida %q", a)
+				return nil, usageErrK(i18n.CliErrUnknownOptQ, a)
 			}
 			positional = append(positional, a)
 			continue
@@ -269,7 +278,7 @@ func parseOpFlags(reg *opsreg.Registry, o *opsreg.Op, argv []string, sugar bool)
 				return val, nil
 			}
 			if i+1 >= len(argv) {
-				return "", usageErr("--%s precisa de um valor", name)
+				return "", usageErrK(i18n.CliErrDashFlagNeedsValue, name)
 			}
 			i++
 			return argv[i], nil
@@ -285,7 +294,7 @@ func parseOpFlags(reg *opsreg.Registry, o *opsreg.Op, argv []string, sugar bool)
 				return nil, err
 			}
 			if v != config.LinkFormatMarkdown && v != config.LinkFormatWiki {
-				return nil, usageErr("--link-format é markdown ou wiki")
+				return nil, usageErrK(i18n.CliErrLinkFormat)
 			}
 			inv.linkStyle = v
 		case "edits":
@@ -311,7 +320,7 @@ func parseOpFlags(reg *opsreg.Registry, o *opsreg.Op, argv []string, sugar bool)
 			pname := strings.ReplaceAll(name, "-", "_")
 			p, ok := reg.Property(o, pname)
 			if !ok {
-				return nil, usageErr("%s não tem o argumento --%s (lumi help op %s)", o.Name, name, o.Name)
+				return nil, usageErrK(i18n.CliOpNoSuchArg, o.Name, name, o.Name)
 			}
 			if isBoolSchema(p.Schema) && !hasVal && (i+1 >= len(argv) || (argv[i+1] != "true" && argv[i+1] != "false")) {
 				flagArgs[pname] = true
@@ -332,7 +341,7 @@ func parseOpFlags(reg *opsreg.Registry, o *opsreg.Op, argv []string, sugar bool)
 		if rawArgs == "-" {
 			b, err := io.ReadAll(opStdin)
 			if err != nil {
-				return nil, usageErr("ler --args da entrada: %v", err)
+				return nil, usageErrK(i18n.CliOpReadArgsStdin, err)
 			}
 			rawArgs = string(b)
 		}
@@ -340,7 +349,7 @@ func parseOpFlags(reg *opsreg.Registry, o *opsreg.Op, argv []string, sugar bool)
 		dec.UseNumber()
 		var m map[string]any
 		if err := dec.Decode(&m); err != nil {
-			return nil, newCliErr("invalid_args", "--args não é um objeto JSON: "+err.Error(), nil)
+			return nil, newCliErrK("invalid_args", i18n.CliOpArgsNotObject, nil, err.Error())
 		}
 		for k, v := range m {
 			inv.args[k] = v
@@ -394,13 +403,13 @@ func parseOpFlags(reg *opsreg.Registry, o *opsreg.Op, argv []string, sugar bool)
 		switch {
 		case prim != "" && sugar:
 			if _, set := inv.args[prim]; set {
-				return nil, usageErr("%s dado duas vezes", prim)
+				return nil, usageErrK(i18n.CliOpGivenTwice, prim)
 			}
 			v := strings.Join(positional, " ")
 			if v == "-" {
 				b, err := io.ReadAll(opStdin)
 				if err != nil {
-					return nil, usageErr("ler a entrada: %v", err)
+					return nil, usageErrK(i18n.CliErrReadStdin, err)
 				}
 				v = strings.TrimSuffix(string(b), "\n")
 			}
@@ -408,11 +417,11 @@ func parseOpFlags(reg *opsreg.Registry, o *opsreg.Op, argv []string, sugar bool)
 		case o.Scope != "note" && inv.book == "" && len(positional) == 1:
 			inv.book = positional[0]
 		default:
-			return nil, usageErr("argumentos sobrando: %s", strings.Join(positional, " "))
+			return nil, usageErrK(i18n.CliOpLeftoverArgs, strings.Join(positional, " "))
 		}
 	}
 	if o.Scope == "note" && inv.note == "" {
-		return nil, usageErr("%s precisa de uma nota: lumi %s <livro>/<nota> (ou --book B <nota>)", o.Name, o.Aliases.CLI)
+		return nil, usageErrK(i18n.CliOpNeedsNote, o.Name, o.Aliases.CLI)
 	}
 	if err := reg.Validate(o, inv.args); err != nil {
 		return nil, newCliErr("invalid_args", err.Error(), map[string]any{"op": o.Name})
@@ -435,7 +444,7 @@ func flagValue(reg *opsreg.Registry, o *opsreg.Op, p opsreg.Property, v string) 
 	if v == "-" {
 		b, err := io.ReadAll(opStdin)
 		if err != nil {
-			return nil, usageErr("ler a entrada: %v", err)
+			return nil, usageErrK(i18n.CliErrReadStdin, err)
 		}
 		v = strings.TrimSuffix(string(b), "\n")
 	}
@@ -464,51 +473,14 @@ func flagValue(reg *opsreg.Registry, o *opsreg.Op, p opsreg.Property, v string) 
 
 // ---- verbs ----------------------------------------------------------------
 
-const opUsage = `lumi op — run any lumi-ops/1 operation (SPEC-OPS §13)
-
-Usage:
-  lumi op <name> [<book>/<note>] [--book B] [--note N] --args '<json>' [flags]
-  lumi op --list [--json]          every op with its arguments (from the registry)
-  lumi help op <name>              one op: arguments, shapes, examples
-  lumi <verb> …                    sugar verbs from the registry, e.g.
-                                   lumi read B/nota · lumi board B/quadro
-                                   lumi card move B/quadro --card '{…}' --to-lane Feito
-                                   lumi append B/inbox "texto" · lumi search "x" --book B
-                                   lumi links convert B[/nota] [--to wiki] · lumi note move B/nota destino/
-  lumi changes <book> [--after N]  the book's change feed (local books: local changesets)
-  lumi undo <changeset_id>         revert a changeset (cs_… on the server, lcs_… local)
-
-Flags:
-  --book B        book name, id, picker number or folder (default: the book
-                  of the current folder, else the active book)
-  --note N        note path inside the book (".md" optional), or <book>/<note>
-  --args JSON     the op's arguments; each one also works as a flag
-                  (--to-lane Feito, --card '{"lane":"A","h":"…","i":0}');
-                  "-" reads JSON from stdin, and a flag value "-" reads stdin
-  --dry-run       plan and validate; return the edits, apply nothing
-  --edits         include edits and inverse in the result
-  --link-format F markdown | wiki: how links the op writes look (default:
-                  config.yaml link_format, else markdown)
-  --confirm T     confirm token for a destructive agent write (exit 9)
-  --account U     account when a server has several
-  --json          one JSON document on stdout: {ok, data | error}
-
-Exit codes: 0 ok · 1 internal · 2 usage/invalid args · 3 auth · 4 not found
-  5 conflict/stale address · 6 lineage changed · 7 offline · 8 forbidden
-  9 needs confirmation · 10 rate limited. A partial success (207) exits with
-  the first failed op's code.
-
-Bound books go to the server (POST /api/vaults/:vault/ops, one idempotency
-key per call, safe to retry); local books are planned here with the same
-planners and written atomically. Tokens come from tokens.yaml, never argv.
-`
+func opUsage() string { return i18n.T(i18n.CliUsageOp) }
 
 // runOpCmd is `lumi op …`.
 func runOpCmd(args []string, stdout, stderr io.Writer) int {
 	reg := opsreg.Load()
 	jsonOut := hasFlag(args, "--json")
 	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" {
-		fmt.Fprint(stdout, opUsage)
+		fmt.Fprint(stdout, opUsage())
 		return 0
 	}
 	if args[0] == "--list" || args[0] == "list" {
@@ -520,7 +492,7 @@ func runOpCmd(args []string, stdout, stderr io.Writer) int {
 	}
 	o, ok := reg.Op(args[0])
 	if !ok {
-		return emit(stdout, stderr, jsonOut, nil, newCliErr("unknown_op", fmt.Sprintf("operação desconhecida %q (lumi op --list)", args[0]), nil), nil)
+		return emit(stdout, stderr, jsonOut, nil, newCliErrK("unknown_op", i18n.CliOpUnknown, nil, args[0]), nil)
 	}
 	if hasFlag(args[1:], "-h") || hasFlag(args[1:], "--help") {
 		reg.WriteOpHelp(stdout, o)
@@ -546,7 +518,7 @@ func runSugarCmd(args []string, stdout, stderr io.Writer) int {
 			}
 		}
 		sort.Strings(verbs)
-		return emit(stdout, stderr, jsonOut, nil, usageErr("verbo incompleto; um destes: %s", strings.Join(verbs, ", ")), nil)
+		return emit(stdout, stderr, jsonOut, nil, usageErrK(i18n.CliOpIncompleteVerb, strings.Join(verbs, ", ")), nil)
 	}
 	rest := args[n:]
 	if hasFlag(rest, "-h") || hasFlag(rest, "--help") {
@@ -564,7 +536,7 @@ func runSugarCmd(args []string, stdout, stderr io.Writer) int {
 func runHelpOp(args []string, stdout, stderr io.Writer) int {
 	reg := opsreg.Load()
 	if len(args) == 0 {
-		fmt.Fprint(stdout, opUsage)
+		fmt.Fprint(stdout, opUsage())
 		fmt.Fprintln(stdout)
 		reg.WriteList(stdout)
 		return 0
@@ -574,7 +546,7 @@ func runHelpOp(args []string, stdout, stderr io.Writer) int {
 		o, _ = reg.ByCLI(args)
 	}
 	if o == nil {
-		fmt.Fprintf(stderr, "erro (unknown_op): operação desconhecida %q (lumi op --list)\n", strings.Join(args, " "))
+		fmt.Fprintln(stderr, i18n.T(i18n.CliErrLine, "unknown_op", i18n.T(i18n.CliOpUnknown, strings.Join(args, " "))))
 		return 2
 	}
 	reg.WriteOpHelp(stdout, o)
@@ -647,7 +619,7 @@ func printHuman(w io.Writer, inv *opInvocation, resp *opResponse) {
 		}
 		switch {
 		case resp.DryRun || inv.dryRun:
-			fmt.Fprintf(w, "simulação: %s em %s (nada aplicado)\n", inv.op.Name, firstNonEmpty(r.Note, strings.Join(r.Notes, ", "), "livro"))
+			fmt.Fprintf(w, i18n.T(i18n.CliOpDryRun), inv.op.Name, firstNonEmpty(r.Note, strings.Join(r.Notes, ", "), "livro"))
 			printJSON(w, map[string]any{"edits": r.Edits, "inverse": r.Inverse, "steps": r.Steps, "result": r.Result, "meta": r.Meta})
 			continue
 		case inv.op.Name == "note.read":
@@ -698,7 +670,7 @@ func printHuman(w io.Writer, inv *opInvocation, resp *opResponse) {
 		}
 	}
 	if resp.ChangesetID != "" {
-		fmt.Fprintf(w, "desfazer: lumi undo %s\n", resp.ChangesetID)
+		fmt.Fprintf(w, i18n.T(i18n.CliUndoHint), resp.ChangesetID)
 	}
 }
 
@@ -764,7 +736,7 @@ func printBoard(w io.Writer, res any) bool {
 		}
 		extra := ""
 		if l.Complete {
-			extra += " · concluída"
+			extra += i18n.T(i18n.CliOpLaneComplete)
 		}
 		if l.WIP > 0 {
 			extra += fmt.Sprintf(" · WIP %d", l.WIP)
@@ -798,7 +770,7 @@ func printSearch(w io.Writer, res any) bool {
 		return false
 	}
 	if len(v.Hits) == 0 {
-		fmt.Fprintln(w, "nada encontrado")
+		fmt.Fprintln(w, i18n.T(i18n.CliOpNothingFound))
 	}
 	for _, h := range v.Hits {
 		loc := h.Path
@@ -808,7 +780,7 @@ func printSearch(w io.Writer, res any) bool {
 		fmt.Fprintf(w, "%s  %s\n", loc, firstNonEmpty(h.Text, h.Title))
 	}
 	if v.Truncated {
-		fmt.Fprintln(w, "… mais resultados (use --limit)")
+		fmt.Fprintln(w, i18n.T(i18n.CliOpMoreResults))
 	}
 	return true
 }
@@ -871,19 +843,19 @@ func linkOpTarget(inv *opInvocation, t *opTarget) *cliErr {
 			inv.args["scope"], inv.args["note"] = "note", t.rel
 		} else if inv.args["scope"] == "note" {
 			if _, ok := inv.args["note"]; !ok {
-				return usageErr("diga qual nota: lumi links convert <livro>/<nota> (ou o livro inteiro: lumi links convert <livro>)")
+				return usageErrK(i18n.CliOpLinksWhichNote)
 			}
 		}
 	case "note.move":
 		if t.rel != "" {
 			inv.args["path"] = t.rel
 		} else if p, _ := inv.args["path"].(string); strings.TrimSpace(p) == "" {
-			return usageErr("uso: lumi note move <livro>/<nota> <destino>")
+			return usageErrK(i18n.CliOpNoteMoveUsage)
 		}
 		to, _ := inv.args["to"].(string)
 		to = strings.TrimPrefix(strings.TrimSpace(to), "./")
 		if to == "" || strings.HasPrefix(to, "/") || strings.HasPrefix(to, "../") || strings.Contains(to, "/../") {
-			return usageErr("o destino %q fica fora do livro", to)
+			return usageErrK(i18n.CliOpDestOutside, to)
 		}
 		inv.args["to"] = to
 	}
@@ -916,8 +888,8 @@ func printLinks(w io.Writer, name string, res any) bool {
 		for _, r := range v.Rewritten {
 			n += r.Count
 		}
-		fmt.Fprintf(w, "movida: %s → %s\n", v.From, v.To)
-		fmt.Fprintf(w, "%s em %s\n", plural(n, "link atualizado", "links atualizados"), plural(len(v.Rewritten), "nota", "notas"))
+		fmt.Fprintf(w, i18n.T(i18n.CliOpMoved), v.From, v.To)
+		fmt.Fprintln(w, i18n.T(i18n.CliOpInNotes, i18n.N(i18n.CliOpLinksUpdated, n), i18n.N(i18n.CliOpNotesN, len(v.Rewritten))))
 		for _, r := range v.Rewritten {
 			fmt.Fprintf(w, "  %s (%d)\n", r.Note, r.Count)
 		}
@@ -926,20 +898,13 @@ func printLinks(w io.Writer, name string, res any) bool {
 	if v.Converted == nil {
 		return false
 	}
-	fmt.Fprintf(w, "%s em %s\n", plural(*v.Converted, "link convertido", "links convertidos"), plural(v.NotesChanged, "nota", "notas"))
+	fmt.Fprintln(w, i18n.T(i18n.CliOpInNotes, i18n.N(i18n.CliOpLinksConverted, *v.Converted), i18n.N(i18n.CliOpNotesN, v.NotesChanged)))
 	if len(v.Skipped) > 0 {
-		fmt.Fprintf(w, "%d ignorados (resolva à mão):\n", len(v.Skipped))
-		reason := map[string]string{"missing": "não encontrado", "ambiguous": "ambíguo", "unsupported": "sem forma equivalente"}
+		fmt.Fprintf(w, i18n.T(i18n.CliOpSkippedManual), len(v.Skipped))
+		reason := map[string]string{"missing": i18n.T(i18n.CliOpSkipMissing), "ambiguous": i18n.T(i18n.CliOpSkipAmbiguous), "unsupported": i18n.T(i18n.CliOpSkipUnsupported)}
 		for _, s := range v.Skipped {
 			fmt.Fprintf(w, "  %s:%d  %s  (%s)\n", s.Note, s.Line, s.Text, firstNonEmpty(reason[s.Reason], s.Reason))
 		}
 	}
 	return true
-}
-
-func plural(n int, one, many string) string {
-	if n == 1 {
-		return "1 " + one
-	}
-	return strconv.Itoa(n) + " " + many
 }

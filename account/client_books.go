@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -71,7 +72,7 @@ func (e *ResyncRequiredError) Error() string {
 
 // ErrFeedUnsupported marks a server that does not serve the wave-2 feed
 // endpoints yet (404/405/501). Callers degrade instead of retrying hot.
-var ErrFeedUnsupported = errors.New("server does not support the book feed yet")
+var ErrFeedUnsupported error = i18n.Error(i18n.CliErrFeedUnsupported)
 
 // Changes calls `GET /api/vaults/:vault/changes?after=N&limit=L`.
 func (c *Client) Changes(ctx context.Context, vaultID string, after int64, limit int) (*ChangesPage, error) {

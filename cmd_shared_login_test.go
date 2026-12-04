@@ -163,7 +163,7 @@ func TestLookupAccountLinksFromApp(t *testing.T) {
 	if code != 0 || acc.Token == "" || acc.Token == "app-token" {
 		t.Fatalf("code=%d acc=%+v stderr=%s", code, acc, stderr.String())
 	}
-	if !strings.Contains(stderr.String(), "approve it in the app") {
+	if !strings.Contains(stderr.String(), "aprove no app") {
 		t.Fatalf("stderr: %s", stderr.String())
 	}
 	f, _ := account.Load()
@@ -190,7 +190,7 @@ func TestLookupAccountWithoutAppExplains(t *testing.T) {
 	writeRegistry(t, home, account.Account{Server: "https://lumi.example", Username: "alice", AddedAt: time.Now()})
 	var stderr bytes.Buffer
 	if _, code := lookupAccount("https://lumi.example", "", &stderr); code != 1 ||
-		!strings.Contains(stderr.String(), "not signed in as alice") {
+		!strings.Contains(stderr.String(), "não está conectado como alice") {
 		t.Fatalf("code=%d stderr=%s", code, stderr.String())
 	}
 }
@@ -204,7 +204,7 @@ func TestAccountsLinkDeniedThenSignOutLocalKeepsApp(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	fakeApp(t, ctx, ts.URL, "app-token", "denied")
 	var out, errb bytes.Buffer
-	if c := runAccountsCmd([]string{"link", ts.URL}, &out, &errb); c == 0 || !strings.Contains(errb.String(), "did not allow") {
+	if c := runAccountsCmd([]string{"link", ts.URL}, &out, &errb); c == 0 || !strings.Contains(errb.String(), "não permitiu") {
 		t.Fatalf("denied link: %d %s", c, errb.String())
 	}
 	cancel()
@@ -252,7 +252,7 @@ func TestLoginServesAppRequest(t *testing.T) {
 	if c := runLoginCmd([]string{ts.URL}, strings.NewReader("alice\nsecret\n"), &out, &errb); c != 0 {
 		t.Fatalf("login: %d %s", c, errb.String())
 	}
-	if !strings.Contains(out.String(), "Lumi.app is signed in too") {
+	if !strings.Contains(out.String(), "O Lumi.app também está conectado") {
 		t.Fatalf("stdout: %s", out.String())
 	}
 	resp, err := app.ReadResponse(req.ID)

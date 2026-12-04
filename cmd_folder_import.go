@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"io"
 	"time"
 
@@ -28,7 +29,7 @@ func importFolderToken(root string, stderr io.Writer) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if err := migrateFolderToken(ctx, root, cfg, account.Load, func(f *account.File) error { return f.Save() }); err != nil {
-		fmt.Fprintf(stderr, "Note: could not move the server token out of %s/.lumi/config.yaml yet: %v\n", root, err)
+		fmt.Fprintf(stderr, i18n.T(i18n.CliNoteTokenMove), root, err)
 	}
 }
 

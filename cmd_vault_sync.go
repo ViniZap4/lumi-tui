@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"io"
 	"os"
 	"path/filepath"
@@ -27,51 +28,7 @@ type syncOpts struct {
 	DryRun bool
 }
 
-const syncUsage = `lumi vault sync — push local edits and pull remote changes for a server vault
-
-Usage:
-  lumi vault sync <server-url>/<slug> [<path>] [--dry-run]
-  lumi vault sync --server <url> --slug <slug> [<path>] [--dry-run]
-
-Behaviour:
-  * Push: every local *.md file (with an 'id:') modified since its base —
-    the server version it was last synced with, kept in the user cache
-    dir — is sent with that base to POST /api/vaults/:vault/notes/:id/diff.
-    The server merges base -> local edit into its current text (3-way),
-    so remote edits made meanwhile survive; the merged body is written
-    back (frontmatter preserved) and becomes the new base.
-  * Conflict: when there is no usable base and both sides changed, the
-    server version goes into the note and yours is saved next to it as
-    <note>.conflict-<timestamp>.md. Nothing is overwritten.
-  * Pull: unmodified local notes get the server's newer text; remote
-    notes not on disk are fetched via GET .../snapshot and written with
-    synthesized frontmatter.
-  * Attachments (png, jpg, gif, webp, avif, mp4, webm, mov, mp3, m4a,
-    ogg, wav, pdf): server files missing or unchanged here are
-    downloaded; new local files are uploaded (create-only); a local
-    edit of a file the server did not change is uploaded. When both
-    sides changed, the server version takes the name and yours is kept
-    as <name>.conflict-<timestamp>.<ext> (never uploaded). Matching
-    sha256 = nothing to do.
-  * Files without an 'id:' frontmatter are skipped — sync identifies
-    by id, not path. Use 'lumi vault clone' to seed a vault for the
-    first time.
-  * No path is provided: the vault's registered path in vaults.yaml is
-    used. Falls back to ./<slug>.
-
-Flags:
-  --server <url>    Server URL (when not embedded in the first arg).
-  --slug <slug>     Vault slug (when not embedded in the first arg).
-  --dry-run         Print the planned push/pull/skip set without writing
-                    anything (local OR remote).
-
-Notes:
-  * Sync does NOT delete files locally or remotely (an attachment
-    deleted on the server is left here and not re-uploaded). Use 'rm' + a future
-    'lumi note delete' for that.
-  * Sync does NOT create new notes server-side. Files without 'id:' are
-    skipped (write the id via your editor or 'lumi note create').
-`
+func syncUsage() string { return i18n.T(i18n.CliUsageSync) }
 
 var errSyncHelp = errors.New("vault sync: help requested")
 
@@ -87,14 +44,14 @@ func parseSyncArgs(args []string) (syncOpts, error) {
 			return syncOpts{}, errSyncHelp
 		case "--server":
 			if i+1 >= len(args) {
-				return opts, fmt.Errorf("--server requires a value")
+				return opts, errors.New(i18n.T(i18n.CliErrServerNeedsValue))
 			}
 			opts.Server = args[i+1]
 			i += 2
 			continue
 		case "--slug":
 			if i+1 >= len(args) {
-				return opts, fmt.Errorf("--slug requires a value")
+				return opts, errors.New(i18n.T(i18n.CliErrSlugNeedsValue))
 			}
 			opts.Slug = args[i+1]
 			i += 2
@@ -105,7 +62,7 @@ func parseSyncArgs(args []string) (syncOpts, error) {
 			continue
 		default:
 			if strings.HasPrefix(a, "-") {
-				return opts, fmt.Errorf("unknown flag %q", a)
+				return opts, fmt.Errorf(i18n.T(i18n.CliErrUnknownFlagQ), a)
 			}
 			positional = append(positional, a)
 			i++
@@ -132,23 +89,23 @@ func parseSyncArgs(args []string) (syncOpts, error) {
 			return opts, err
 		}
 		if opts.Server != "" && opts.Server != s {
-			return opts, fmt.Errorf("--server %q conflicts with positional %q", opts.Server, s)
+			return opts, fmt.Errorf(i18n.T(i18n.CliErrServerConflicts), opts.Server, s)
 		}
 		if opts.Slug != "" && opts.Slug != sl {
-			return opts, fmt.Errorf("--slug %q conflicts with positional %q", opts.Slug, sl)
+			return opts, fmt.Errorf(i18n.T(i18n.CliErrSlugConflicts), opts.Slug, sl)
 		}
 		opts.Server = s
 		opts.Slug = sl
 		opts.Path = positional[1]
 	default:
-		return opts, fmt.Errorf("unexpected extra arguments: %v", positional[2:])
+		return opts, fmt.Errorf(i18n.T(i18n.CliErrExtraArgs), positional[2:])
 	}
 
 	if opts.Server == "" {
-		return opts, fmt.Errorf("server URL is required (positional <url>/<slug> or --server)")
+		return opts, errors.New(i18n.T(i18n.CliErrServerRequired))
 	}
 	if opts.Slug == "" {
-		return opts, fmt.Errorf("vault slug is required (positional <url>/<slug> or --slug)")
+		return opts, errors.New(i18n.T(i18n.CliErrSlugRequired))
 	}
 	return opts, nil
 }
@@ -157,17 +114,17 @@ func parseSyncArgs(args []string) (syncOpts, error) {
 func runVaultSyncCmd(args []string, stdout, stderr io.Writer) int {
 	args, accountFlag, aerr := splitAccountFlag(args)
 	if aerr != nil {
-		fmt.Fprintf(stderr, "Error: %v\n", aerr)
+		fmt.Fprintf(stderr, i18n.T(i18n.CliErrorV), aerr)
 		return 64
 	}
 	opts, err := parseSyncArgs(args)
 	if err != nil {
 		if err == errSyncHelp {
-			fmt.Fprint(stdout, syncUsage)
+			fmt.Fprint(stdout, syncUsage())
 			return 0
 		}
-		fmt.Fprintf(stderr, "Error: %v\n\n", err)
-		fmt.Fprint(stderr, syncUsage)
+		fmt.Fprintf(stderr, i18n.T(i18n.CliErrorV2), err)
+		fmt.Fprint(stderr, syncUsage())
 		return 64
 	}
 
@@ -177,14 +134,14 @@ func runVaultSyncCmd(args []string, stdout, stderr io.Writer) int {
 	}
 	if acc.IsExpired() {
 		fmt.Fprintf(stderr,
-			"Error: account token for %s is expired. Run 'lumi login %s' to refresh.\n",
+			i18n.T(i18n.CliErrTokenExpired),
 			opts.Server, opts.Server)
 		return 1
 	}
 
 	client, err := account.NewClient(opts.Server)
 	if err != nil {
-		fmt.Fprintf(stderr, "Error: %v\n", err)
+		fmt.Fprintf(stderr, i18n.T(i18n.CliErrorV), err)
 		return 1
 	}
 	client.SetToken(acc.Token)
@@ -194,7 +151,7 @@ func runVaultSyncCmd(args []string, stdout, stderr io.Writer) int {
 	// Resolve slug → vault.
 	vaults, err := client.ListVaults(ctx)
 	if err != nil {
-		fmt.Fprintf(stderr, "Error: list vaults: %v\n", err)
+		fmt.Fprintf(stderr, i18n.T(i18n.CliErrListVaults), err)
 		return 1
 	}
 	var vault *account.RemoteVault
@@ -205,24 +162,24 @@ func runVaultSyncCmd(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	if vault == nil {
-		fmt.Fprintf(stderr, "Error: vault slug %q not found at %s (you have %d vault(s) visible).\n",
+		fmt.Fprintf(stderr, i18n.T(i18n.CliErrSlugNotFound),
 			opts.Slug, opts.Server, len(vaults))
 		return 1
 	}
 
 	absTarget, err := resolveSyncPath(opts, vault.ID)
 	if err != nil {
-		fmt.Fprintf(stderr, "Error: %v\n", err)
+		fmt.Fprintf(stderr, i18n.T(i18n.CliErrorV), err)
 		return 1
 	}
 	if err := os.MkdirAll(absTarget, 0o755); err != nil {
-		fmt.Fprintf(stderr, "Error: create %q: %v\n", absTarget, err)
+		fmt.Fprintf(stderr, i18n.T(i18n.CliErrCreate), absTarget, err)
 		return 1
 	}
 
 	notes, err := client.ListAllNotes(ctx, vault.ID)
 	if err != nil {
-		fmt.Fprintf(stderr, "Error: list notes: %v\n", err)
+		fmt.Fprintf(stderr, i18n.T(i18n.CliSyncErrListNotes), err)
 		return 1
 	}
 	remoteByID := make(map[string]account.RemoteNote, len(notes))
@@ -232,7 +189,7 @@ func runVaultSyncCmd(args []string, stdout, stderr io.Writer) int {
 
 	localByID, skipped, err := scanLocalNotes(absTarget)
 	if err != nil {
-		fmt.Fprintf(stderr, "Error: scan local notes: %v\n", err)
+		fmt.Fprintf(stderr, i18n.T(i18n.CliSyncErrScan), err)
 		return 1
 	}
 
@@ -254,13 +211,13 @@ func runVaultSyncCmd(args []string, stdout, stderr io.Writer) int {
 		rel := relTo(absTarget, local.Path)
 		if _, ok := remoteByID[id]; !ok {
 			stats.PushSkippedUnknownID++
-			fmt.Fprintf(stdout, "  skip-push (id not on server)  %s\n", rel)
+			fmt.Fprintf(stdout, i18n.T(i18n.CliSyncSkipPush), rel)
 			continue
 		}
 		if opts.DryRun {
 			if !syncer.IsClean(id, local) {
 				stats.PushPlanned++
-				fmt.Fprintf(stdout, "  push (planned)                %s\n", rel)
+				fmt.Fprintf(stdout, i18n.T(i18n.CliSyncPushPlanned), rel)
 			}
 			continue
 		}
@@ -269,28 +226,28 @@ func runVaultSyncCmd(args []string, stdout, stderr io.Writer) int {
 		// sides changed, both versions are kept.
 		res, err := syncer.SyncNote(ctx, local.Path)
 		if err != nil {
-			fmt.Fprintf(stderr, "Error: push %s: %v\n", rel, err)
+			fmt.Fprintf(stderr, i18n.T(i18n.CliSyncErrPush), rel, err)
 			stats.PushFailed++
 			continue
 		}
 		switch res.Outcome {
 		case feed.PushMerged:
 			stats.Pushed++
-			fmt.Fprintf(stdout, "  pushed                        %s\n", rel)
+			fmt.Fprintf(stdout, i18n.T(i18n.CliSyncPushed), rel)
 		case feed.PushPulled:
 			stats.Pulled++
-			fmt.Fprintf(stdout, "  pulled                        %s\n", rel)
+			fmt.Fprintf(stdout, i18n.T(i18n.CliSyncPulled), rel)
 		case feed.PushConflict:
 			stats.Conflicts++
-			fmt.Fprintf(stdout, "  conflict                      %s\n", rel)
+			fmt.Fprintf(stdout, i18n.T(i18n.CliSyncConflict), rel)
 			if res.Lineage {
 				fmt.Fprintf(stderr,
-					"Conflict: %s was deleted and recreated on the server (new CRDT history). Your offline edit was not merged; it was saved as %s.\n",
+					i18n.T(i18n.CliSyncConflictEpoch),
 					rel, res.ConflictPath)
 				continue
 			}
 			fmt.Fprintf(stderr,
-				"Conflict: %s changed here and on the server. The server version is now in %s; your version was saved as %s.\n",
+				i18n.T(i18n.CliSyncConflictBoth),
 				rel, rel, res.ConflictPath)
 		}
 	}
@@ -302,44 +259,44 @@ func runVaultSyncCmd(args []string, stdout, stderr io.Writer) int {
 			continue
 		}
 		if err := assertSafeRelPath(n.Path); err != nil {
-			fmt.Fprintf(stderr, "Error: refusing to pull %s (id %s): %v\n", n.Path, n.ID, err)
+			fmt.Fprintf(stderr, i18n.T(i18n.CliSyncRefusePull), n.Path, n.ID, err)
 			stats.PullFailed++
 			continue
 		}
 		dest := filepath.Join(absTarget, filepath.Clean(n.Path))
 		if opts.DryRun {
 			stats.PullPlanned++
-			fmt.Fprintf(stdout, "  pull (planned)                %s\n", relTo(absTarget, dest))
+			fmt.Fprintf(stdout, i18n.T(i18n.CliSyncPullPlanned), relTo(absTarget, dest))
 			continue
 		}
 		if _, err := os.Stat(dest); err == nil {
 			// An unrelated local file sits at the path: never clobber.
-			fmt.Fprintf(stderr, "Error: pull %s: a different local file already exists there\n", n.Path)
+			fmt.Fprintf(stderr, i18n.T(i18n.CliSyncPullExists), n.Path)
 			stats.PullFailed++
 			continue
 		}
 		snap, err := client.GetNoteSnapshot(ctx, vault.ID, n.ID)
 		if err != nil {
-			fmt.Fprintf(stderr, "Error: pull %s: %v\n", n.Path, err)
+			fmt.Fprintf(stderr, i18n.T(i18n.CliSyncErrPull), n.Path, err)
 			stats.PullFailed++
 			continue
 		}
 		if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
-			fmt.Fprintf(stderr, "Error: mkdir %s: %v\n", filepath.Dir(dest), err)
+			fmt.Fprintf(stderr, i18n.T(i18n.CliSyncErrMkdir), filepath.Dir(dest), err)
 			stats.PullFailed++
 			continue
 		}
 		note := buildNoteFromRemote(n, snap, dest)
 		if err := filesystem.WriteNote(note); err != nil {
-			fmt.Fprintf(stderr, "Error: write %s: %v\n", dest, err)
+			fmt.Fprintf(stderr, i18n.T(i18n.CliSyncErrWrite), dest, err)
 			stats.PullFailed++
 			continue
 		}
 		if err := syncer.Record(n.ID, dest, snap); err != nil {
-			fmt.Fprintf(stderr, "Warning: base for %s not saved: %v\n", n.Path, err)
+			fmt.Fprintf(stderr, i18n.T(i18n.CliSyncBaseNotSaved), n.Path, err)
 		}
 		stats.Pulled++
-		fmt.Fprintf(stdout, "  pulled                        %s\n", relTo(absTarget, dest))
+		fmt.Fprintf(stdout, i18n.T(i18n.CliSyncPulled), relTo(absTarget, dest))
 	}
 
 	// Attachments (SPEC.md "Files"): download, upload, skip by sha256.
@@ -353,23 +310,23 @@ func runVaultSyncCmd(args []string, stdout, stderr io.Writer) int {
 			}
 		},
 		Warn: func(rel string, err error) {
-			fmt.Fprintf(stderr, "Error: file %s: %v\n", rel, err)
+			fmt.Fprintf(stderr, i18n.T(i18n.CliSyncErrFile), rel, err)
 		},
 	})
 	if ferr != nil {
-		fmt.Fprintf(stderr, "Error: attachments: %v\n", ferr)
+		fmt.Fprintf(stderr, i18n.T(i18n.CliSyncErrAttachments), ferr)
 		fstats.Failed++
 	}
 	if !opts.DryRun {
 		if err := fileBase.Save(); err != nil {
-			fmt.Fprintf(stderr, "Warning: attachment sync state not saved: %v\n", err)
+			fmt.Fprintf(stderr, i18n.T(i18n.CliSyncFileStateNotSaved), err)
 		}
 	}
 	stats.Files = fstats
 
 	if skipped > 0 {
 		fmt.Fprintf(stdout,
-			"  (%d local file(s) skipped — no 'id:' frontmatter; use 'lumi note create' to push as new)\n",
+			i18n.T(i18n.CliSyncSkippedNoID),
 			skipped)
 	}
 
@@ -404,7 +361,7 @@ func newBookSyncer(api feed.NoteAPI, server, vaultID, root string) (*feed.Syncer
 	s, save := bookclone.SyncerFor(api, server, vaultID, root, reg)
 	return s, func(stderr io.Writer) {
 		if err := save(); err != nil {
-			fmt.Fprintf(stderr, "Warning: sync cache not saved: %v\n", err)
+			fmt.Fprintf(stderr, i18n.T(i18n.CliSyncCacheNotSaved), err)
 		}
 	}
 }
@@ -418,7 +375,7 @@ func resolveSyncPath(opts syncOpts, vaultID string) (string, error) {
 	if opts.Path != "" {
 		abs, err := filepath.Abs(opts.Path)
 		if err != nil {
-			return "", fmt.Errorf("resolve path %q: %w", opts.Path, err)
+			return "", fmt.Errorf(i18n.T(i18n.CliErrResolvePathW), opts.Path, err)
 		}
 		return abs, nil
 	}
@@ -463,7 +420,7 @@ func scanLocalNotes(root string) (map[string]*domain.Note, int, error) {
 			}
 		}
 		if readErr != nil && note == nil {
-			return fmt.Errorf("read %s: %w", p, readErr)
+			return fmt.Errorf(i18n.T(i18n.CliErrReadW), p, readErr)
 		}
 		if note == nil || note.ID == "" {
 			skipped++
@@ -504,14 +461,14 @@ func buildNoteFromRemote(meta account.RemoteNote, snap *account.NoteSnapshot, de
 // such paths, but don't trust the wire.
 func assertSafeRelPath(p string) error {
 	if p == "" {
-		return fmt.Errorf("empty path")
+		return errors.New(i18n.T(i18n.CliErrEmptyPath))
 	}
 	clean := filepath.Clean(p)
 	if filepath.IsAbs(clean) {
-		return fmt.Errorf("absolute path %q rejected", p)
+		return fmt.Errorf(i18n.T(i18n.CliErrAbsPath), p)
 	}
 	if clean == ".." || strings.HasPrefix(clean, "../") || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
-		return fmt.Errorf("traversal path %q rejected", p)
+		return fmt.Errorf(i18n.T(i18n.CliErrTraversal), p)
 	}
 	return nil
 }
@@ -542,22 +499,22 @@ type syncStats struct {
 
 func (s syncStats) Summary(dry bool) string {
 	if dry {
-		out := fmt.Sprintf("Dry-run: %d push, %d pull, %d skip (unknown id), %d skip (no id).\n",
+		out := fmt.Sprintf(i18n.T(i18n.CliSyncDryRun),
 			s.PushPlanned, s.PullPlanned, s.PushSkippedUnknownID, s.SkippedNoID)
 		if s.Files.Planned > 0 {
-			out += fmt.Sprintf("Dry-run: %d attachment transfer(s).\n", s.Files.Planned)
+			out += fmt.Sprintf(i18n.T(i18n.CliSyncDryRunFiles), s.Files.Planned)
 		}
 		return out
 	}
-	out := fmt.Sprintf("Pushed %d; pulled %d; skipped %d (no id), %d (unknown id); %d push errors, %d pull errors.\n",
+	out := fmt.Sprintf(i18n.T(i18n.CliSyncSummary),
 		s.Pushed, s.Pulled, s.SkippedNoID, s.PushSkippedUnknownID, s.PushFailed, s.PullFailed)
 	if s.Conflicts > 0 {
-		out += fmt.Sprintf("%d conflict(s): both versions kept (see *.conflict-*.md).\n", s.Conflicts)
+		out += fmt.Sprintf(i18n.T(i18n.CliSyncConflicts), s.Conflicts)
 	}
 	if f := s.Files; f.Downloaded+f.Uploaded+f.Conflicts+f.Failed > 0 {
-		out += fmt.Sprintf("Attachments: %d downloaded, %d uploaded, %d errors.\n", f.Downloaded, f.Uploaded, f.Failed)
+		out += fmt.Sprintf(i18n.T(i18n.CliSyncFilesSummary), f.Downloaded, f.Uploaded, f.Failed)
 		if f.Conflicts > 0 {
-			out += fmt.Sprintf("%d attachment conflict(s): your version kept as *.conflict-*.\n", f.Conflicts)
+			out += fmt.Sprintf(i18n.T(i18n.CliSyncFileConflicts), f.Conflicts)
 		}
 	}
 	return out

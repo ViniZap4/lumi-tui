@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"io"
 	"os"
 	"strings"
@@ -15,25 +16,7 @@ import (
 	"github.com/vinizap/lumi/tui-client/account"
 )
 
-const loginUsage = `lumi login — sign in to a lumi-server v2 instance
-
-Usage:
-  lumi login <server-url>
-
-  Prompts for username and password, calls POST /api/auth/login on the
-  given server, adds the account to ~/.config/lumi/accounts.yaml (shared
-  with Lumi.app on this Mac, no secrets) and stores the TUI's session
-  token in ~/.config/lumi/tokens.yaml (0600).
-
-  If Lumi.app is running and has no session for this account yet, it gets
-  one of its own through a device link (SPEC-LIVROS §8) — the password is
-  typed once.
-
-  Re-running 'lumi login' as the same user on the same server replaces
-  that entry's token. Signing in as a different user on the same server
-  adds a second account (accounts.yaml v2, keyed by server + username);
-  pass --account <username> to server commands to pick one.
-`
+func loginUsage() string { return i18n.T(i18n.CliUsageLogin) }
 
 // runLoginCmd executes the 'login' subcommand. Returns the process exit
 // code. stdin/stdout/stderr are passed in so tests can drive the flow.
@@ -44,44 +27,44 @@ Usage:
 // important: CI / scripts piping `username\npassword\n` should still work.
 func runLoginCmd(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) < 1 {
-		fmt.Fprint(stderr, "Error: lumi login requires a server URL.\n\n")
-		fmt.Fprint(stderr, loginUsage)
+		fmt.Fprint(stderr, i18n.T(i18n.CliLoginNeedsURL))
+		fmt.Fprint(stderr, loginUsage())
 		return 64 // EX_USAGE
 	}
 	if args[0] == "--help" || args[0] == "-h" {
-		fmt.Fprint(stdout, loginUsage)
+		fmt.Fprint(stdout, loginUsage())
 		return 0
 	}
 	serverURL := strings.TrimSpace(args[0])
 
 	client, err := account.NewClient(serverURL)
 	if err != nil {
-		fmt.Fprintf(stderr, "Error: %v\n", err)
+		fmt.Fprintf(stderr, i18n.T(i18n.CliErrorV), err)
 		return 1
 	}
 
 	reader := bufio.NewReader(stdin)
 
-	fmt.Fprintf(stdout, "Sign in to %s\n", client.BaseURL().String())
-	fmt.Fprint(stdout, "Username: ")
+	fmt.Fprintf(stdout, i18n.T(i18n.CliLoginSignInTo), client.BaseURL().String())
+	fmt.Fprint(stdout, i18n.T(i18n.CliLoginUsername))
 	username, err := reader.ReadString('\n')
 	if err != nil && !errors.Is(err, io.EOF) {
-		fmt.Fprintf(stderr, "Error reading username: %v\n", err)
+		fmt.Fprintf(stderr, i18n.T(i18n.CliLoginErrReadUser), err)
 		return 1
 	}
 	username = strings.TrimSpace(username)
 	if username == "" {
-		fmt.Fprint(stderr, "Error: username is required.\n")
+		fmt.Fprint(stderr, i18n.T(i18n.CliLoginUserRequired))
 		return 1
 	}
 
 	password, err := readPassword(stdout, stderr, reader)
 	if err != nil {
-		fmt.Fprintf(stderr, "Error reading password: %v\n", err)
+		fmt.Fprintf(stderr, i18n.T(i18n.CliLoginErrReadPass), err)
 		return 1
 	}
 	if password == "" {
-		fmt.Fprint(stderr, "Error: password is required.\n")
+		fmt.Fprint(stderr, i18n.T(i18n.CliLoginPassRequired))
 		return 1
 	}
 
@@ -89,13 +72,13 @@ func runLoginCmd(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	defer cancel()
 	resp, err := client.Login(ctx, username, password)
 	if err != nil {
-		fmt.Fprintf(stderr, "Login failed: %s\n", describeLoginError(err))
+		fmt.Fprintf(stderr, i18n.T(i18n.CliLoginFailed), describeLoginError(err))
 		return 1
 	}
 
 	file, err := account.Load()
 	if err != nil {
-		fmt.Fprintf(stderr, "Error reading accounts file: %v\n", err)
+		fmt.Fprintf(stderr, i18n.T(i18n.CliErrReadAccountsFile), err)
 		return 1
 	}
 	file.Upsert(account.Account{
@@ -109,7 +92,7 @@ func runLoginCmd(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	})
 	file.SetLinkOptOut(client.BaseURL().String(), resp.User.Username, false)
 	if err := file.Save(); err != nil {
-		fmt.Fprintf(stderr, "Error writing accounts file: %v\n", err)
+		fmt.Fprintf(stderr, i18n.T(i18n.CliErrWriteAccountsFile), err)
 		return 1
 	}
 
@@ -118,9 +101,9 @@ func runLoginCmd(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		displayName = resp.User.Username
 	}
 	path, _ := account.Path()
-	fmt.Fprintf(stdout, "Signed in as %s (%s).\nAccount saved to %s (token in tokens.yaml).\n", resp.User.Username, displayName, path)
+	fmt.Fprintf(stdout, i18n.T(i18n.CliLoginSignedIn), resp.User.Username, displayName, path)
 	if n := serveAppLinks(ctx, linkWaitAfterLogin); n > 0 {
-		fmt.Fprintln(stdout, "Lumi.app is signed in too.")
+		fmt.Fprintln(stdout, i18n.T(i18n.CliLoginAppToo))
 	}
 	return 0
 }
@@ -162,7 +145,7 @@ func serveAppLinks(ctx context.Context, wait time.Duration) int {
 // (CI, tests). The piped path always echoes — that's fine because in a
 // non-tty context there's no real terminal to redact on.
 func readPassword(stdout, stderr io.Writer, fallback *bufio.Reader) (string, error) {
-	fmt.Fprint(stdout, "Password: ")
+	fmt.Fprint(stdout, i18n.T(i18n.CliLoginPassword))
 	if term.IsTerminal(int(os.Stdin.Fd())) {
 		// Read from the controlling terminal directly so we can suppress
 		// echo even if stdin has been redirected to /dev/null elsewhere.
@@ -189,7 +172,7 @@ func readPassword(stdout, stderr io.Writer, fallback *bufio.Reader) (string, err
 // messages. Keeps server-coded errors intact so operators can grep them.
 func describeLoginError(err error) string {
 	if errors.Is(err, account.ErrUnauthorized) {
-		return "invalid username or password"
+		return i18n.T(i18n.CliLoginInvalidCreds)
 	}
 	if wait, ok := account.Locked(err); ok {
 		// pt-BR like every client (the server only says this when the
@@ -200,14 +183,14 @@ func describeLoginError(err error) string {
 	if errors.As(err, &apiErr) {
 		switch apiErr.Code {
 		case "invalid_credentials":
-			return "invalid username or password"
+			return i18n.T(i18n.CliLoginInvalidCreds)
 		case "validation_failed":
 			if apiErr.Detail != "" {
 				return apiErr.Detail
 			}
-			return "validation failed"
+			return i18n.T(i18n.CliLoginValidation)
 		case "rate_limited":
-			return "too many sign-in attempts — try again later"
+			return i18n.T(i18n.CliLoginTooMany)
 		default:
 			if apiErr.Detail != "" {
 				return fmt.Sprintf("%s (%s)", apiErr.Detail, apiErr.Code)

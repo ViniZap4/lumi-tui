@@ -4,6 +4,7 @@ package account
 
 import (
 	"errors"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"os"
 	"syscall"
 	"time"
@@ -26,7 +27,7 @@ func acquireLock(path string, timeout time.Duration) (func(), error) {
 		}
 		if time.Now().After(deadline) {
 			_ = f.Close()
-			return nil, errors.New("timed out waiting for another lumi process")
+			return nil, errors.New(i18n.T(i18n.CliErrLockOther))
 		}
 		time.Sleep(15 * time.Millisecond)
 	}

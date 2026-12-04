@@ -25,6 +25,7 @@ package books
 import (
 	"errors"
 	"fmt"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"os"
 	"path/filepath"
 	"sort"
@@ -492,13 +493,13 @@ func (r *Registry) Add(b Book) (*Book, error) {
 	b.ID = NormalizeID(b.ID)
 	b.VaultID = NormalizeID(b.VaultID)
 	if b.ID == "" {
-		return nil, errors.New("book id is required")
+		return nil, errors.New(i18n.T(i18n.CliBooksIDRequired))
 	}
 	if r.Get(b.ID) != nil {
-		return nil, fmt.Errorf("book %s already exists", b.ID)
+		return nil, fmt.Errorf(i18n.T(i18n.CliBooksExists), b.ID)
 	}
 	if b.IsBound() && b.VaultID != "" && r.ByVaultID(b.VaultID) != nil {
-		return nil, fmt.Errorf("vault %s is already bound to another book", b.VaultID)
+		return nil, fmt.Errorf(i18n.T(i18n.CliBooksVaultBound), b.VaultID)
 	}
 	if b.Sort == 0 {
 		b.Sort = r.NextSort()
@@ -546,7 +547,7 @@ func (r *Registry) ActiveBook() *Book {
 func (r *Registry) SetActive(id string, now time.Time) error {
 	b := r.Get(id)
 	if b == nil {
-		return fmt.Errorf("no book %q", id)
+		return fmt.Errorf(i18n.T(i18n.CliBooksNoBookQ), id)
 	}
 	r.Active = b.ID
 	b.LastOpenedAt = now.UTC().Truncate(time.Second)

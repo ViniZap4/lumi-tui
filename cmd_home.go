@@ -9,6 +9,7 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"io"
 	"path/filepath"
 	"sync"
@@ -138,7 +139,7 @@ func startItem(t *opTarget, it agendaItem) ui.StartItem {
 func homeToggle(it ui.StartItem, checked bool) error {
 	op := map[string]string{"task": "task.toggle", "card": "card.toggle"}[it.Kind]
 	if op == "" {
-		return errors.New("só tarefas e cartões se marcam")
+		return errors.New(i18n.T(i18n.CliHomeOnlyTasksCards))
 	}
 	key := "task"
 	if it.Kind == "card" {
@@ -223,7 +224,7 @@ func itemTarget(bookID, root, rel, noteID string) (*opTarget, error) {
 		}
 	}
 	if book == nil && root == "" {
-		return nil, errors.New("livro não encontrado")
+		return nil, errors.New(i18n.T(i18n.CliHomeBookNotFound))
 	}
 	return &opTarget{book: book, root: root, rel: rel, noteID: noteID}, nil
 }
@@ -244,7 +245,7 @@ func homeDailyAt(root, date string) (string, error) {
 	}
 	_ = reJSON(res, &out)
 	if out.Path == "" {
-		return "", errors.New("nota do dia indisponível")
+		return "", errors.New(i18n.T(i18n.CliHomeDailyUnavailable))
 	}
 	return out.Path, nil
 }

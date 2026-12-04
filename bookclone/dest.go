@@ -1,8 +1,8 @@
 package bookclone
 
 import (
-	"errors"
 	"fmt"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,21 +15,21 @@ import (
 // otherwise.
 const DefaultBooksDir = "~/lumi"
 
-// Destination errors (pt-BR, shown inline under the prompt).
+// Destination errors (interface language, shown inline under the prompt).
 var (
-	ErrDestEmpty     = errors.New("informe uma pasta")
-	ErrDestRelative  = errors.New("use um caminho absoluto ou começando com ~/")
-	ErrDestTraversal = errors.New("o caminho não pode conter ..")
-	ErrDestNotDir    = errors.New("já existe um arquivo com esse nome")
-	ErrDestNotEmpty  = errors.New("a pasta já existe e não está vazia")
-	ErrDestMissing   = errors.New("a pasta não existe")
+	ErrDestEmpty     error = i18n.Error(i18n.CliDestEmpty)
+	ErrDestRelative  error = i18n.Error(i18n.CliDestRelative)
+	ErrDestTraversal error = i18n.Error(i18n.CliDestTraversal)
+	ErrDestNotDir    error = i18n.Error(i18n.CliDestNotDir)
+	ErrDestNotEmpty  error = i18n.Error(i18n.CliDestNotEmpty)
+	ErrDestMissing   error = i18n.Error(i18n.CliDestMissing)
 )
 
 // InsideBookError: the destination lies inside (or is) another book.
 type InsideBookError struct{ Book string }
 
 func (e *InsideBookError) Error() string {
-	return fmt.Sprintf("fica dentro do livro %q — escolha outra pasta", e.Book)
+	return i18n.T(i18n.CliDestInsideBook, e.Book)
 }
 
 // expand turns the user's input into a clean absolute path: `~` expanded,

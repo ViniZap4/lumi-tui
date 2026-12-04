@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -131,6 +132,7 @@ func TestRunVaultCopyCmdHappyPath(t *testing.T) {
 }
 
 func TestRunVaultCopyCmdRecipientNotFound(t *testing.T) {
+	withLang(t, i18n.En) // asserts the English copy
 	tmp := t.TempDir()
 	t.Setenv("HOME", tmp)
 
@@ -168,6 +170,7 @@ func TestRunVaultCopyCmdForbidden(t *testing.T) {
 }
 
 func TestRunVaultCopyCmdSlugNotFound(t *testing.T) {
+	withLang(t, i18n.En) // asserts the English copy
 	tmp := t.TempDir()
 	t.Setenv("HOME", tmp)
 
@@ -193,7 +196,7 @@ func TestRunVaultCopyCmdMissingAccount(t *testing.T) {
 	if code == 0 {
 		t.Fatalf("expected non-zero exit, got 0")
 	}
-	if !strings.Contains(stderr.String(), "no signed-in account") {
+	if !strings.Contains(stderr.String(), "nenhuma conta conectada") {
 		t.Errorf("error message missing 'no signed-in account': %s", stderr.String())
 	}
 }

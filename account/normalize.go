@@ -3,6 +3,7 @@ package account
 import (
 	"errors"
 	"fmt"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"net"
 	"net/url"
 	"strings"
@@ -19,19 +20,19 @@ import (
 func NormalizeServerURL(raw string) (string, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
-		return "", errors.New("server URL is required")
+		return "", errors.New(i18n.T(i18n.CliErrServerURLRequired))
 	}
 	u, err := url.Parse(raw)
 	if err != nil {
-		return "", fmt.Errorf("parse server URL: %w", err)
+		return "", fmt.Errorf(i18n.T(i18n.CliErrParseServerURL), err)
 	}
 	scheme := strings.ToLower(u.Scheme)
 	if scheme != "http" && scheme != "https" {
-		return "", fmt.Errorf("server URL must use http or https, got %q", u.Scheme)
+		return "", fmt.Errorf(i18n.T(i18n.CliErrServerURLScheme), u.Scheme)
 	}
 	host := strings.ToLower(u.Hostname())
 	if host == "" {
-		return "", errors.New("server URL must include a host")
+		return "", errors.New(i18n.T(i18n.CliErrServerURLHost))
 	}
 	port := u.Port()
 	if (scheme == "http" && port == "80") || (scheme == "https" && port == "443") {

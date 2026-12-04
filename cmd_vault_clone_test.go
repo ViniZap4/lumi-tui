@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -204,12 +205,13 @@ func TestRunVaultCloneCmdMissingAccount(t *testing.T) {
 	if code == 0 {
 		t.Fatalf("expected non-zero exit")
 	}
-	if !strings.Contains(stderr.String(), "no signed-in account") {
+	if !strings.Contains(stderr.String(), "nenhuma conta conectada") {
 		t.Errorf("stderr missing missing-account hint:\n%s", stderr.String())
 	}
 }
 
 func TestRunVaultCloneCmdSlugNotFound(t *testing.T) {
+	withLang(t, i18n.En) // asserts the English copy
 	tmp := t.TempDir()
 	t.Setenv("HOME", tmp)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -238,6 +240,7 @@ func TestRunVaultCloneCmdSlugNotFound(t *testing.T) {
 }
 
 func TestRunVaultCloneSkipsExistingFiles(t *testing.T) {
+	withLang(t, i18n.En) // asserts the English copy
 	tmp := t.TempDir()
 	t.Setenv("HOME", tmp)
 

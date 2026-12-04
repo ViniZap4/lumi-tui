@@ -27,6 +27,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"os"
 	"path/filepath"
 	"strings"
@@ -90,11 +91,11 @@ type File struct {
 const FileVersion = RegistryVersion
 
 // ErrNoAccount is returned by Resolve when no account matches.
-var ErrNoAccount = errors.New("no signed-in account")
+var ErrNoAccount error = i18n.Error(i18n.CliErrNoSignedInAccount)
 
 // ErrAmbiguousAccount is returned by Resolve when a server has more than
 // one account and the caller did not say which one to use.
-var ErrAmbiguousAccount = errors.New("more than one account on this server; pass --account <username>")
+var ErrAmbiguousAccount error = i18n.Error(i18n.CliErrAmbiguousAccount)
 
 // Dir resolves to `~/.config/lumi`.
 func Dir() (string, error) {

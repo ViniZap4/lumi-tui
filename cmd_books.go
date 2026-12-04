@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"io"
 	"os"
 	"path/filepath"
@@ -14,33 +15,7 @@ import (
 	"github.com/vinizap/lumi/tui-client/books"
 )
 
-const booksUsage = `lumi books — manage books (livros): local folders and server vaults
-
-A book is a separate space of notes. It lives only on this device
-(local) or is bound to exactly one (server, account, vault). The registry
-is ~/.config/lumi/books.yaml, shared with lumi-apple. On first use it is
-imported once from vaults.yaml, which is left untouched for older clients.
-
-Usage:
-  lumi books [list]                 list books in picker order (g1..g9)
-  lumi books refresh                fetch every account's vaults; new ones
-                                    become books, federated copies become
-                                    alternates of a single book
-  lumi books link <path> [--name <name>]
-                                    register a folder as a local book
-  lumi books link <path|book> --server <url> [--account <user>] [--vault <slug|id>]
-                                    bind a book (or folder) to a server vault;
-                                    also repairs an "incomplete binding"
-  lumi books unlink <book>          bound+folder -> local book (server
-                                    untouched); otherwise remove from list.
-                                    Files are never deleted.
-  lumi books rename <book> <name>   local: renames here; bound: renames the
-                                    vault for every member (vault.manage)
-  lumi books use <book>             make <book> the active book (alias: switch)
-
-<book> is a book id, its 1-based position, its folder path or its name.
-'lumi vaults' is an alias of 'lumi books list'.
-`
+func booksUsage() string { return i18n.T(i18n.CliUsageBooks) }
 
 // openBooks is swapped by tests.
 var openBooks = books.Open
@@ -51,7 +26,7 @@ func runBooksCmd(args []string, stdout, stderr io.Writer) int {
 	}
 	switch args[0] {
 	case "--help", "-h", "help":
-		fmt.Fprint(stdout, booksUsage)
+		fmt.Fprint(stdout, booksUsage())
 		return 0
 	case "list", "ls":
 		return runBooksList(args[1:], stdout, stderr)
@@ -66,8 +41,8 @@ func runBooksCmd(args []string, stdout, stderr io.Writer) int {
 	case "use", "switch":
 		return runBooksUse(args[1:], stdout, stderr)
 	default:
-		fmt.Fprintf(stderr, "Error: unknown books subcommand %q\n\n", args[0])
-		fmt.Fprint(stderr, booksUsage)
+		fmt.Fprintf(stderr, i18n.T(i18n.CliBooksErrUnknownSub), args[0])
+		fmt.Fprint(stderr, booksUsage())
 		return 64
 	}
 }
@@ -75,15 +50,15 @@ func runBooksCmd(args []string, stdout, stderr io.Writer) int {
 func loadBooks(stdout, stderr io.Writer) (*books.Store, int) {
 	st, err := openBooks()
 	if err != nil {
-		fmt.Fprintf(stderr, "Error reading books.yaml: %v\n", err)
+		fmt.Fprintf(stderr, i18n.T(i18n.CliErrReadBooksYaml), err)
 		return nil, 1
 	}
 	if st.Migrated {
-		fmt.Fprintf(stdout, "Imported %d book(s) from vaults.yaml into %s (vaults.yaml left as is).\n",
+		fmt.Fprintf(stdout, i18n.T(i18n.CliBooksImported),
 			len(st.Registry.Books), st.Path)
 	}
 	if st.Registry.ReadOnly {
-		fmt.Fprintf(stderr, "Warning: %s is read-only for this lumi version: %s\n",
+		fmt.Fprintf(stderr, i18n.T(i18n.CliBooksWarnReadOnly),
 			st.Path, strings.Join(st.Registry.Problems, "; "))
 	}
 	return st, 0
@@ -91,7 +66,7 @@ func loadBooks(stdout, stderr io.Writer) (*books.Store, int) {
 
 func saveBooks(st *books.Store, stderr io.Writer) int {
 	if err := st.Save(); err != nil {
-		fmt.Fprintf(stderr, "Error writing books.yaml: %v\n", err)
+		fmt.Fprintf(stderr, i18n.T(i18n.CliErrWriteBooksYaml), err)
 		return 1
 	}
 	return 0
@@ -103,7 +78,7 @@ func bookBinding(b books.Book) string {
 	case !b.IsBound():
 		return "local"
 	case b.IncompleteBinding():
-		return b.Account + "@" + books.Host(b.ServerURL) + "  (erro: ligação incompleta — lumi books link --server)"
+		return b.Account + "@" + books.Host(b.ServerURL) + i18n.T(i18n.CliBooksIncompleteBinding)
 	default:
 		return b.Account + "@" + books.Host(b.ServerURL)
 	}
@@ -112,10 +87,10 @@ func bookBinding(b books.Book) string {
 func runBooksList(args []string, stdout, stderr io.Writer) int {
 	for _, a := range args {
 		if a == "--help" || a == "-h" {
-			fmt.Fprint(stdout, booksUsage)
+			fmt.Fprint(stdout, booksUsage())
 			return 0
 		}
-		fmt.Fprintf(stderr, "Error: unknown flag %q\n", a)
+		fmt.Fprintf(stderr, i18n.T(i18n.CliErrUnknownFlagLine), a)
 		return 64
 	}
 	st, code := loadBooks(stdout, stderr)
@@ -124,7 +99,7 @@ func runBooksList(args []string, stdout, stderr io.Writer) int {
 	}
 	reg := st.Registry
 	if len(reg.Books) == 0 {
-		fmt.Fprintln(stdout, "Nenhum livro ainda. Add one with 'lumi books link <path>' or 'lumi login <server>' + 'lumi books refresh'.")
+		fmt.Fprintln(stdout, i18n.T(i18n.CliBooksNone))
 		return 0
 	}
 	active := reg.ActiveBook()
@@ -135,9 +110,9 @@ func runBooksList(args []string, stdout, stderr io.Writer) int {
 		}
 		fmt.Fprintf(stdout, "%s %d  %-28s  %s\n", mark, i+1, truncateMiddle(b.Name, 28), bookBinding(b))
 		if b.Path != "" {
-			fmt.Fprintf(stdout, "      path: %s\n", b.Path)
+			fmt.Fprintf(stdout, i18n.T(i18n.CliBooksPath), b.Path)
 		} else if b.IsBound() {
-			fmt.Fprintln(stdout, "      path: (none — clone with 'lumi vault clone')")
+			fmt.Fprintln(stdout, i18n.T(i18n.CliBooksPathNone))
 		}
 	}
 	return 0
@@ -146,10 +121,10 @@ func runBooksList(args []string, stdout, stderr io.Writer) int {
 func runBooksRefresh(args []string, stdout, stderr io.Writer) int {
 	if len(args) > 0 {
 		if args[0] == "--help" || args[0] == "-h" {
-			fmt.Fprint(stdout, booksUsage)
+			fmt.Fprint(stdout, booksUsage())
 			return 0
 		}
-		fmt.Fprintf(stderr, "Error: unexpected argument %q\n", args[0])
+		fmt.Fprintf(stderr, i18n.T(i18n.CliErrUnexpectedArg), args[0])
 		return 64
 	}
 	st, code := loadBooks(stdout, stderr)
@@ -158,29 +133,29 @@ func runBooksRefresh(args []string, stdout, stderr io.Writer) int {
 	}
 	file, err := account.Load()
 	if err != nil {
-		fmt.Fprintf(stderr, "Error reading accounts.yaml: %v\n", err)
+		fmt.Fprintf(stderr, i18n.T(i18n.CliErrReadAccounts), err)
 		return 1
 	}
 	if len(file.Accounts) == 0 {
-		fmt.Fprintln(stdout, "No accounts. Sign in with: lumi login <server-url>")
+		fmt.Fprintln(stdout, i18n.T(i18n.CliNoAccounts))
 		return 0
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	listings, errs := books.FetchListings(ctx, file.Accounts, nil)
 	for _, e := range errs {
-		fmt.Fprintf(stderr, "Warning: %v\n", e)
+		fmt.Fprintf(stderr, i18n.T(i18n.CliWarnV), e)
 	}
 	res := books.Reconcile(st.Registry, listings, time.Now(), mustNewID)
 	for srv, n := range res.AddedByServer {
-		fmt.Fprintf(stdout, "%d livro(s) adicionado(s) de %s\n", n, books.Host(srv))
+		fmt.Fprintf(stdout, i18n.T(i18n.CliBooksAddedFrom), n, books.Host(srv))
 	}
 	for _, bn := range res.Banners {
-		fmt.Fprintf(stdout, "%s: %s Use 'lumi books link %q --server <url>' to switch.\n", bn.BookName, bn.Text(), bn.BookName)
+		fmt.Fprintf(stdout, i18n.T(i18n.CliBooksNoticeSwitch), bn.BookName, bn.Text(), bn.BookName)
 	}
 	for _, id := range res.Missing {
 		if b := st.Registry.Get(id); b != nil {
-			fmt.Fprintf(stdout, "Você não tem mais acesso a %q (%s). Remove it with 'lumi books unlink %s'.\n", b.Name, books.Host(b.ServerURL), b.ID)
+			fmt.Fprintf(stdout, i18n.T(i18n.CliBooksLostAccess), b.Name, books.Host(b.ServerURL), b.ID)
 		}
 	}
 	if res.Changed() {
@@ -189,7 +164,7 @@ func runBooksRefresh(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	if !res.Changed() && len(res.Missing) == 0 {
-		fmt.Fprintln(stdout, "Books are up to date with your accounts.")
+		fmt.Fprintln(stdout, i18n.T(i18n.CliBooksUpToDate))
 	}
 	if len(errs) > 0 {
 		return 2
@@ -216,7 +191,7 @@ func parseBooksLinkArgs(args []string) (booksLinkOpts, error) {
 		a := args[i]
 		val := func() (string, error) {
 			if i+1 >= len(args) {
-				return "", fmt.Errorf("%s requires a value", a)
+				return "", fmt.Errorf(i18n.T(i18n.CliErrFlagNeedsValue), a)
 			}
 			i++
 			return args[i], nil
@@ -233,7 +208,7 @@ func parseBooksLinkArgs(args []string) (booksLinkOpts, error) {
 			o.Vault, err = val()
 		default:
 			if strings.HasPrefix(a, "-") {
-				return o, fmt.Errorf("unknown flag %q", a)
+				return o, fmt.Errorf(i18n.T(i18n.CliErrUnknownFlagQ), a)
 			}
 			pos = append(pos, a)
 		}
@@ -242,23 +217,23 @@ func parseBooksLinkArgs(args []string) (booksLinkOpts, error) {
 		}
 	}
 	if len(pos) != 1 {
-		return o, errors.New("link takes exactly one <path|book>")
+		return o, errors.New(i18n.T(i18n.CliBooksLinkOneArg))
 	}
 	o.Target = pos[0]
 	if (o.Account != "" || o.Vault != "") && o.Server == "" {
-		return o, errors.New("--account/--vault need --server")
+		return o, errors.New(i18n.T(i18n.CliBooksLinkNeedsServer))
 	}
 	return o, nil
 }
 
 func runBooksLink(args []string, stdout, stderr io.Writer) int {
 	if len(args) > 0 && (args[0] == "--help" || args[0] == "-h") {
-		fmt.Fprint(stdout, booksUsage)
+		fmt.Fprint(stdout, booksUsage())
 		return 0
 	}
 	o, err := parseBooksLinkArgs(args)
 	if err != nil {
-		fmt.Fprintf(stderr, "Error: %v\n\n%s", err, booksUsage)
+		fmt.Fprintf(stderr, i18n.T(i18n.CliErrorUsage), err, booksUsage())
 		return 64
 	}
 	st, code := loadBooks(stdout, stderr)
@@ -274,13 +249,13 @@ func runBooksLink(args []string, stdout, stderr io.Writer) int {
 		abs, _ = filepath.Abs(books.ExpandHome(o.Target))
 		book = reg.ByPath(abs)
 	} else if book = reg.Find(o.Target); book == nil {
-		fmt.Fprintf(stderr, "Error: %q is neither a directory nor a known book\n", o.Target)
+		fmt.Fprintf(stderr, i18n.T(i18n.CliBooksNotDirNorBook), o.Target)
 		return 1
 	}
 
 	if o.Server == "" {
 		if book != nil {
-			fmt.Fprintf(stderr, "%q is already registered as book %q.\n", abs, book.Name)
+			fmt.Fprintf(stderr, i18n.T(i18n.CliBooksAlreadyRegistered), abs, book.Name)
 			return 2
 		}
 		name := o.Name
@@ -289,24 +264,24 @@ func runBooksLink(args []string, stdout, stderr io.Writer) int {
 		}
 		b, err := reg.Add(books.Book{ID: mustNewID(), Name: name, Kind: books.KindLocal, Path: books.EncodeHome(abs)})
 		if err != nil {
-			fmt.Fprintf(stderr, "Error: %v\n", err)
+			fmt.Fprintf(stderr, i18n.T(i18n.CliErrorV), err)
 			return 1
 		}
 		if code := saveBooks(st, stderr); code != 0 {
 			return code
 		}
-		fmt.Fprintf(stdout, "Linked local book %q at %s\n", b.Name, abs)
+		fmt.Fprintf(stdout, i18n.T(i18n.CliBooksLinkedLocal), b.Name, abs)
 		return 0
 	}
 
 	// Binding to a server vault.
 	server, err := account.NormalizeServerURL(o.Server)
 	if err != nil {
-		fmt.Fprintf(stderr, "Error: %v\n", err)
+		fmt.Fprintf(stderr, i18n.T(i18n.CliErrorV), err)
 		return 64
 	}
 	if !account.IsInsecureAllowed(server) {
-		fmt.Fprintf(stderr, "Error: plain http is only allowed for localhost, private IPs and *.local (%s)\n", server)
+		fmt.Fprintf(stderr, i18n.T(i18n.CliErrPlainHTTP), server)
 		return 1
 	}
 	acc, code := lookupAccount(server, o.Account, stderr)
@@ -315,7 +290,7 @@ func runBooksLink(args []string, stdout, stderr io.Writer) int {
 	}
 	client, err := account.NewClient(server)
 	if err != nil {
-		fmt.Fprintf(stderr, "Error: %v\n", err)
+		fmt.Fprintf(stderr, i18n.T(i18n.CliErrorV), err)
 		return 1
 	}
 	client.SetToken(acc.Token)
@@ -323,7 +298,7 @@ func runBooksLink(args []string, stdout, stderr io.Writer) int {
 	defer cancel()
 	vaults, err := client.ListVaults(ctx)
 	if err != nil {
-		fmt.Fprintf(stderr, "Error: list vaults: %v\n", err)
+		fmt.Fprintf(stderr, i18n.T(i18n.CliErrListVaults), err)
 		return 1
 	}
 	want := o.Vault
@@ -337,14 +312,14 @@ func runBooksLink(args []string, stdout, stderr io.Writer) int {
 	remote := matchVault(vaults, want, hint)
 	if remote == nil {
 		if want == "" {
-			fmt.Fprintf(stderr, "Error: could not infer the vault; pass --vault <slug|id> (%d vault(s) visible at %s)\n", len(vaults), server)
+			fmt.Fprintf(stderr, i18n.T(i18n.CliBooksInferVault), len(vaults), server)
 		} else {
-			fmt.Fprintf(stderr, "Error: vault %q not found at %s\n", want, server)
+			fmt.Fprintf(stderr, i18n.T(i18n.CliBooksVaultNotFound), want, server)
 		}
 		return 1
 	}
 	if other := reg.ByVaultID(remote.ID); other != nil && (book == nil || other.ID != book.ID) {
-		fmt.Fprintf(stderr, "Error: vault %q is already bound to book %q (one book per vault). Unlink it first.\n", remote.Name, other.Name)
+		fmt.Fprintf(stderr, i18n.T(i18n.CliBooksVaultAlreadyBound), remote.Name, other.Name)
 		return 1
 	}
 	if book == nil {
@@ -357,7 +332,7 @@ func runBooksLink(args []string, stdout, stderr io.Writer) int {
 			nb.ID = strings.ToLower(remote.ID)
 		}
 		if book, err = reg.Add(nb); err != nil {
-			fmt.Fprintf(stderr, "Error: %v\n", err)
+			fmt.Fprintf(stderr, i18n.T(i18n.CliErrorV), err)
 			return 1
 		}
 	}
@@ -369,9 +344,9 @@ func runBooksLink(args []string, stdout, stderr io.Writer) int {
 	if code := saveBooks(st, stderr); code != 0 {
 		return code
 	}
-	fmt.Fprintf(stdout, "Book %q bound to %s@%s (vault %s).\n", book.Name, acc.Username, books.Host(server), remote.Slug)
+	fmt.Fprintf(stdout, i18n.T(i18n.CliBooksBound), book.Name, acc.Username, books.Host(server), remote.Slug)
 	if book.Path != "" {
-		fmt.Fprintf(stdout, "Push existing notes with: lumi vault sync %s/%s %s --account %s\n", server, remote.Slug, book.AbsPath(), acc.Username)
+		fmt.Fprintf(stdout, i18n.T(i18n.CliBooksPushHint), server, remote.Slug, book.AbsPath(), acc.Username)
 	}
 	return 0
 }
@@ -399,10 +374,10 @@ func matchVault(vaults []account.RemoteVault, want string, hints []string) *acco
 func runBooksUnlink(args []string, stdout, stderr io.Writer) int {
 	if len(args) != 1 || strings.HasPrefix(args[0], "-") {
 		if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
-			fmt.Fprint(stdout, booksUsage)
+			fmt.Fprint(stdout, booksUsage())
 			return 0
 		}
-		fmt.Fprintf(stderr, "Error: unlink takes exactly one <book>\n")
+		fmt.Fprint(stderr, i18n.T(i18n.CliBooksUnlinkOneArg))
 		return 64
 	}
 	st, code := loadBooks(stdout, stderr)
@@ -411,23 +386,23 @@ func runBooksUnlink(args []string, stdout, stderr io.Writer) int {
 	}
 	b := st.Registry.Find(args[0])
 	if b == nil {
-		fmt.Fprintf(stderr, "No book matches %q.\n", args[0])
+		fmt.Fprintf(stderr, i18n.T(i18n.CliBooksNoMatch), args[0])
 		return 2
 	}
 	name := b.Name
 	if b.IsBound() && b.Path != "" {
 		b.Unbind()
-		fmt.Fprintf(stdout, "Book %q is now local; the server vault was not touched.\n", name)
+		fmt.Fprintf(stdout, i18n.T(i18n.CliBooksNowLocal), name)
 	} else {
 		st.Registry.Remove(b.ID)
-		fmt.Fprintf(stdout, "Removed %q from the list; no files were deleted and the server was not touched.\n", name)
+		fmt.Fprintf(stdout, i18n.T(i18n.CliBooksRemoved), name)
 	}
 	return saveBooks(st, stderr)
 }
 
 func runBooksRename(args []string, stdout, stderr io.Writer) int {
 	if len(args) != 2 {
-		fmt.Fprintf(stderr, "Error: usage: lumi books rename <book> <name>\n")
+		fmt.Fprint(stderr, i18n.T(i18n.CliBooksRenameUsage))
 		return 64
 	}
 	st, code := loadBooks(stdout, stderr)
@@ -436,17 +411,17 @@ func runBooksRename(args []string, stdout, stderr io.Writer) int {
 	}
 	b := st.Registry.Find(args[0])
 	if b == nil {
-		fmt.Fprintf(stderr, "No book matches %q.\n", args[0])
+		fmt.Fprintf(stderr, i18n.T(i18n.CliBooksNoMatch), args[0])
 		return 2
 	}
 	newName := strings.TrimSpace(args[1])
 	if newName == "" {
-		fmt.Fprintln(stderr, "Error: name must not be empty")
+		fmt.Fprintln(stderr, i18n.T(i18n.CliBooksNameEmpty))
 		return 64
 	}
 	if b.IsBound() {
 		if b.IncompleteBinding() {
-			fmt.Fprintln(stderr, "Error: this book's binding is incomplete; relink it first (lumi books link <book> --server <url>)")
+			fmt.Fprintln(stderr, i18n.T(i18n.CliBooksIncompleteRelink))
 			return 1
 		}
 		acc, code := lookupAccount(b.ServerURL, b.Account, stderr)
@@ -455,7 +430,7 @@ func runBooksRename(args []string, stdout, stderr io.Writer) int {
 		}
 		client, err := account.NewClient(b.ServerURL)
 		if err != nil {
-			fmt.Fprintf(stderr, "Error: %v\n", err)
+			fmt.Fprintf(stderr, i18n.T(i18n.CliErrorV), err)
 			return 1
 		}
 		client.SetToken(acc.Token)
@@ -465,10 +440,10 @@ func runBooksRename(args []string, stdout, stderr io.Writer) int {
 		if err != nil {
 			var apiErr *account.APIError
 			if errors.As(err, &apiErr) && apiErr.Status == 403 {
-				fmt.Fprintln(stderr, "Error: renaming a bound book renames it for every member and needs the vault.manage capability.")
+				fmt.Fprintln(stderr, i18n.T(i18n.CliBooksRenameNeedsManage))
 				return 1
 			}
-			fmt.Fprintf(stderr, "Error: rename on server: %v\n", err)
+			fmt.Fprintf(stderr, i18n.T(i18n.CliBooksRenameServerErr), err)
 			return 1
 		}
 		newName = v.Name
@@ -481,13 +456,13 @@ func runBooksRename(args []string, stdout, stderr io.Writer) int {
 	if code := saveBooks(st, stderr); code != 0 {
 		return code
 	}
-	fmt.Fprintf(stdout, "Renamed %q -> %q.\n", old, newName)
+	fmt.Fprintf(stdout, i18n.T(i18n.CliBooksRenamed), old, newName)
 	return 0
 }
 
 func runBooksUse(args []string, stdout, stderr io.Writer) int {
 	if len(args) != 1 {
-		fmt.Fprintln(stderr, "Error: usage: lumi books use <book>")
+		fmt.Fprintln(stderr, i18n.T(i18n.CliBooksUseUsage))
 		return 64
 	}
 	st, code := loadBooks(stdout, stderr)
@@ -496,19 +471,19 @@ func runBooksUse(args []string, stdout, stderr io.Writer) int {
 	}
 	b := st.Registry.Find(args[0])
 	if b == nil {
-		fmt.Fprintf(stderr, "No book matches %q.\n", args[0])
+		fmt.Fprintf(stderr, i18n.T(i18n.CliBooksNoMatch), args[0])
 		return 2
 	}
 	if err := st.Registry.SetActive(b.ID, time.Now()); err != nil {
-		fmt.Fprintf(stderr, "Error: %v\n", err)
+		fmt.Fprintf(stderr, i18n.T(i18n.CliErrorV), err)
 		return 1
 	}
 	if code := saveBooks(st, stderr); code != 0 {
 		return code
 	}
-	fmt.Fprintf(stdout, "Active book: %s\n", b.Name)
+	fmt.Fprintf(stdout, i18n.T(i18n.CliBooksActive), b.Name)
 	if b.Path == "" {
-		fmt.Fprintln(stdout, "This book has no local folder yet; clone it with 'lumi vault clone'.")
+		fmt.Fprintln(stdout, i18n.T(i18n.CliBooksNoFolder))
 	}
 	return 0
 }
@@ -520,13 +495,13 @@ func runBooksUse(args []string, stdout, stderr io.Writer) int {
 func updateBooks(stderr io.Writer, fn func(reg *books.Registry) bool) {
 	st, err := openBooks()
 	if err != nil {
-		fmt.Fprintf(stderr, "Warning: books.yaml not updated: %v\n", err)
+		fmt.Fprintf(stderr, i18n.T(i18n.CliWarnBooksNotUpdated), err)
 		return
 	}
 	if !fn(st.Registry) {
 		return
 	}
 	if err := st.Save(); err != nil {
-		fmt.Fprintf(stderr, "Warning: books.yaml not updated: %v\n", err)
+		fmt.Fprintf(stderr, i18n.T(i18n.CliWarnBooksNotUpdated), err)
 	}
 }

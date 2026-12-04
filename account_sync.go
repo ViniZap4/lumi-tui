@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"os"
 	"path/filepath"
 	"sync"
@@ -44,7 +45,7 @@ func startAccountSync(ctx context.Context, mgr *feed.Manager, initial []account.
 		s.known[syncKey(a)] = a.Token
 	}
 	if err := ch.WritePresence(); err != nil {
-		fmt.Fprintf(os.Stderr, "Warning: link presence: %v\n", err)
+		fmt.Fprintf(os.Stderr, i18n.T(i18n.CliWarnLinkPresence), err)
 	}
 	go s.loop(ctx)
 	return s
@@ -124,7 +125,7 @@ func (s *accountSync) tick(ctx context.Context) {
 		}
 		if pending {
 			if n := account.ServeLinkRequests(ctx, s.ch, f, nil); n > 0 {
-				s.notify(ui.AccountsChangedMsg{Toast: "Lumi.app entrou com a sessão do terminal"})
+				s.notify(ui.AccountsChangedMsg{Toast: i18n.T(i18n.CliToastAppSignedIn)})
 			}
 		}
 		if stamp != s.stamp {
@@ -143,11 +144,11 @@ func (s *accountSync) tick(ctx context.Context) {
 		}
 		s.asked[k] = true
 		go func(a account.Account) {
-			s.notify(ui.AccountsChangedMsg{Toast: "pedindo ao Lumi.app para entrar como " + a.Username + " em " + books.Host(a.Server) + " — aprove no app"})
+			s.notify(ui.AccountsChangedMsg{Toast: i18n.T(i18n.CliToastAskingApp, a.Username, books.Host(a.Server))})
 			cctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 			defer cancel()
 			if got, err := account.LinkAndSave(cctx, s.ch, a.Server, a.Username, 0, nil); err == nil {
-				s.notify(ui.AccountsChangedMsg{Toast: "entrou como " + got.Username + " em " + books.Host(got.Server) + " pelo Lumi.app"})
+				s.notify(ui.AccountsChangedMsg{Toast: i18n.T(i18n.CliToastSignedInViaApp, got.Username, books.Host(got.Server))})
 			}
 		}(a)
 	}

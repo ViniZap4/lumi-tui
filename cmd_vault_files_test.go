@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,6 +15,7 @@ import (
 // sync uploads a new local image (create-only), pulls a server update,
 // pushes a local edit, and a second sync transfers nothing.
 func TestVaultCloneAndSyncFiles(t *testing.T) {
+	withLang(t, i18n.En) // asserts the English copy
 	tmp := t.TempDir()
 	t.Setenv("HOME", tmp)
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(tmp, ".cache"))

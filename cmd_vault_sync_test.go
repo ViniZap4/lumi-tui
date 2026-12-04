@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -144,6 +145,7 @@ func writeBody(t *testing.T, path, body string) {
 // note picks up its remote change, a new remote note is pulled, a file
 // without id is left alone, and a second sync is a no-op.
 func TestRunVaultSyncCmdThreeWay(t *testing.T) {
+	withLang(t, i18n.En) // asserts the English copy
 	tmp := t.TempDir()
 	t.Setenv("HOME", tmp)
 	srv := fakeserver.New("v1", "work")
@@ -221,6 +223,7 @@ func TestRunVaultSyncCmdThreeWay(t *testing.T) {
 // (synced by an older lumi) where both sides changed. Nothing is pushed;
 // the server version lands in the note and the local one is kept.
 func TestRunVaultSyncCmdConflictKeepsBoth(t *testing.T) {
+	withLang(t, i18n.En) // asserts the English copy
 	tmp := t.TempDir()
 	t.Setenv("HOME", tmp)
 	srv := fakeserver.New("v1", "work")
@@ -263,6 +266,7 @@ func TestRunVaultSyncCmdConflictKeepsBoth(t *testing.T) {
 // TestRunVaultSyncCmdDryRun confirms --dry-run doesn't write to disk
 // and doesn't POST anything to the server.
 func TestRunVaultSyncCmdDryRun(t *testing.T) {
+	withLang(t, i18n.En) // asserts the English copy
 	tmp := t.TempDir()
 	t.Setenv("HOME", tmp)
 
@@ -320,7 +324,7 @@ func TestRunVaultSyncCmdMissingAccount(t *testing.T) {
 	if code == 0 {
 		t.Fatalf("expected non-zero exit, got 0")
 	}
-	if !strings.Contains(stderr.String(), "no signed-in account") {
+	if !strings.Contains(stderr.String(), "nenhuma conta conectada") {
 		t.Errorf("error message missing 'no signed-in account': %s", stderr.String())
 	}
 }

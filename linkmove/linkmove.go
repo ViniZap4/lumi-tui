@@ -8,6 +8,7 @@ package linkmove
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -83,9 +84,9 @@ func PlanMove(root, from, to string) (*Plan, error) {
 	if oerr != nil {
 		switch oerr.Code {
 		case ops.ErrConflict:
-			return nil, fmt.Errorf("%s já existe", to)
+			return nil, fmt.Errorf(i18n.T(i18n.CliLinkmoveExists), to)
 		case ops.ErrNotFound:
-			return nil, fmt.Errorf("a nota %s não existe", from)
+			return nil, fmt.Errorf(i18n.T(i18n.CliLinkmoveNoNote), from)
 		}
 		return nil, fmt.Errorf("%s", oerr.Message)
 	}
@@ -140,7 +141,7 @@ func (p *Plan) Apply(rewrite bool) error {
 			dst := p.abs(s.MoveTo)
 			if _, err := os.Lstat(dst); err == nil {
 				if a, e1 := os.Stat(abs); e1 != nil || !sameFile(a, dst) {
-					return fmt.Errorf("%s já existe", s.MoveTo)
+					return fmt.Errorf(i18n.T(i18n.CliLinkmoveExists), s.MoveTo)
 				}
 			}
 			if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
@@ -176,7 +177,7 @@ func writeAtomic(abs, prev, next string) error {
 		return err
 	}
 	if string(cur) != prev {
-		return fmt.Errorf("%s mudou durante a operação; tente de novo", filepath.Base(abs))
+		return fmt.Errorf(i18n.T(i18n.CliLinkmoveChanged), filepath.Base(abs))
 	}
 	tmp, err := os.CreateTemp(filepath.Dir(abs), "."+filepath.Base(abs)+".lumi-move-*")
 	if err != nil {

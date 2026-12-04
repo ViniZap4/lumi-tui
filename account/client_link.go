@@ -3,12 +3,13 @@ package account
 import (
 	"context"
 	"errors"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"time"
 )
 
 // ErrInvalidLink is the server's single answer for an unknown, used,
 // expired or mismatched device-link code.
-var ErrInvalidLink = errors.New("device link is invalid or expired")
+var ErrInvalidLink error = i18n.Error(i18n.CliErrInvalidLink)
 
 // DeviceLink is a freshly minted code (POST /api/auth/device-links).
 type DeviceLink struct {
