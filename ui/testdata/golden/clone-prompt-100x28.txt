@@ -25,4 +25,4 @@
 │                                                                                                  │
 │ ⏎ confirmar  Esc cancelar  ⌃u limpar                                                     0 itens │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
- CLONAR  ~                                                                      ▫ não ligado  Notas
+ CLONAR  ~                                                                             ▫ não ligado

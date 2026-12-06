@@ -27,4 +27,4 @@
 
 
  q sair   Esc livro   j k mover   Tab seção   ⏎ l abrir   x marcar   / filtrar   f F dicas   …
- INÍCIO  Início                                                                 ▫ não ligado  Alpha
+ INÍCIO  Início                                                                        ▫ não ligado

@@ -465,10 +465,10 @@ func TestBooksBracketsSwitch(t *testing.T) {
 	}
 }
 
-func TestStatusLineShowsBookSegment(t *testing.T) {
+func TestStatusLineOmitsBookName(t *testing.T) {
 	m, _, _ := newBooksModel(t)
 	line := stripAnsi(m.renderStatusLine())
-	if !strings.Contains(line, "EXPLORAR") || !strings.Contains(line, "Alpha") {
+	if !strings.Contains(line, "EXPLORAR") || strings.Contains(line, "Alpha") {
 		t.Fatalf("status = %q", line)
 	}
 }

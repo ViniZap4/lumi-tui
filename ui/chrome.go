@@ -325,7 +325,6 @@ func (m Model) renderStatusLine() string {
 			left = append(left, dim.Render(i18n.T(i18n.CoreStatusYanked, truncate(m.yanked.Name, 20))))
 		}
 	case m.viewMode == ViewHome:
-		left = append(left, dim.Render(m.bookName()))
 	case m.viewMode == ViewStart:
 		left = append(left, dim.Render(i18n.T(i18n.CoreStatusStart)))
 	case m.viewMode == ViewSolo:

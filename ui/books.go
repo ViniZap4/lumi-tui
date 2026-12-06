@@ -137,7 +137,7 @@ func (m Model) renderBookSegment() string {
 	if n := len(v.Pending); n > 0 {
 		seg += lipgloss.NewStyle().Foreground(theme.Current.Warning).Render(" · " + pendingLabel(n))
 	}
-	return seg + lipgloss.NewStyle().Foreground(mutedColor).Render("  "+truncate(v.Book.Name, 24))
+	return seg
 }
 
 func (m Model) modalBox(title, body string, width int) string {

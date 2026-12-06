@@ -27,4 +27,4 @@
 
 
  q quit   Esc book   j k move   Tab section   ⏎ l open   x check   / filter   b book's recent   …
- HOME  Home                                                                     ▫ not linked  Alpha
+ HOME  Home                                                                            ▫ not linked

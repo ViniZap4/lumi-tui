@@ -27,4 +27,4 @@
 
 
  h l dia   j k semana / hora   H L mês / semana   t hoje   m w d mês · semana · dia   Tab item   …
- AGENDA  Agenda · a partir de 02/12                                             ▫ não ligado  Alpha
+ AGENDA  Agenda · a partir de 02/12                                                    ▫ não ligado
