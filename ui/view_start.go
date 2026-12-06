@@ -144,7 +144,7 @@ func (m Model) renderStart() string {
 		if len(accts) > 1 && b.Account != "" {
 			right = bookAccountLabel(b) + "  " + right
 		}
-		for n, a := range all {
+		for n, a := range m.startBooksSwitcher() {
 			if a == ix && n < 9 {
 				right += "  g" + itoa(n+1)
 			}

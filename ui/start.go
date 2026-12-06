@@ -410,6 +410,12 @@ func (m Model) startBooks() []int {
 	return out
 }
 
+// startBooksSwitcher is every book in the switcher's stable order: what
+// g1–g9 mean everywhere (the list itself is ordered by last opened).
+func (m Model) startBooksSwitcher() []int {
+	return shelfFlat(shelfGroups(m.shelfRegistry()))
+}
+
 // startBooksAll is every book, last opened first.
 func (m Model) startBooksAll() []int {
 	reg := m.shelfRegistry()
@@ -584,7 +590,7 @@ func (m Model) updateStartKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		if pre == "g" && len(key) == 1 && key[0] >= '1' && key[0] <= '9' {
-			if all, n := m.startBooksAll(), int(key[0]-'1'); n < len(all) {
+			if all, n := m.startBooksSwitcher(), int(key[0]-'1'); n < len(all) {
 				return m.startOpenBook(all[n])
 			}
 			return m, nil
