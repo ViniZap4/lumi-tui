@@ -69,7 +69,7 @@ settings:
     deprecated: null
     restart: false
     legacy: {"tui": "on_book_open", "apple": "on_book_open", "web": "lumi.v2.editor#onBookOpen"}
-    legacy_map: {"apple": {"last_folder": "last-folder", "last_note": "last-note"}}
+    legacy_map: {"tui": {"last_folder": "last-folder", "last_note": "last-note"}, "apple": {"last_folder": "last-folder", "last_note": "last-note"}}
   - id: "general.books-dir"
     section: "general"
     type: "string"
@@ -186,7 +186,7 @@ settings:
     since: 1
     deprecated: null
     restart: false
-    legacy: {"apple": "reading_width", "web": "lumi.v2.editor#readingWidth"}
+    legacy: {"apple": "reading_measure", "web": "lumi.v2.editor#readingWidth"}
   - id: "appearance.reading-scale"
     section: "appearance"
     type: "float"
@@ -541,7 +541,20 @@ settings:
     since: 1
     deprecated: null
     restart: false
-    legacy: {"tui": "vimrc", "apple": "vimrc", "web": "lumi.v2.editor#vimrc"}
+    legacy: {"apple": "vimrc", "web": "lumi.v2.editor#vimrc"}
+  - id: "editor.vimrc-enabled"
+    section: "editor"
+    type: "bool"
+    default: true
+    values: null
+    scopes: ["device"]
+    platforms: ["tui"]
+    label: {"pt-BR": "Aplicar .vimrc", "en": "Apply vimrc"}
+    help: {"pt-BR": "Liga ou desliga o .vimrc seguro.", "en": "Turns the safe .vimrc on or off."}
+    since: 1
+    deprecated: null
+    restart: false
+    legacy: {"tui": "vimrc"}
   - id: "editor.mappings"
     section: "editor"
     type: "list"
@@ -944,7 +957,7 @@ settings:
     since: 1
     deprecated: null
     restart: false
-    legacy: {"apple": "show_link_favicons", "web": "lumi.v2.editor#linkFavicons"}
+    legacy: {"apple": "link_favicons", "web": "lumi.v2.editor#linkFavicons"}
   - id: "privacy.reminders"
     section: "privacy"
     type: "bool"

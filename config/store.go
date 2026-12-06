@@ -124,8 +124,7 @@ var bindings = []binding{
 			c.DefaultEditor = map[bool]string{true: "internal", false: "external"}[b]
 		}
 	}},
-	// editor.vimrc is a path in the registry; the TUI's `vimrc` is an
-	// on/off switch, so it stays in config.yaml only.
+	bb("editor.vimrc-enabled", func(c *Config) *bool { return &c.Vimrc }),
 	emptyIs("general.books-dir", func(c *Config) *string { return &c.BooksDir }, "~/lumi"),
 	bs("general.language", func(c *Config) *string { return &c.Language }),
 	bb("general.mouse", func(c *Config) *bool { return &c.Mouse }),
@@ -231,11 +230,8 @@ func legacyInput(raw map[string]string) map[string]any {
 	out := map[string]any{}
 	for k, v := range raw {
 		row := byKey[k]
-		if row == nil || row.ID == "editor.vimrc" { // the TUI's vimrc is a switch, not a path
+		if row == nil {
 			continue
-		}
-		if row.ID == "general.on-book-open" {
-			v = strings.ReplaceAll(v, "_", "-") // the registry spells it last-note
 		}
 		out[k] = legacyValue(row, v)
 	}
