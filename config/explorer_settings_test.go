@@ -26,7 +26,7 @@ func TestExplorerSettingsRoundTrip(t *testing.T) {
 func TestNoteSettingsRoundTrip(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	c := Load()
-	if c.DefaultEditor != "internal" || c.OpenIn != "reader" || !c.Autosave || !c.ClipboardSync || c.ReduceMotion || c.EscapeTimeoutMs != 300 {
+	if c.DefaultEditor != "internal" || c.OpenIn != "reader" || !c.Autosave || !c.ClipboardSync || c.ReduceMotion || c.EscapeTimeoutMs != 200 {
 		t.Fatalf("defaults = %+v", c)
 	}
 	c.DefaultEditor, c.OpenIn = "external", "source"
@@ -77,6 +77,7 @@ func TestOnLaunchParseAndRoundTrip(t *testing.T) {
 	if err := os.WriteFile(p, []byte("on_launch: banana\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	_ = os.Remove(SettingsPath()) // the new store would otherwise keep "last"
 	if got := Load().OnLaunch; got != OnLaunchHome {
 		t.Fatalf("bogus value → %q", got)
 	}

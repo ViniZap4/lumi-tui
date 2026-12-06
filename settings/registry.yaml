@@ -1,0 +1,960 @@
+# lumi settings registry (docs/SPEC-SETTINGS.md). Generated once, now hand-edited.
+registry: lumi-settings/1
+version: 1
+sections: [general, appearance, editor, keyboard, books, accounts, ai, sync, privacy, about]
+settings:
+  - id: "general.language"
+    section: "general"
+    type: "enum"
+    default: "auto"
+    values: ["auto", "pt-BR", "en"]
+    scopes: ["account", "device"]
+    platforms: ["web", "apple", "tui"]
+    label: {"pt-BR": "Idioma", "en": "Language"}
+    help: {"pt-BR": "Idioma da interface.", "en": "Interface language."}
+    since: 1
+    deprecated: null
+    restart: false
+    legacy: {"tui": "language", "apple": "language", "web": "lumi.v2.editor#language"}
+  - id: "general.open-in"
+    section: "general"
+    type: "enum"
+    default: "reader"
+    values: ["reader", "source"]
+    scopes: ["device"]
+    platforms: ["web", "apple", "tui"]
+    label: {"pt-BR": "Abrir notas em", "en": "Open notes in"}
+    help: {"pt-BR": "Modo ao abrir uma nota.", "en": "Mode used when opening a note."}
+    since: 1
+    deprecated: null
+    restart: false
+    legacy: {"tui": "open_in", "apple": "default_open_mode", "web": "lumi.v2.editor#openIn"}
+    legacy_map: {"apple": {"view": "reader", "edit": "source"}, "web": {"reading": "reader", "editing": "source"}}
+  - id: "general.edit-mode"
+    section: "general"
+    type: "enum"
+    default: "live"
+    values: ["live", "source"]
+    scopes: ["device"]
+    platforms: ["web", "apple"]
+    label: {"pt-BR": "Modo de edição", "en": "Edit mode"}
+    help: {"pt-BR": "Live Preview ou Fonte ao editar.", "en": "Live Preview or Source when editing."}
+    since: 1
+    deprecated: null
+    restart: false
+    legacy: {"apple": "edit_mode", "web": "lumi.v2.editor#editMode"}
+  - id: "general.on-launch"
+    section: "general"
+    type: "enum"
+    default: "home"
+    values: ["home", "last"]
+    scopes: ["account", "device"]
+    platforms: ["web", "apple", "tui"]
+    label: {"pt-BR": "Ao abrir o app", "en": "On launch"}
+    help: {"pt-BR": "O que mostrar ao iniciar.", "en": "What to show at startup."}
+    since: 1
+    deprecated: null
+    restart: false
+    legacy: {"tui": "on_launch", "apple": "on_launch", "web": "lumi.v2.editor#onLaunch"}
+  - id: "general.on-book-open"
+    section: "general"
+    type: "enum"
+    default: "root"
+    values: ["root", "last-folder", "last-note"]
+    scopes: ["device"]
+    platforms: ["web", "apple", "tui"]
+    label: {"pt-BR": "Ao abrir um livro", "en": "On book open"}
+    help: {"pt-BR": "Onde começar ao abrir um livro.", "en": "Where to start when opening a book."}
+    since: 1
+    deprecated: null
+    restart: false
+    legacy: {"tui": "on_book_open", "apple": "on_book_open", "web": "lumi.v2.editor#onBookOpen"}
+    legacy_map: {"apple": {"last_folder": "last-folder", "last_note": "last-note"}}
+  - id: "general.books-dir"
+    section: "general"
+    type: "string"
+    default: ""
+    values: null
+    scopes: ["device"]
+    platforms: ["tui"]
+    label: {"pt-BR": "Pasta dos livros", "en": "Books folder"}
+    help: {"pt-BR": "Onde propor novos livros clonados.", "en": "Where cloned books are proposed."}
+    since: 1
+    deprecated: null
+    restart: false
+    legacy: {"tui": "books_dir"}
+  - id: "general.web-origins"
+    section: "general"
+    type: "string"
+    default: ""
+    values: null
+    scopes: ["device"]
+    platforms: ["tui"]
+    label: {"pt-BR": "Origens web", "en": "Web origins"}
+    help: {"pt-BR": "Mapa servidor=URL web para links.", "en": "Server=web URL map used for links."}
+    since: 1
+    deprecated: null
+    restart: false
+    legacy: {"tui": "web_origins"}
+  - id: "general.mouse"
+    section: "general"
+    type: "bool"
+    default: true
+    values: null
+    scopes: ["device"]
+    platforms: ["tui"]
+    label: {"pt-BR": "Mouse", "en": "Mouse"}
+    help: {"pt-BR": "Habilita o mouse no terminal.", "en": "Enable mouse in the terminal."}
+    since: 1
+    deprecated: null
+    restart: false
+    legacy: {"tui": "mouse"}
+  - id: "appearance.theme-mode"
+    section: "appearance"
+    type: "enum"
+    default: "auto"
+    values: ["auto", "dark", "light"]
+    scopes: ["account", "device"]
+    platforms: ["web", "apple", "tui"]
+    label: {"pt-BR": "Modo do tema", "en": "Theme mode"}
+    help: {"pt-BR": "Escuro, claro ou automático.", "en": "Dark, light or automatic."}
+    since: 1
+    deprecated: null
+    restart: false
+    legacy: {"tui": "theme_mode", "apple": "theme_mode", "web": "lumi.v2.theme#mode"}
+  - id: "appearance.theme-dark"
+    section: "appearance"
+    type: "string"
+    default: "tokyo-night"
+    values: null
+    scopes: ["account", "device"]
+    platforms: ["web", "tui"]
+    label: {"pt-BR": "Tema escuro", "en": "Dark theme"}
+    help: {"pt-BR": "Tema usado no modo escuro.", "en": "Theme used in dark mode."}
+    since: 1
+    deprecated: null
+    restart: false
+    legacy: {"tui": "dark_theme", "web": "lumi.v2.theme#darkName"}
+  - id: "appearance.theme-light"
+    section: "appearance"
+    type: "string"
+    default: "tokyo-day"
+    values: null
+    scopes: ["account", "device"]
+    platforms: ["web", "tui"]
+    label: {"pt-BR": "Tema claro", "en": "Light theme"}
+    help: {"pt-BR": "Tema usado no modo claro.", "en": "Theme used in light mode."}
+    since: 1
+    deprecated: null
+    restart: false
+    legacy: {"tui": "light_theme", "web": "lumi.v2.theme#lightName"}
+  - id: "appearance.background"
+    section: "appearance"
+    type: "enum"
+    default: "auto"
+    values: ["auto", "terminal", "theme"]
+    scopes: ["device"]
+    platforms: ["tui"]
+    label: {"pt-BR": "Fundo", "en": "Background"}
+    help: {"pt-BR": "Preenche ou não o fundo do terminal.", "en": "Whether to fill the terminal background."}
+    since: 1
+    deprecated: null
+    restart: false
+    legacy: {"tui": "background"}
+  - id: "appearance.density"
+    section: "appearance"
+    type: "enum"
+    default: "comfortable"
+    values: ["comfortable", "compact"]
+    scopes: ["device"]
+    platforms: ["web", "apple"]
+    label: {"pt-BR": "Densidade", "en": "Density"}
+    help: {"pt-BR": "Espaçamento da interface.", "en": "Interface spacing."}
+    since: 1
+    deprecated: null
+    restart: false
+    legacy: {"apple": "density", "web": "lumi.v2.editor#density"}
+  - id: "appearance.reading-width"
+    section: "appearance"
+    type: "enum"
+    default: "medium"
+    values: ["narrow", "medium", "wide", "full"]
+    scopes: ["book", "account", "device"]
+    platforms: ["web", "apple"]
+    label: {"pt-BR": "Largura de leitura", "en": "Reading width"}
+    help: {"pt-BR": "Largura do texto na leitura.", "en": "Text width when reading."}
+    since: 1
+    deprecated: null
+    restart: false
+    legacy: {"apple": "reading_width", "web": "lumi.v2.editor#readingWidth"}
+  - id: "appearance.reading-scale"
+    section: "appearance"
+    type: "float"
+    default: 1.0
+    values: {"min": 0.8, "max": 1.4, "step": 0.05}
+    scopes: ["device"]
+    platforms: ["apple"]
+    label: {"pt-BR": "Escala de leitura", "en": "Reading scale"}
+    help: {"pt-BR": "Tamanho do texto na leitura.", "en": "Text size when reading."}
+    since: 1
+    deprecated: null
+    restart: false
+    legacy: {"apple": "reading_scale"}
+  - id: "appearance.prose-font"
+    section: "appearance"
+    type: "enum"
+    default: "sans"
+    values: ["sans", "serif", "mono"]
+    scopes: ["device"]
+    platforms: ["web", "apple"]
+    label: {"pt-BR": "Fonte da leitura", "en": "Reading font"}
+    help: {"pt-BR": "Família da fonte na leitura.", "en": "Font family when reading."}
+    since: 1
+    deprecated: null
+    restart: false
+    legacy: {"apple": "reading_font_family", "web": "lumi.v2.editor#proseFont"}
+    legacy_map: {"apple": {"system": "sans", "monospace": "mono"}}
+  - id: "appearance.hr-style"
+    section: "appearance"
+    type: "enum"
+    default: "line"
+    values: ["line", "gradient"]
+    scopes: ["device"]
+    platforms: ["web", "apple"]
+    label: {"pt-BR": "Estilo da régua", "en": "Rule style"}
+    help: {"pt-BR": "Aparência de ---.", "en": "Look of horizontal rules."}
+    since: 1
+    deprecated: null
+    restart: false
+    legacy: {"apple": "hr_style", "web": "lumi.v2.editor#hrStyle"}
+  - id: "appearance.motion"
+    section: "appearance"
+    type: "enum"
+    default: "full"
+    values: ["full", "soft", "reduced"]
+    scopes: ["account", "device"]
+    platforms: ["web", "apple"]
+    label: {"pt-BR": "Movimento", "en": "Motion"}
+    help: {"pt-BR": "Intensidade das animações.", "en": "Animation intensity."}
+    since: 1
+    deprecated: null
+    restart: false
+    legacy: {"apple": "motion_level", "web": "lumi.v2.editor#motion"}
+    legacy_map: {"apple": {"gentle": "soft"}}
+  - id: "appearance.reduce-motion"
+    section: "appearance"
+    type: "bool"
+    default: false
+    values: null
+    scopes: ["account", "device"]
+    platforms: ["web", "apple", "tui"]
+    label: {"pt-BR": "Reduzir movimento", "en": "Reduce motion"}
+    help: {"pt-BR": "Desliga animações.", "en": "Turn animations off."}
+    since: 1
+    deprecated: null
+    restart: false
+    legacy: {"tui": "reduce_motion", "apple": "reduce_motion", "web": "lumi.v2.editor#reduceMotion"}
+  - id: "appearance.content-animations"
+    section: "appearance"
+    type: "bool"
+    default: true
+    values: null
+    scopes: ["device"]
+    platforms: ["apple"]
+    label: {"pt-BR": "Animações de conteúdo", "en": "Content animations"}
+    help: {"pt-BR": "Anima listas e conteúdo.", "en": "Animate lists and content."}
+    since: 1
+    deprecated: null
+    restart: false
+    legacy: {"apple": "content_animations"}
+  - id: "appearance.zen"
+    section: "appearance"
+    type: "bool"
+    default: false
+    values: null
+    scopes: ["device"]
+    platforms: ["web", "apple", "tui"]
+    label: {"pt-BR": "Modo zen", "en": "Zen mode"}
+    help: {"pt-BR": "Esconde elementos de interface.", "en": "Hide interface chrome."}
+    since: 1
+    deprecated: null
+    restart: false
+    legacy: {"tui": "zen", "apple": "zen_mode", "web": "lumi.v2.zen"}
+    legacy_map: {"web": {"1": true, "0": false}}
+  - id: "editor.vim"
+    section: "editor"
+    type: "bool"
+    default: true
+    values: null
+    scopes: ["account", "device"]
+    platforms: ["web", "apple", "tui"]
+    label: {"pt-BR": "Modo vim", "en": "Vim mode"}
+    help: {"pt-BR": "Usa os atalhos do vim no editor.", "en": "Use vim keys in the editor."}
+    since: 1
+    deprecated: null
+    restart: false
+    legacy: {"tui": "default_editor", "apple": "vim_enabled", "web": "lumi.v2.editor#vim"}
+    legacy_map: {"tui": {"internal": true, "external": false}}
+  - id: "editor.vim.block-cursor"
+    section: "editor"
+    type: "bool"
+    default: true
+    values: null
+    scopes: ["device"]
+    platforms: ["apple"]
+    label: {"pt-BR": "Cursor em bloco", "en": "Block cursor"}
+    help: {"pt-BR": "Cursor em bloco no modo normal.", "en": "Block cursor in normal mode."}
+    since: 1
+    deprecated: null
+    restart: false
+    legacy: {"apple": "vim_block_cursor"}
+  - id: "editor.vim.nav-in-list"
+    section: "editor"
+    type: "bool"
+    default: true
+    values: null
+    scopes: ["device"]
+    platforms: ["apple"]
+    label: {"pt-BR": "Vim nas listas", "en": "Vim in lists"}
+    help: {"pt-BR": "hjkl nas listas do app.", "en": "hjkl in app lists."}
+    since: 1
+    deprecated: null
+    restart: false
+    legacy: {"apple": "vim_navigation_in_list"}
+  - id: "editor.jj-escape"
+    section: "editor"
+    type: "bool"
+    default: false
+    values: null
+    scopes: ["device"]
+    platforms: ["apple"]
+    label: {"pt-BR": "Escape com jj", "en": "jj escape"}
+    help: {"pt-BR": "Mapeia jj para Escape.", "en": "Map jj to Escape."}
+    since: 1
+    deprecated: null
+    restart: false
+    legacy: {"apple": "jj_escape_mapping"}
+  - id: "editor.jk-scroll"
+    section: "editor"
+    type: "bool"
+    default: false
+    values: null
+    scopes: ["device"]
+    platforms: ["apple"]
+    label: {"pt-BR": "jk rola a vista", "en": "jk scrolls view"}
+    help: {"pt-BR": "j/k rolam em vez de mover o cursor.", "en": "j/k scroll instead of moving the cursor."}
+    since: 1
+    deprecated: null
+    restart: false
+    legacy: {"apple": "jk_scroll_in_view"}
+  - id: "editor.escape-sequences"
+    section: "editor"
+    type: "list"
+    default: []
+    values: null
+    scopes: ["device"]
+    platforms: ["web", "apple", "tui"]
+    label: {"pt-BR": "Sequências de escape", "en": "Escape sequences"}
+    help: {"pt-BR": "Teclas que saem do modo insert.", "en": "Keys that leave insert mode."}
+    since: 1
+    deprecated: null
+    restart: false
+    legacy: {"tui": "escape_sequences", "apple": "escape_sequences", "web": "lumi.v2.editor#escapeSequences"}
+  - id: "editor.escape-timeout"
+    section: "editor"
+    type: "int"
+    default: 200
+    values: {"min": 100, "max": 1000, "step": 50}
+    scopes: ["device"]
+    platforms: ["web", "apple", "tui"]
+    label: {"pt-BR": "Tempo da sequência (ms)", "en": "Sequence timeout (ms)"}
+    help: {"pt-BR": "Janela para completar a sequência.", "en": "Window to complete the sequence."}
+    since: 1
+    deprecated: null
+    restart: false
+    legacy: {"tui": "escape_timeout_ms", "apple": "escape_timeout_ms", "web": "lumi.v2.editor#escapeTimeout"}
+  - id: "editor.line-numbers"
+    section: "editor"
+    type: "bool"
+    default: false
+    values: null
+    scopes: ["device"]
+    platforms: ["web", "apple", "tui"]
+    label: {"pt-BR": "Números de linha", "en": "Line numbers"}
+    help: {"pt-BR": "Mostra números de linha.", "en": "Show line numbers."}
+    since: 1
+    deprecated: null
+    restart: false
+    legacy: {"tui": "show_line_numbers", "apple": "show_line_numbers", "web": "lumi.v2.editor#lineNumbers"}
+  - id: "editor.relative-line-numbers"
+    section: "editor"
+    type: "bool"
+    default: false
+    values: null
+    scopes: ["device"]
+    platforms: ["web", "apple"]
+    label: {"pt-BR": "Números relativos", "en": "Relative numbers"}
+    help: {"pt-BR": "Números relativos ao cursor.", "en": "Numbers relative to the cursor."}
+    since: 1
+    deprecated: null
+    restart: false
+    legacy: {"apple": "relative_line_numbers", "web": "lumi.v2.editor#relativeLineNumbers"}
+  - id: "editor.line-numbers-live"
+    section: "editor"
+    type: "bool"
+    default: true
+    values: null
+    scopes: ["device"]
+    platforms: ["web", "apple"]
+    label: {"pt-BR": "Números no Live", "en": "Numbers in Live"}
+    help: {"pt-BR": "Números de linha no Live Preview.", "en": "Line numbers in Live Preview."}
+    since: 1
+    deprecated: null
+    restart: false
+    legacy: {"apple": "line_numbers_in_live", "web": "lumi.v2.editor#lineNumbersInLive"}
+  - id: "editor.wrap"
+    section: "editor"
+    type: "bool"
+    default: true
+    values: null
+    scopes: ["device"]
+    platforms: ["web", "apple"]
+    label: {"pt-BR": "Quebra de linha", "en": "Line wrapping"}
+    help: {"pt-BR": "Quebra linhas longas.", "en": "Wrap long lines."}
+    since: 1
+    deprecated: null
+    restart: false
+    legacy: {"apple": "line_wrapping", "web": "lumi.v2.editor#lineWrapping"}
+  - id: "editor.font-size"
+    section: "editor"
+    type: "float"
+    default: 15
+    values: {"min": 10, "max": 32, "step": 1}
+    scopes: ["device"]
+    platforms: ["web", "apple"]
+    label: {"pt-BR": "Tamanho da fonte", "en": "Font size"}
+    help: {"pt-BR": "Tamanho da fonte do editor.", "en": "Editor font size."}
+    since: 1
+    deprecated: null
+    restart: false
+    legacy: {"apple": "editor_font_size", "web": "lumi.v2.editor#fontSize"}
+  - id: "editor.tab-size"
+    section: "editor"
+    type: "int"
+    default: 4
+    values: {"min": 2, "max": 8, "step": 1}
+    scopes: ["device"]
+    platforms: ["web"]
+    label: {"pt-BR": "Tamanho do tab", "en": "Tab size"}
+    help: {"pt-BR": "Espaços por tab.", "en": "Spaces per tab."}
+    since: 1
+    deprecated: null
+    restart: false
+    legacy: {"web": "lumi.v2.editor#tabSize"}
+  - id: "editor.syntax-color"
+    section: "editor"
+    type: "bool"
+    default: true
+    values: null
+    scopes: ["device"]
+    platforms: ["apple"]
+    label: {"pt-BR": "Cores de sintaxe", "en": "Syntax colors"}
+    help: {"pt-BR": "Colore a sintaxe markdown na fonte.", "en": "Color markdown syntax in Source."}
+    since: 1
+    deprecated: null
+    restart: false
+    legacy: {"apple": "editor_syntax_color"}
+  - id: "editor.suggest.source"
+    section: "editor"
+    type: "bool"
+    default: true
+    values: null
+    scopes: ["account", "device"]
+    platforms: ["web", "apple"]
+    label: {"pt-BR": "Sugestões na Fonte", "en": "Suggestions in Source"}
+    help: {"pt-BR": "Sugere ao digitar na Fonte.", "en": "Suggest while typing in Source."}
+    since: 1
+    deprecated: null
+    restart: false
+    legacy: {"apple": "suggest_in_source", "web": "lumi.v2.editor#suggestSource"}
+  - id: "editor.suggest.live"
+    section: "editor"
+    type: "bool"
+    default: true
+    values: null
+    scopes: ["account", "device"]
+    platforms: ["web", "apple"]
+    label: {"pt-BR": "Sugestões no Live", "en": "Suggestions in Live"}
+    help: {"pt-BR": "Sugere ao digitar no Live.", "en": "Suggest while typing in Live."}
+    since: 1
+    deprecated: null
+    restart: false
+    legacy: {"apple": "suggest_in_live", "web": "lumi.v2.editor#suggestLive"}
+  - id: "editor.suggest.words"
+    section: "editor"
+    type: "bool"
+    default: true
+    values: null
+    scopes: ["account", "device"]
+    platforms: ["web", "apple"]
+    label: {"pt-BR": "Sugerir palavras", "en": "Suggest words"}
+    help: {"pt-BR": "Sugere palavras da nota.", "en": "Suggest words from the note."}
+    since: 1
+    deprecated: null
+    restart: false
+    legacy: {"apple": "suggest_words", "web": "lumi.v2.editor#suggestWords"}
+  - id: "editor.suggest.snippets"
+    section: "editor"
+    type: "bool"
+    default: true
+    values: null
+    scopes: ["account", "device"]
+    platforms: ["web", "apple"]
+    label: {"pt-BR": "Sugerir snippets", "en": "Suggest snippets"}
+    help: {"pt-BR": "Sugere trechos prontos.", "en": "Suggest snippets."}
+    since: 1
+    deprecated: null
+    restart: false
+    legacy: {"apple": "suggest_snippets", "web": "lumi.v2.editor#suggestSnippets"}
+  - id: "editor.suggest.closers"
+    section: "editor"
+    type: "bool"
+    default: true
+    values: null
+    scopes: ["account", "device"]
+    platforms: ["web", "apple"]
+    label: {"pt-BR": "Fechar pares", "en": "Close pairs"}
+    help: {"pt-BR": "Sugere fechar colchetes e aspas.", "en": "Suggest closing brackets and quotes."}
+    since: 1
+    deprecated: null
+    restart: false
+    legacy: {"apple": "suggest_closers", "web": "lumi.v2.editor#suggestClosers"}
+  - id: "editor.vimrc"
+    section: "editor"
+    type: "string"
+    default: ""
+    values: null
+    scopes: ["device"]
+    platforms: ["web", "apple", "tui"]
+    label: {"pt-BR": ".vimrc", "en": "vimrc"}
+    help: {"pt-BR": ".vimrc seguro aplicado ao vim.", "en": "Safe .vimrc applied to vim."}
+    since: 1
+    deprecated: null
+    restart: false
+    legacy: {"tui": "vimrc", "apple": "vimrc", "web": "lumi.v2.editor#vimrc"}
+  - id: "editor.mappings"
+    section: "editor"
+    type: "list"
+    default: []
+    values: null
+    scopes: ["device"]
+    platforms: ["web"]
+    label: {"pt-BR": "Mapeamentos", "en": "Mappings"}
+    help: {"pt-BR": "Mapeamentos de teclas do vim.", "en": "Vim key mappings."}
+    since: 1
+    deprecated: null
+    restart: false
+    legacy: {"web": "lumi.v2.editor#mappings"}
+  - id: "editor.external-command"
+    section: "editor"
+    type: "string"
+    default: ""
+    values: null
+    scopes: ["device"]
+    platforms: ["tui"]
+    label: {"pt-BR": "Editor externo", "en": "External editor"}
+    help: {"pt-BR": "Comando do editor externo.", "en": "External editor command."}
+    since: 1
+    deprecated: null
+    restart: false
+    legacy: {"tui": "editor"}
+  - id: "editor.autosave"
+    section: "editor"
+    type: "bool"
+    default: true
+    values: null
+    scopes: ["device"]
+    platforms: ["tui"]
+    label: {"pt-BR": "Salvar automático", "en": "Autosave"}
+    help: {"pt-BR": "Salva sem pedir.", "en": "Save without asking."}
+    since: 1
+    deprecated: null
+    restart: false
+    legacy: {"tui": "autosave"}
+  - id: "editor.autosave-ms"
+    section: "editor"
+    type: "int"
+    default: 1000
+    values: {"min": 200, "max": 10000, "step": 100}
+    scopes: ["device"]
+    platforms: ["tui"]
+    label: {"pt-BR": "Intervalo de salvamento (ms)", "en": "Autosave delay (ms)"}
+    help: {"pt-BR": "Espera antes de salvar.", "en": "Wait before saving."}
+    since: 1
+    deprecated: null
+    restart: false
+    legacy: {"tui": "autosave_ms"}
+  - id: "editor.clipboard-sync"
+    section: "editor"
+    type: "bool"
+    default: true
+    values: null
+    scopes: ["device"]
+    platforms: ["tui"]
+    label: {"pt-BR": "Sincronizar área de transferência", "en": "Sync clipboard"}
+    help: {"pt-BR": "Copia para a área do sistema.", "en": "Copy to the system clipboard."}
+    since: 1
+    deprecated: null
+    restart: false
+    legacy: {"tui": "clipboard_sync"}
+  - id: "editor.cursor-style"
+    section: "editor"
+    type: "string"
+    default: ""
+    values: null
+    scopes: ["device"]
+    platforms: ["tui"]
+    label: {"pt-BR": "Estilo do cursor", "en": "Cursor style"}
+    help: {"pt-BR": "Forma do cursor no terminal.", "en": "Terminal cursor shape."}
+    since: 1
+    deprecated: null
+    restart: false
+    legacy: {"tui": "cursor_style"}
+  - id: "editor.split-preview"
+    section: "editor"
+    type: "bool"
+    default: false
+    values: null
+    scopes: ["device"]
+    platforms: ["web", "apple"]
+    label: {"pt-BR": "Pré-visualização lateral", "en": "Split preview"}
+    help: {"pt-BR": "Mostra a leitura ao lado da Fonte.", "en": "Show reading beside Source."}
+    since: 1
+    deprecated: null
+    restart: false
+    legacy: {"apple": "split_preview", "web": "lumi.v2.editor#previewSplit"}
+  - id: "editor.split-preview-ratio"
+    section: "editor"
+    type: "float"
+    default: 0.5
+    values: {"min": 0.25, "max": 0.75, "step": 0.05}
+    scopes: ["device"]
+    platforms: ["web", "apple"]
+    label: {"pt-BR": "Proporção da pré-visualização", "en": "Preview ratio"}
+    help: {"pt-BR": "Largura relativa da pré-visualização.", "en": "Relative preview width."}
+    since: 1
+    deprecated: null
+    restart: false
+    legacy: {"apple": "split_preview_ratio", "web": "lumi.v2.editor#previewRatio"}
+  - id: "editor.preview-cursor-sync"
+    section: "editor"
+    type: "bool"
+    default: false
+    values: null
+    scopes: ["device"]
+    platforms: ["web", "apple"]
+    label: {"pt-BR": "Sincronizar cursor", "en": "Sync cursor"}
+    help: {"pt-BR": "Cursor segue a pré-visualização.", "en": "Cursor follows the preview."}
+    since: 1
+    deprecated: null
+    restart: false
+    legacy: {"apple": "preview_return_moves_cursor", "web": "lumi.v2.editor#previewCursorSync"}
+  - id: "editor.hover-preview"
+    section: "editor"
+    type: "bool"
+    default: true
+    values: null
+    scopes: ["device"]
+    platforms: ["web", "apple"]
+    label: {"pt-BR": "Prévia ao passar", "en": "Hover preview"}
+    help: {"pt-BR": "Cartão ao passar sobre links.", "en": "Card when hovering links."}
+    since: 1
+    deprecated: null
+    restart: false
+    legacy: {"apple": "hover_previews", "web": "lumi.v2.editor#hoverPreview"}
+  - id: "keyboard.profile"
+    section: "keyboard"
+    type: "enum"
+    default: "vim"
+    values: ["vim", "standard"]
+    scopes: ["account", "device"]
+    platforms: ["web", "apple", "tui"]
+    label: {"pt-BR": "Perfil de teclas", "en": "Key profile"}
+    help: {"pt-BR": "Atalhos estilo vim ou padrão.", "en": "Vim-style or standard keys."}
+    since: 1
+    deprecated: null
+    restart: false
+    legacy: {}
+  - id: "keyboard.pane-nav"
+    section: "keyboard"
+    type: "bool"
+    default: true
+    values: null
+    scopes: ["device"]
+    platforms: ["web", "apple", "tui"]
+    label: {"pt-BR": "Ctrl-hjkl entre painéis", "en": "Ctrl-hjkl panes"}
+    help: {"pt-BR": "Move entre painéis com Ctrl-hjkl.", "en": "Move between panes with Ctrl-hjkl."}
+    since: 1
+    deprecated: null
+    restart: false
+    legacy: {"tui": "pane_nav", "apple": "ctrl_hjkl_panes", "web": "lumi.v2.editor#paneNav"}
+  - id: "keyboard.legend"
+    section: "keyboard"
+    type: "bool"
+    default: true
+    values: null
+    scopes: ["device"]
+    platforms: ["web", "apple", "tui"]
+    label: {"pt-BR": "Legenda de comandos", "en": "Command legend"}
+    help: {"pt-BR": "Mostra a legenda de atalhos.", "en": "Show the shortcut legend."}
+    since: 1
+    deprecated: null
+    restart: false
+    legacy: {"tui": "show_legend", "apple": "show_keybinds_bar", "web": "lumi.v2.editor#legend"}
+  - id: "books.link-format"
+    section: "books"
+    type: "enum"
+    default: "markdown"
+    values: ["markdown", "wiki"]
+    scopes: ["book", "account", "device"]
+    platforms: ["web", "apple", "tui"]
+    label: {"pt-BR": "Formato de link", "en": "Link format"}
+    help: {"pt-BR": "Formato dos links inseridos.", "en": "Format of inserted links."}
+    since: 1
+    deprecated: null
+    restart: false
+    legacy: {"tui": "link_format", "apple": "link_format", "web": "lumi.v2.editor#linkFormat"}
+  - id: "books.explorer.show-hidden"
+    section: "books"
+    type: "bool"
+    default: false
+    values: null
+    scopes: ["device"]
+    platforms: ["apple", "tui"]
+    label: {"pt-BR": "Mostrar ocultos", "en": "Show hidden"}
+    help: {"pt-BR": "Mostra arquivos ocultos.", "en": "Show hidden files."}
+    since: 1
+    deprecated: null
+    restart: false
+    legacy: {"tui": "show_hidden", "apple": "explorer_show_hidden"}
+  - id: "books.explorer.show-preview"
+    section: "books"
+    type: "bool"
+    default: true
+    values: null
+    scopes: ["device"]
+    platforms: ["apple", "tui"]
+    label: {"pt-BR": "Prévia no explorador", "en": "Explorer preview"}
+    help: {"pt-BR": "Coluna de prévia no explorador.", "en": "Preview column in the explorer."}
+    since: 1
+    deprecated: null
+    restart: false
+    legacy: {"tui": "show_preview", "apple": "explorer_show_preview"}
+  - id: "books.explorer.preview-lines"
+    section: "books"
+    type: "enum"
+    default: 10
+    values: [5, 10, 15, 20]
+    scopes: ["device"]
+    platforms: ["apple", "tui"]
+    label: {"pt-BR": "Linhas da prévia", "en": "Preview lines"}
+    help: {"pt-BR": "Linhas mostradas na prévia.", "en": "Lines shown in the preview."}
+    since: 1
+    deprecated: null
+    restart: false
+    legacy: {"tui": "preview_lines", "apple": "preview_lines"}
+  - id: "books.explorer.search-type"
+    section: "books"
+    type: "enum"
+    default: "filename"
+    values: ["filename", "content"]
+    scopes: ["device"]
+    platforms: ["tui"]
+    label: {"pt-BR": "Busca padrão", "en": "Default search"}
+    help: {"pt-BR": "Busca por nome ou conteúdo.", "en": "Search by name or content."}
+    since: 1
+    deprecated: null
+    restart: false
+    legacy: {"tui": "default_search_type"}
+  - id: "books.timezone"
+    section: "books"
+    type: "string"
+    default: ""
+    values: null
+    scopes: ["book"]
+    platforms: ["web", "apple", "tui"]
+    label: {"pt-BR": "Fuso horário", "en": "Time zone"}
+    help: {"pt-BR": "Fuso horário do livro.", "en": "The book's time zone."}
+    since: 1
+    deprecated: null
+    restart: false
+    legacy: {"web": "book_settings#timezone"}
+  - id: "books.daily.folder"
+    section: "books"
+    type: "string"
+    default: ""
+    values: null
+    scopes: ["book"]
+    platforms: ["web", "apple", "tui"]
+    label: {"pt-BR": "Pasta das diárias", "en": "Daily notes folder"}
+    help: {"pt-BR": "Onde ficam as notas diárias.", "en": "Where daily notes live."}
+    since: 1
+    deprecated: null
+    restart: false
+    legacy: {"web": "book_settings#daily.folder"}
+  - id: "books.daily.format"
+    section: "books"
+    type: "string"
+    default: ""
+    values: null
+    scopes: ["book"]
+    platforms: ["web", "apple", "tui"]
+    label: {"pt-BR": "Formato da diária", "en": "Daily note format"}
+    help: {"pt-BR": "Formato do nome da nota diária.", "en": "Daily note name format."}
+    since: 1
+    deprecated: null
+    restart: false
+    legacy: {"web": "book_settings#daily.format"}
+  - id: "books.daily.template"
+    section: "books"
+    type: "string"
+    default: ""
+    values: null
+    scopes: ["book"]
+    platforms: ["web", "apple", "tui"]
+    label: {"pt-BR": "Modelo da diária", "en": "Daily template"}
+    help: {"pt-BR": "Modelo das notas diárias.", "en": "Template for daily notes."}
+    since: 1
+    deprecated: null
+    restart: false
+    legacy: {"web": "book_settings#daily.template"}
+  - id: "books.templates.folder"
+    section: "books"
+    type: "string"
+    default: "Modelos"
+    values: null
+    scopes: ["book"]
+    platforms: ["web", "apple", "tui"]
+    label: {"pt-BR": "Pasta de modelos", "en": "Templates folder"}
+    help: {"pt-BR": "Onde ficam os modelos.", "en": "Where templates live."}
+    since: 1
+    deprecated: null
+    restart: false
+    legacy: {"web": "book_settings#templates.folder"}
+  - id: "books.rules"
+    section: "books"
+    type: "list"
+    default: []
+    values: null
+    scopes: ["book"]
+    platforms: ["web", "apple", "tui"]
+    label: {"pt-BR": "Regras de pasta", "en": "Folder rules"}
+    help: {"pt-BR": "Modelo e tipo por pasta.", "en": "Template and kind per folder."}
+    since: 1
+    deprecated: null
+    restart: false
+    legacy: {"web": "book_settings#rules"}
+  - id: "books.task-statuses"
+    section: "books"
+    type: "list"
+    default: []
+    values: null
+    scopes: ["book"]
+    platforms: ["web", "apple", "tui"]
+    label: {"pt-BR": "Status de tarefas", "en": "Task statuses"}
+    help: {"pt-BR": "Registro de status do livro.", "en": "The book's status registry."}
+    since: 1
+    deprecated: null
+    restart: false
+    legacy: {"web": "book_settings#task_statuses"}
+  - id: "accounts.add"
+    section: "accounts"
+    type: "action"
+    default: null
+    values: null
+    scopes: ["device"]
+    platforms: ["web", "apple", "tui"]
+    label: {"pt-BR": "Adicionar conta", "en": "Add account"}
+    help: {"pt-BR": "Entra em um servidor.", "en": "Sign in to a server."}
+    since: 1
+    deprecated: null
+    restart: false
+    legacy: {}
+  - id: "accounts.sign-out"
+    section: "accounts"
+    type: "action"
+    default: null
+    values: null
+    scopes: ["device"]
+    platforms: ["web", "apple", "tui"]
+    label: {"pt-BR": "Sair", "en": "Sign out"}
+    help: {"pt-BR": "Encerra a sessão deste aparelho.", "en": "End this device's session."}
+    since: 1
+    deprecated: null
+    restart: false
+    legacy: {}
+  - id: "ai.accounts"
+    section: "ai"
+    type: "list"
+    default: []
+    values: null
+    scopes: ["device"]
+    platforms: ["web"]
+    label: {"pt-BR": "Contas de IA", "en": "AI accounts"}
+    help: {"pt-BR": "Provedores de IA configurados.", "en": "Configured AI providers."}
+    since: 1
+    deprecated: null
+    restart: false
+    legacy: {"web": "lumi.ai.accounts.v1"}
+  - id: "ai.banner-dismissed"
+    section: "ai"
+    type: "bool"
+    default: false
+    values: null
+    scopes: ["device"]
+    platforms: ["web"]
+    label: {"pt-BR": "Aviso de IA dispensado", "en": "AI banner dismissed"}
+    help: {"pt-BR": "Esconde o aviso sobre IA.", "en": "Hide the AI notice."}
+    since: 1
+    deprecated: null
+    restart: false
+    legacy: {"web": "lumi.ai.banner.v1"}
+  - id: "ai.token.create"
+    section: "ai"
+    type: "action"
+    default: null
+    values: null
+    scopes: ["device"]
+    platforms: ["web", "apple", "tui"]
+    label: {"pt-BR": "Criar token de agente", "en": "Create agent token"}
+    help: {"pt-BR": "Cria um token lpk_.", "en": "Mint an lpk_ token."}
+    since: 1
+    deprecated: null
+    restart: false
+    legacy: {}
+  - id: "privacy.link-favicons"
+    section: "privacy"
+    type: "bool"
+    default: true
+    values: null
+    scopes: ["account", "device"]
+    platforms: ["web", "apple"]
+    label: {"pt-BR": "Favicons de links", "en": "Link favicons"}
+    help: {"pt-BR": "Busca favicons pelo servidor.", "en": "Fetch favicons via the server."}
+    since: 1
+    deprecated: null
+    restart: false
+    legacy: {"apple": "show_link_favicons", "web": "lumi.v2.editor#linkFavicons"}
+  - id: "privacy.reminders"
+    section: "privacy"
+    type: "bool"
+    default: true
+    values: null
+    scopes: ["device"]
+    platforms: ["web", "apple"]
+    label: {"pt-BR": "Lembretes", "en": "Reminders"}
+    help: {"pt-BR": "Notificações de lembretes.", "en": "Reminder notifications."}
+    since: 1
+    deprecated: null
+    restart: false
+    legacy: {"apple": "reminders_enabled", "web": "lumi.v2.editor#reminders"}

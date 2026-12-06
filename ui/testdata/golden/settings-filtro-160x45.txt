@@ -9,7 +9,7 @@
  6 Livros e contas      │   Cursor                      bloco
  7 Sincronização        │ Teclado e Vim
  8 IA                   │   Sair do modo inserção com   nenhuma
- 9 Sobre                │   Tempo da sequência          300 ms
+ 9 Sobre                │   Tempo da sequência          200 ms
                         │   Usar o vimrc                ● ligado
                         │   Editar o vimrc              abrir ›
                         │   Ctrl-h/j/k/l entre painéis  ● ligado

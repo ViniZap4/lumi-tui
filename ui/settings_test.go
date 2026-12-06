@@ -141,12 +141,12 @@ func TestSettingsToggleCycleAndReset(t *testing.T) {
 	// the mode list keeps the cursor on the mode row
 	m = focusKey(t, m, "theme_mode")
 	m = keys(t, m, "l")
-	if focused(m).Key != "theme_mode" || focused(m).Value != "light" {
+	if focused(m).Key != "theme_mode" || focused(m).Value != "dark" {
 		t.Fatalf("theme mode → %s=%s", focused(m).Key, focused(m).Value)
 	}
 	m = keys(t, m, "r")
-	if focused(m).Value != "dark" {
-		t.Fatal("reset theme mode")
+	if focused(m).Value != "automatic" && focused(m).Value != "auto" {
+		t.Fatalf("reset theme mode: %q", focused(m).Value)
 	}
 
 	// the shared preference names: link_format and reduce_motion keys
@@ -184,7 +184,7 @@ func TestSettingsInlineEditValidates(t *testing.T) {
 	// numbers: h/l step, ⏎ types, the range is checked
 	m = focusKey(t, m, "escape_timeout_ms")
 	m = keys(t, m, "l")
-	if focused(m).Value != "350" || !strings.Contains(savedConfig(t), "escape_timeout_ms: 350") {
+	if focused(m).Value != "250" || !strings.Contains(savedConfig(t), "escape_timeout_ms: 250") {
 		t.Fatalf("l steps by 50: %s", focused(m).Value)
 	}
 	m = keys(t, m, "enter", "ctrl+u", "5", "0", "0", "0", "enter")

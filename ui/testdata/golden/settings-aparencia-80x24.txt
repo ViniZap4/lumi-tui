@@ -3,9 +3,9 @@
 ────────────────────────────────────────────────────────────────────────────────
  1 Geral            │ Aparência
 ▌2 Aparência        │
- 3 Editor           │ ▸ Tema                 ‹ escuro ›
+ 3 Editor           │ ▸ Tema                 ‹ automático ›
  4 Leitura          │   Tema escuro          tokyo-night
- 5 Teclado e Vim    │   Tema claro           catppuccin-latte
+ 5 Teclado e Vim    │   Tema claro           tokyo-day
  6 Livros e contas  │   Fundo                automático
  7 Sincronização    │   Movimento            completo
  8 IA               │   Legenda de comandos  ● ligado
@@ -14,7 +14,7 @@
                     │ ──────────────────────────────────────────────────────────
                     │ Automático segue o fundo do terminal: escuro usa o tema
                     │ escuro, claro o tema claro.
-                    │ padrão: escuro
+                    │ padrão: automático
                     │
                     │ Amostra ────────────────────────────────────────────────
                     │

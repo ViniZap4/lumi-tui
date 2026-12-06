@@ -50,6 +50,7 @@ type Config struct {
 	// WebOrigins maps a server URL to its web client origin, for
 	// `lumi open --web` (default: lumi-api.<host> → lumi.<host>).
 	WebOrigins map[string]string
+	store      *storeState // settings.yaml bookkeeping (store.go); nil for Defaults()
 	// BooksDir is where clone-in-place proposes new book folders
 	// (`<books_dir>/<slug>`); `~` is expanded at use.
 	BooksDir string
@@ -117,7 +118,7 @@ func VimrcPath() string {
 // Defaults is the configuration with nothing set: what Load returns
 // without a config.yaml, and what the settings screen resets to.
 func Defaults() *Config {
-	return &Config{
+	c := &Config{
 		Editor:          "nvim",
 		EditorArgs:      []string{},
 		ThemeMode:       "dark",
@@ -146,6 +147,8 @@ func Defaults() *Config {
 		OnBookOpen:      OnBookOpenRoot,
 		Language:        LanguageAuto,
 	}
+	applyRegistryDefaults(c)
+	return c
 }
 
 // Path is ~/.config/lumi/config.yaml ("" without a home directory).
@@ -157,26 +160,36 @@ func Path() string {
 	return filepath.Join(home, ".config", "lumi", "config.yaml")
 }
 
+// Load reads the settings: settings.yaml (the shared device scope,
+// SPEC-SETTINGS §6) over the legacy config.yaml, migrating any config.yaml
+// value the new file does not hold yet (§5.2). See store.go.
 func Load() *Config {
 	cfg := Defaults()
 
 	// UserHomeDir falls back to $HOME on Unix and the registry on
 	// Windows. Older code used os.Getenv("HOME") directly, which
 	// silently produced paths like "/.config/lumi/..." when the env
-	// was unset — a clearer failure mode is to skip loading and
+	// was unset: a clearer failure mode is to skip loading and
 	// return the defaults.
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return cfg
 	}
 	configPath := filepath.Join(home, ".config", "lumi", "config.yaml")
-	data, err := os.ReadFile(configPath)
-	if err != nil {
-		return cfg
+	var raw map[string]string
+	if data, err := os.ReadFile(configPath); err == nil {
+		raw = parseLegacy(cfg, string(data))
 	}
+	loadStore(cfg, home, raw)
+	return cfg
+}
 
+// parseLegacy applies config.yaml's flat `key: value` lines to cfg and
+// returns the unquoted raw values by key.
+func parseLegacy(cfg *Config, data string) map[string]string {
+	raw := map[string]string{}
 	// Simple YAML parsing
-	lines := strings.Split(string(data), "\n")
+	lines := strings.Split(data, "\n")
 	for _, line := range lines {
 		line = strings.TrimSpace(line)
 		if strings.HasPrefix(line, "#") || line == "" {
@@ -190,6 +203,7 @@ func Load() *Config {
 
 		key := strings.TrimSpace(parts[0])
 		value := unquoteValue(parts[1])
+		raw[key] = value
 
 		switch key {
 		case "editor":
@@ -300,15 +314,10 @@ func Load() *Config {
 				cfg.Language = LanguageEn
 			}
 		case "web_origins":
-			for _, pair := range strings.Fields(value) {
-				if k, v, ok := strings.Cut(pair, "="); ok && strings.HasPrefix(v, "http") {
-					cfg.WebOrigins[strings.TrimRight(k, "/")] = strings.TrimRight(v, "/")
-				}
-			}
+			cfg.addWebOrigins(value)
 		}
 	}
-
-	return cfg
+	return raw
 }
 
 // Save writes the config back to ~/.config/lumi/config.yaml.
@@ -321,7 +330,17 @@ func (c *Config) Save() error {
 	if err := os.MkdirAll(configDir, 0755); err != nil {
 		return err
 	}
+	// settings.yaml first (the new store), then config.yaml: dual write
+	// for one release so an older lumi on this machine keeps working
+	// (SPEC-SETTINGS §5.2 rule 3).
+	storeErr := c.saveStore(home)
+	if err := c.saveLegacy(configDir); err != nil {
+		return err
+	}
+	return storeErr
+}
 
+func (c *Config) saveLegacy(configDir string) error {
 	editorCmd := c.Editor
 	if len(c.EditorArgs) > 0 {
 		editorCmd += " " + strings.Join(c.EditorArgs, " ")
@@ -403,6 +422,14 @@ func orDefault(v, d string) string {
 		return d
 	}
 	return v
+}
+
+func (c *Config) addWebOrigins(value string) {
+	for _, pair := range strings.Fields(value) {
+		if k, v, ok := strings.Cut(pair, "="); ok && strings.HasPrefix(v, "http") {
+			c.WebOrigins[strings.TrimRight(k, "/")] = strings.TrimRight(v, "/")
+		}
+	}
 }
 
 func (c *Config) webOrigins() string {
