@@ -114,6 +114,11 @@ func execLocal(inv *opInvocation, t *opTarget) (*opResponse, *cliErr) {
 	}
 	// SPEC-PROJECTS §2: and its task status registry.
 	ctx.TaskStatuses = localTaskStatuses(t.root)
+	// SPEC-PROJECTS-V2: the book's projects model, registries and folders.
+	fillProjectsCtx(t.root, &ctx)
+	if t.book != nil {
+		ctx.Me = t.book.Account
+	}
 	resp := &opResponse{Local: true, DryRun: inv.dryRun}
 	if inv.op.Scope == "note" {
 		return resp, execLocalNote(inv, t, raw, ctx, resp)
@@ -245,6 +250,7 @@ func execLocalMulti(inv *opInvocation, t *opTarget, raw json.RawMessage, ctx ops
 			}
 			cs.Steps = append(cs.Steps, localStep{Note: rel, Create: s.Create, Edits: s.Edits, Inverse: s.Inverse})
 		}
+		afterLocalProjectsOp(inv.op.Name, t.root, out.Result)
 		resp.Results = append(resp.Results, r)
 	}
 	if cs != nil && saveChangeset(cs) == nil {

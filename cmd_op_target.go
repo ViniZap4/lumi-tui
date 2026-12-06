@@ -18,6 +18,17 @@ type opTarget struct {
 	root   string      // the folder on this device ("" for a bound book without one)
 	rel    string      // note path inside the book, slash-separated, with extension
 	noteID string      // bound books: the server id when known here
+	raw    string      // the note part of the ref as typed (a key, a project name, a path)
+}
+
+// ref is the book-relative part of what the user typed: an issue key, a
+// project name or a path, without the ".md" resolveOpTarget appends. The
+// projects v2 verbs hand it to the planners, which resolve refs themselves.
+func (t *opTarget) ref() string {
+	if t.raw != "" {
+		return t.raw
+	}
+	return strings.TrimSuffix(t.rel, ".md")
 }
 
 func (t *opTarget) remote() bool { return t.book != nil && t.book.IsBound() }
@@ -91,7 +102,7 @@ func resolveOpTarget(bookRef, noteRef string, needNote bool) (*opTarget, *cliErr
 	if b.IncompleteBinding() {
 		return nil, usageErrK(i18n.CliOpenIncomplete, b.Name)
 	}
-	t := &opTarget{book: b, root: b.AbsPath()}
+	t := &opTarget{book: b, root: b.AbsPath(), raw: note}
 	if !needNote {
 		if note != "" {
 			// multi-note ops that name a note in the book (links.convert B/nota)
@@ -140,10 +151,23 @@ func resolveMultiPaths(inv *opInvocation, t *opTarget) *cliErr {
 	if inv.op.Scope != "multi" {
 		return nil
 	}
+	model2 := -1
 	for _, k := range multiNoteArgs {
 		v, ok := inv.args[k].(string)
 		if !ok || strings.TrimSpace(v) == "" {
 			continue
+		}
+		if k == "issue" {
+			// projects v2: the planner resolves keys, titles and paths itself
+			if model2 < 0 {
+				model2 = 0
+				if bookProjectsModel(t) == 2 {
+					model2 = 1
+				}
+			}
+			if model2 == 1 {
+				continue
+			}
 		}
 		rel := filepath.ToSlash(filepath.Clean(filepath.FromSlash(strings.TrimSpace(v))))
 		if filepath.IsAbs(v) || rel == ".." || strings.HasPrefix(rel, "../") || rel == "." {
@@ -196,7 +220,7 @@ func boundNoteID(b books.Book, rel string) string {
 // looseTarget is a folder that is not a registered book: a local book
 // in all but name.
 func looseTarget(root, note string, needNote bool) (*opTarget, *cliErr) {
-	t := &opTarget{root: root}
+	t := &opTarget{root: root, raw: note}
 	if !needNote {
 		return t, nil
 	}

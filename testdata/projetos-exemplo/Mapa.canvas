@@ -1,0 +1,31 @@
+{
+	"nodes":[
+		{"id":"e6ad359d5f99368e","type":"group","label":"Projeto","x":1280,"y":-40,"width":460,"height":880,"color":"5"},
+		{"id":"grupo-ideias","type":"group","label":"Ideias","x":-40,"y":-80,"width":760,"height":520,"color":"4"},
+		{"id":"titulo","type":"text","text":"# Mapa do projeto\nUm canvas com **texto**, notas, seções, imagens, links e grupos.\n`Tab` passa pelos nós · `gf` abre o arquivo · `0` enquadra.","x":0,"y":-20,"width":320,"height":160,"color":"6"},
+		{"id":"ideia1","type":"text","text":"## Ideia 1\n- [ ] login por link mágico\n- [x] modo offline\n\n> [!tip] Callouts funcionam aqui","x":0,"y":180,"width":300,"height":200},
+		{"id":"ideia2","type":"text","text":"## Ideia 2\nTransclusão dentro do canvas:\n\n![[Blocos reutilizáveis#^regra-de-ouro]]","x":380,"y":180,"width":300,"height":200,"color":"3"},
+		{"id":"quadro","type":"file","file":"Quadros/Quadro do projeto.md","x":820,"y":-20,"width":420,"height":360},
+		{"id":"aviso","type":"file","file":"Componentes/Blocos reutilizáveis.md","subpath":"#Aviso padrão","x":820,"y":400,"width":420,"height":180,"color":"2"},
+		{"id":"texto","type":"file","file":"Formatação/Texto e citações.md","subpath":"#Toggles (callouts dobráveis)","x":380,"y":-20,"width":300,"height":160},
+		{"id":"site","type":"link","url":"https://jsoncanvas.org","x":0,"y":520,"width":360,"height":140},
+		{"id":"nota-solta","type":"text","text":"**Atenção:** o prazo é ==sexta==.\nVeja o [Quadro do projeto](<../Quadros/Quadro do projeto.md>).","x":420,"y":520,"width":300,"height":140,"color":"1"},
+		{"id":"imagem","type":"file","file":"attachments/canvas-foto.jpg","x":0,"y":720,"width":360,"height":240},
+		{"id":"status","type":"text","text":"## Status e datas no canvas\n- [/] Sync offline em andamento\n- [!] Enviar convites 📅 2026-12-04\n- [?] Precisamos de PDF?\n- [x] Protótipo ✅ 2026-11-27\n\nEste nó tem data: aparece na **agenda**.","x":1300,"y":-20,"width":360,"height":260,"color":"2"},
+		{"id":"projeto","type":"file","file":"Projetos/Lumi App/project.md","x":1300,"y":300,"width":420,"height":320,"color":"5"},
+		{"id":"github","type":"link","url":"https://github.com","x":1300,"y":680,"width":360,"height":140},
+		{"id":"img-quadro","type":"file","file":"attachments/quadro.png","x":820,"y":640,"width":420,"height":260}
+	],
+	"edges":[
+		{"id":"e1","fromNode":"titulo","fromSide":"bottom","toNode":"ideia1","toSide":"top","label":"começa"},
+		{"id":"e2","fromNode":"ideia1","fromSide":"right","toNode":"ideia2","toSide":"left","color":"5"},
+		{"id":"e3","fromNode":"ideia2","fromSide":"right","toNode":"quadro","toSide":"left","color":"4","label":"vira tarefa"},
+		{"id":"e4","fromNode":"quadro","fromSide":"bottom","toNode":"aviso","toSide":"top","toEnd":"none"},
+		{"id":"e5","fromNode":"titulo","fromSide":"right","toNode":"texto","toSide":"left","label":"referência"},
+		{"id":"e6","fromNode":"nota-solta","fromSide":"top","toNode":"ideia2","toSide":"bottom","color":"1"},
+		{"id":"e7","fromNode":"site","fromSide":"bottom","toNode":"imagem","toSide":"top","label":"imagem anexada"},
+		{"id":"56f9f30ede0df21d","fromNode":"status","fromSide":"bottom","toNode":"projeto","toSide":"top","color":"2","label":"acompanhar"},
+		{"id":"ce1fb897be760d0c","fromNode":"quadro","fromSide":"right","toNode":"status","toSide":"left","toEnd":"arrow","color":"6","label":"resume"},
+		{"id":"0304beb17b515be2","fromNode":"projeto","fromSide":"bottom","toNode":"github","toSide":"top","color":"3","label":"código"}
+	]
+}

@@ -69,7 +69,7 @@ func exitFor(code string) int {
 		return 3
 	case "not_found":
 		return 4
-	case "stale_address", "ambiguous", "conflict", "unparseable", "resync_required":
+	case "stale_address", "ambiguous", "conflict", "unparseable", "resync_required", "unsupported_model":
 		return 5
 	case "lineage_changed":
 		return 6
@@ -249,7 +249,8 @@ var primaryArg = map[string]string{
 	"sprint.create": "project", "sprint.plan": "sprint", "sprint.close": "sprint",
 	"template.insert":  "template",
 	"milestone.create": "name", "epic.create": "name", "issue.create": "title", "roadmap.read": "project",
-	"issue.list": "project",
+	"issue.list":   "project",
+	"cycle.create": "title", "release.create": "title",
 }
 
 // parseOpFlags parses the flags shared by `lumi op` and the sugar verbs.

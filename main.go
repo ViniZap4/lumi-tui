@@ -77,6 +77,8 @@ func main() {
 			os.Exit(runEpicCmd(os.Args[2:], os.Stdout, os.Stderr))
 		case "issue":
 			os.Exit(runIssueCmd(os.Args[2:], os.Stdout, os.Stderr))
+		case "cycle", "ciclo", "release":
+			os.Exit(runCycleCmd(os.Args[1], os.Args[2:], os.Stdout, os.Stderr))
 		case "roadmap":
 			os.Exit(runRoadmapCmd(os.Args[2:], os.Stdout, os.Stderr))
 		case "task":

@@ -1,0 +1,346 @@
+package main
+
+import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/ViniZap4/lumi-spec/go/ops"
+	"github.com/vinizap/lumi/tui-client/books"
+	"github.com/vinizap/lumi/tui-client/i18n"
+)
+
+// copyTree copies a fixture into a temp dir: tests never write the
+// fixture (nor the owner's real example book).
+func copyTree(t *testing.T, src, dst string) {
+	t.Helper()
+	err := filepath.WalkDir(src, func(p string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(src, p)
+		if d.IsDir() {
+			return os.MkdirAll(filepath.Join(dst, rel), 0o755)
+		}
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(filepath.Join(dst, rel), b, 0o644)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func projects2Env(t *testing.T) string {
+	seedOpEnv(t, "")
+	pinDatesNow(t, time.Date(2026, 12, 6, 10, 0, 0, 0, time.Local))
+	opToday = func() string { return "2026-12-06" }
+	root := filepath.Join(t.TempDir(), "livro")
+	copyTree(t, "testdata/projetos-exemplo", root)
+	return root
+}
+
+// The whole model 1 → 2 path on a copy of the example book: dry run
+// writes nothing, the real run is idempotent, finish flips the model, the
+// v2 verbs then work, and --revert restores the v1 files byte for byte.
+func TestProjectsV2MigrateAndVerbsLocal(t *testing.T) {
+	root := projects2Env(t)
+	orig := t.TempDir()
+	copyTree(t, root, orig)
+	b := []string{"--book", root}
+
+	// model 1: the v1 verbs are untouched, v2-only ones refuse
+	if code, out, errOut := runDates(t, runProjectCmd, append([]string{"list"}, b...)...); code != 0 || !strings.Contains(out, "LUMI") {
+		t.Fatalf("v1 list: %d %s %s", code, out, errOut)
+	}
+	if code, _, errOut := runDates(t, cycleCmd, append([]string{"create", "Sprint", "--start", "2026-12-01", "--end", "2026-12-14"}, b...)...); code != 5 || !strings.Contains(errOut, "unsupported_model") {
+		t.Fatalf("cycle on model 1: %d %s", code, errOut)
+	}
+
+	// dry run: a plan, no writes
+	code, out, errOut := runDates(t, runProjectCmd, append([]string{"migrate", "--dry-run"}, b...)...)
+	if code != 0 || !strings.Contains(out, "simulação") {
+		t.Fatalf("dry-run: %d %s %s", code, out, errOut)
+	}
+	if _, err := os.Stat(filepath.Join(root, ".lumi")); err == nil {
+		t.Fatal("the dry run wrote .lumi")
+	}
+	assertSameTree(t, orig, root)
+
+	// real run, then a second run with no edits
+	if code, out, errOut = runDates(t, runProjectCmd, append([]string{"migrate"}, b...)...); code != 0 || !strings.Contains(out, "18 notas editadas") {
+		t.Fatalf("migrate: %d %s %s", code, out, errOut)
+	}
+	if code, out, errOut = runDates(t, runProjectCmd, append([]string{"migrate"}, b...)...); code != 0 || !strings.Contains(out, "0 notas editadas, 0 criadas") {
+		t.Fatalf("second migrate: %d %s %s", code, out, errOut)
+	}
+	if s := localProjectsSettings(root); s.Cfg.Prefix != "LUMI" || s.Cfg.Model != 1 {
+		t.Fatalf("settings after phase 1: %+v", s.Cfg)
+	}
+	if code, out, errOut = runDates(t, runProjectCmd, append([]string{"migrate", "--finish"}, b...)...); code != 0 {
+		t.Fatalf("finish: %d %s %s", code, out, errOut)
+	}
+	if s := localProjectsSettings(root); s.Cfg.Model != 2 || s.Cfg.Seq < 16 {
+		t.Fatalf("settings after finish: %+v", s.Cfg)
+	}
+
+	// model 2 verbs
+	code, out, errOut = runDates(t, runIssueCmd, append([]string{"create", "!bug Crash ao abrir canvas @ana p1 #sync +\"Lumi App\" ~3 >LUMI-14"}, b...)...)
+	if code != 0 || !strings.Contains(out, "LUMI-17") {
+		t.Fatalf("issue create: %d %s %s", code, out, errOut)
+	}
+	file := pmRead(t, root, "Issues/LUMI-17 Crash ao abrir canvas.md")
+	for _, want := range []string{"lumi: issue", "type: bug", "assignee: ana", "priority: p1", `- "[[Lumi App]]"`, `parent: "[[Onboarding]]"`, "est: 3", "rank: "} {
+		if !strings.Contains(file, want) {
+			t.Fatalf("issue file lacks %q:\n%s", want, file)
+		}
+	}
+	for _, c := range [][]string{{"set", "LUMI-17", "tipo", "feature"}, {"set", "LUMI-17", "prazo", "+3d"}, {"set", "LUMI-17", "rótulos", "+x,y"}, {"move", "LUMI-17", "doing", "--before", "LUMI-7"}} {
+		if code, out, errOut = runDates(t, runIssueCmd, append(c, b...)...); code != 0 {
+			t.Fatalf("%v: %d %s %s", c, code, out, errOut)
+		}
+	}
+	file = pmRead(t, root, "Issues/LUMI-17 Crash ao abrir canvas.md")
+	for _, want := range []string{"type: feature", "due: 2026-12-09", "status: doing", "  - x"} {
+		if !strings.Contains(file, want) {
+			t.Fatalf("after set/move lacks %q:\n%s", want, file)
+		}
+	}
+	if code, _, errOut = runDates(t, runIssueCmd, append([]string{"set", "LUMI-17", "epic", "x"}, b...)...); code != 2 {
+		t.Fatalf("a v1 field is a usage error: %d %s", code, errOut)
+	}
+	// a v1-only op on a model 2 book is unsupported_model (issue.set epic via the op layer)
+	if _, _, cerr := runOp("issue.set", map[string]any{"issue": "LUMI-17", "field": "epic", "value": "x"}, &opTarget{root: root}); cerr == nil || cerr.Code != "unsupported_model" {
+		t.Fatalf("v1 field on model 2: %v", cerr)
+	}
+
+	// reads: flat list, tree with ghosts, json, status, overview, roadmap
+	code, out, _ = runDates(t, runIssueCmd, append([]string{"tree", "type:feature"}, b...)...)
+	if code != 0 || !strings.Contains(out, "(Onboarding)") || !strings.Contains(out, "LUMI-17") || !strings.Contains(out, "1 de 2") && !strings.Contains(out, "2 de 2") {
+		t.Fatalf("tree: %d\n%s", code, out)
+	}
+	code, out, _ = runDates(t, runIssueCmd, append([]string{"list", "--json", "LUMI-17"}, b...)...)
+	var env struct {
+		OK   bool
+		Data struct {
+			Rows  []issueRow2
+			Total int
+		}
+	}
+	if code != 0 || json.Unmarshal([]byte(out), &env) != nil || len(env.Data.Rows) != 1 || env.Data.Rows[0].Type != "feature" {
+		t.Fatalf("list --json: %d %s", code, out)
+	}
+	if code, out, _ = runDates(t, runProjectCmd, append([]string{"status", "--all"}, b...)...); code != 0 || !strings.Contains(out, "Visão geral") || !strings.Contains(out, "Lumi App") {
+		t.Fatalf("overview: %d\n%s", code, out)
+	}
+	if code, out, _ = runDates(t, runProjectCmd, append([]string{"list"}, b...)...); code != 0 || !strings.Contains(out, "Projetos/Lumi App.md") {
+		t.Fatalf("project list v2: %d\n%s", code, out)
+	}
+	if code, out, _ = runDates(t, runRoadmapCmd, append([]string{"--width", "30"}, b...)...); code != 0 || !strings.Contains(out, "Releases") || !strings.Contains(out, "│") {
+		t.Fatalf("roadmap: %d\n%s", code, out)
+	}
+	for _, v := range []string{"rerank", "relink"} {
+		if code, out, errOut = runDates(t, runIssueCmd, append([]string{v}, b...)...); code != 0 {
+			t.Fatalf("%s: %d %s %s", v, code, out, errOut)
+		}
+	}
+
+	// cycles and releases
+	if code, out, errOut = runDates(t, cycleCmd, append([]string{"plan", "Sprint 2 · Sync", "LUMI-17"}, b...)...); code != 0 {
+		t.Fatalf("cycle plan: %d %s %s", code, out, errOut)
+	}
+	if !strings.Contains(pmRead(t, root, "Issues/LUMI-17 Crash ao abrir canvas.md"), "cycle:") {
+		t.Fatal("cycle plan did not set the cycle")
+	}
+	if code, out, errOut = runDates(t, releaseCmd, append([]string{"create", "v0.9", "--due", "2026-12-31"}, b...)...); code != 0 {
+		t.Fatalf("release create: %d %s %s", code, out, errOut)
+	}
+
+	// revert: model 1 and the migrated notes as they were
+	if code, out, errOut = runDates(t, runProjectCmd, append([]string{"migrate", "--revert"}, b...)...); code != 5 && code != 0 {
+		t.Fatalf("revert: %d %s %s", code, out, errOut)
+	}
+	if localProjectsSettings(root).Cfg.Model != 1 {
+		t.Fatal("revert left model 2")
+	}
+	if got := pmRead(t, root, "Lumi App/project.md"); got != pmRead(t, orig, "Lumi App/project.md") {
+		t.Fatalf("project.md after revert:\n%s", got)
+	}
+}
+
+func cycleCmd(argv []string, o, e io.Writer) int   { return runCycleCmd("cycle", argv, o, e) }
+func releaseCmd(argv []string, o, e io.Writer) int { return runCycleCmd("release", argv, o, e) }
+
+// assertSameTree fails when two folders differ in any file.
+func assertSameTree(t *testing.T, a, b string) {
+	t.Helper()
+	list := func(root string) map[string]string {
+		out := map[string]string{}
+		filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
+			if err == nil && !d.IsDir() {
+				rel, _ := filepath.Rel(root, p)
+				data, _ := os.ReadFile(p)
+				out[rel] = string(data)
+			}
+			return nil
+		})
+		return out
+	}
+	la, lb := list(a), list(b)
+	if len(la) != len(lb) {
+		t.Fatalf("trees differ: %d vs %d files", len(la), len(lb))
+	}
+	for k, v := range la {
+		if lb[k] != v {
+			t.Fatalf("file %s differs", k)
+		}
+	}
+}
+
+// The capture line goes through the shared parser: the spec's vectors pin
+// it, so the CLI and the apps read `!bug @ana p1 +Web` the same way.
+func TestCaptureVectors(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("..", "spec", "vectors", "projects2", "capture.json"))
+	if err != nil {
+		t.Skip("spec checkout not next to tui-client")
+	}
+	var d struct {
+		Cases []struct {
+			Name   string
+			Line   string
+			Types  []ops.IssueType
+			Expect ops.Capture
+		}
+	}
+	if err := json.Unmarshal(b, &d); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range d.Cases {
+		got, _ := json.Marshal(ops.ParseCapture(c.Line, c.Types))
+		want, _ := json.Marshal(c.Expect)
+		if string(got) != string(want) {
+			t.Errorf("%s: %s, want %s", c.Name, got, want)
+		}
+	}
+}
+
+func TestLocalProjectsSettings(t *testing.T) {
+	root := t.TempDir()
+	if s := localProjectsSettings(root); s.Cfg.Model != 0 {
+		t.Fatalf("no file: %+v", s)
+	}
+	writeFiles(t, root, map[string]string{".lumi/book.yaml": "timezone: UTC\nprojects:\n  model: 2\n  folders: {issues: Tarefas}\nissues:\n  prefix: ZZ\n  seq: 7\nissue_statuses:\n  - {id: novo, name: Novo, category: backlog, default: true}\n  - {id: fazer, name: Fazer, category: todo}\n  - {id: ok, name: Ok, category: done}\n"})
+	s := localProjectsSettings(root)
+	if s.Cfg.Model != 2 || s.Cfg.Prefix != "ZZ" || s.Cfg.Seq != 7 || s.Cfg.Folders.Issues != "Tarefas" || len(s.Statuses) != 3 {
+		t.Fatalf("parsed: %+v", s)
+	}
+	// writes keep every other key, and seq only goes up
+	raiseLocalIssuesSeq(root, 3)
+	raiseLocalIssuesSeq(root, 9)
+	if got := localProjectsSettings(root); got.Cfg.Seq != 9 || got.Cfg.Prefix != "ZZ" || len(got.Statuses) != 3 {
+		t.Fatalf("after seq: %+v", got)
+	}
+	if b, _ := os.ReadFile(filepath.Join(root, ".lumi", "book.yaml")); !strings.Contains(string(b), "timezone: UTC") {
+		t.Fatalf("lost a key:\n%s", b)
+	}
+	// an invalid registry reads as the defaults
+	writeFiles(t, root, map[string]string{".lumi/book.yaml": "projects: {model: 2}\nissue_statuses:\n  - {id: a, name: A, category: nope}\n"})
+	if s := localProjectsSettings(root); s.Cfg.Model != 2 || s.Statuses != nil {
+		t.Fatalf("invalid registry: %+v", s)
+	}
+}
+
+// A bound book asks the server for projects.model, sends the v2 ops to the
+// executor, and shows its unsupported_model refusal.
+func TestProjectsV2Bound(t *testing.T) {
+	fx := newFakeExec()
+	fx.settings = map[string]any{"projects": map[string]any{"model": 2}}
+	var got []map[string]any
+	fx.override = func(req map[string]any) (int, http.Header, any) {
+		op := req["ops"].([]any)[0].(map[string]any)
+		got = append(got, op)
+		switch op["op"] {
+		case "issue.list":
+			return 200, nil, map[string]any{"results": []any{map[string]any{"ok": true, "op": "issue.list", "result": map[string]any{
+				"total": 1, "rows": []any{map[string]any{"key": "LUMI-1", "title": "Um", "type": "task", "status": "todo", "projects": []any{"Projetos/Web.md"}}}}}}}
+		case "issue.set":
+			return 409, nil, map[string]any{"error": map[string]any{"code": "unsupported_model", "message": "old"}}
+		}
+		return 200, nil, map[string]any{"results": []any{map[string]any{"ok": true, "op": op["op"], "result": map[string]any{"key": "LUMI-2", "path": "Issues/LUMI-2 x.md"}}}}
+	}
+	srv := httptest.NewServer(fx)
+	defer srv.Close()
+	seedOpEnv(t, srv.URL)
+	code, out, errOut := runDates(t, runIssueCmd, "list", "Work", "tipo:task")
+	if code != 0 || !strings.Contains(out, "LUMI-1") || !strings.Contains(out, "+Web") {
+		t.Fatalf("list: %d %s %s", code, out, errOut)
+	}
+	if a := got[0]["args"].(map[string]any); a["query"] != "tipo:task" {
+		t.Fatalf("list args: %v", a)
+	}
+	if code, out, errOut = runDates(t, runIssueCmd, "create", "Work/Web", "!bug Falha p1"); code != 0 {
+		t.Fatalf("create: %d %s %s", code, out, errOut)
+	}
+	a := got[len(got)-1]["args"].(map[string]any)
+	if a["title"] != "Falha" || a["type"] != "bug" || a["priority"] != "p1" || a["projects"].([]any)[0] != "Web" {
+		t.Fatalf("create args: %v", a)
+	}
+	// the key goes to the executor as typed, not as a ".md" path
+	if code, _, errOut = runDates(t, runIssueCmd, "set", "Work/LUMI-1", "status", "doing"); code != 5 || !strings.Contains(errOut, "unsupported_model") {
+		t.Fatalf("set: %d %s", code, errOut)
+	}
+	if a = got[len(got)-1]["args"].(map[string]any); a["issue"] != "LUMI-1" {
+		t.Fatalf("set args: %v", a)
+	}
+	// a book the server reads as model 1 keeps the v1 verbs
+	fx.settings = map[string]any{}
+	modelCache.Range(func(k, _ any) bool { modelCache.Delete(k); return true })
+	if bookProjectsModel(&opTarget{book: mustBook(t, "Work")}) != 1 {
+		t.Fatal("settings without projects.model are model 1")
+	}
+}
+
+func mustBook(t *testing.T, name string) *books.Book {
+	t.Helper()
+	st, err := books.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := st.Registry.Find(name)
+	if b == nil {
+		t.Fatalf("no book %s", name)
+	}
+	return b
+}
+
+// The text views in English: same data, the copy follows the language.
+func TestProjectsV2TextEnglish(t *testing.T) {
+	root := projects2Env(t)
+	b := []string{"--book", root}
+	for _, c := range [][]string{{"migrate"}, {"migrate", "--finish"}} {
+		if code, out, errOut := runDates(t, runProjectCmd, append(c, b...)...); code != 0 {
+			t.Fatalf("%v: %d %s %s", c, code, out, errOut)
+		}
+	}
+	withLang(t, i18n.En)
+	code, out, _ := runDates(t, runIssueCmd, append([]string{"list", "--limit", "3"}, b...)...)
+	if code != 0 || !strings.Contains(out, "3 of 11 issues") {
+		t.Fatalf("en list: %d\n%s", code, out)
+	}
+	code, out, _ = runDates(t, runProjectCmd, append([]string{"status", "--all"}, b...)...)
+	if code != 0 || !strings.Contains(out, "Overview") || !strings.Contains(out, "16 total, 11 open") {
+		t.Fatalf("en status: %d\n%s", code, out)
+	}
+	code, out, _ = runDates(t, runRoadmapCmd, append([]string{"--width", "24"}, b...)...)
+	if code != 0 || !strings.Contains(out, "Roadmap of") || !strings.Contains(out, "Dated issues") {
+		t.Fatalf("en roadmap: %d\n%s", code, out)
+	}
+}

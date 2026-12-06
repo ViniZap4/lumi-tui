@@ -38,6 +38,7 @@ const (
 	ErrCodeConfirmationNeedsApp Key = "err.code.confirmation_needs_app"
 	ErrCodeNotATerminal         Key = "err.code.not_a_terminal"
 	ErrCodeTokenExpired         Key = "err.code.token_expired"
+	ErrCodeUnsupportedModel     Key = "err.code.unsupported_model"
 )
 
 // ErrCodeKeys maps an error code to its default message.
@@ -75,6 +76,7 @@ var ErrCodeKeys = map[string]Key{
 	"confirmation_needs_app": ErrCodeConfirmationNeedsApp,
 	"not_a_terminal":         ErrCodeNotATerminal,
 	"token_expired":          ErrCodeTokenExpired,
+	"unsupported_model":      ErrCodeUnsupportedModel,
 }
 
 func init() {
@@ -112,5 +114,6 @@ func init() {
 		ErrCodeConfirmationNeedsApp: {"Aprove pelo app lumi ou pelo TUI num terminal de verdade.", "Approve in the lumi app or in the TUI on a real terminal."},
 		ErrCodeNotATerminal:         {"Aprovar ou recusar exige um terminal interativo (/dev/tty); scripts e agentes não decidem por uma pessoa.", "Approving or declining needs an interactive terminal (/dev/tty); scripts and agents never decide for a person."},
 		ErrCodeTokenExpired:         {"Token de agente vencido: crie outro com lumi ai token create.", "Agent token expired: create another with lumi ai token create."},
+		ErrCodeUnsupportedModel:     {"Esta operação não vale para o modelo de projetos deste livro (lumi project migrate).", "This operation does not apply to this book's projects model (lumi project migrate)."},
 	})
 }

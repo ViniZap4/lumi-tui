@@ -508,6 +508,18 @@ Usage:
   lumi task status <livro>/<nota> <status|próximo> [--match T | --line N] [--modifier !|?|*|nenhum]
   lumi task statuses [--book B] [--json]
   lumi task toggle <livro>/<nota> (--match T | --line N) [--checked true|false]
+Livros no modelo de projetos 2 (docs/SPEC-PROJECTS-V2.md; projects.model: 2):
+  lumi issue create <livro>[/<projeto>] <linha de captura> [--project P …] [--type T] [--parent K] [--status S]
+          [--before K | --after K]   captura: !tipo @pessoa p1 #rótulo +Projeto >CHAVE ~5 título…
+  lumi issue set <livro>/<chave> <campo> <valor|+v|-v|nenhum>   (tipo, projetos, pai, ciclo, release…)
+  lumi issue move <livro>/<chave> [<status>] [--before K | --after K]
+  lumi issue list|tree <livro>[/<projeto>] [<filtro>] [--tree] [--limit N] [--json]
+  lumi issue rerank|relink <livro>   ·   lumi issue remap <livro> status|type <de> <para>
+  lumi project list|status|create <livro>[/<projeto>] [--all]   (--all: visão geral)
+  lumi roadmap <livro>[/<projeto>] [--json]
+  lumi cycle create|plan|close|set · lumi release create|set   (lumi cycle --help)
+  lumi project migrate <livro> [--project P] [--map "Bloqueado=doing" …] [--prefix KEY] [--no-promote-cards]
+          [--finish] [--dry-run]   ·   lumi project migrate <livro> --revert
 Datas aceitam hoje, amanhã, +3d, 25/12, 2026-12-25.
 `, `Projects (docs/SPEC-PROJECTS.md):
   lumi project list [--book B] [--json]
@@ -531,6 +543,18 @@ Datas aceitam hoje, amanhã, +3d, 25/12, 2026-12-25.
   lumi task status <book>/<note> <status|próximo> [--match T | --line N] [--modifier !|?|*|nenhum]
   lumi task statuses [--book B] [--json]
   lumi task toggle <book>/<note> (--match T | --line N) [--checked true|false]
+Books on projects model 2 (docs/SPEC-PROJECTS-V2.md; projects.model: 2):
+  lumi issue create <book>[/<project>] <capture line> [--project P …] [--type T] [--parent K] [--status S]
+          [--before K | --after K]   capture: !type @person p1 #label +Project >KEY ~5 title…
+  lumi issue set <book>/<key> <campo> <value|+v|-v|none>   (type, projects, parent, cycle, release…)
+  lumi issue move <book>/<key> [<status>] [--before K | --after K]
+  lumi issue list|tree <book>[/<project>] [<filter>] [--tree] [--limit N] [--json]
+  lumi issue rerank|relink <book>   ·   lumi issue remap <book> status|type <from> <to>
+  lumi project list|status|create <book>[/<project>] [--all]   (--all: the overview)
+  lumi roadmap <book>[/<project>] [--json]
+  lumi cycle create|plan|close|set · lumi release create|set   (lumi cycle --help)
+  lumi project migrate <book> [--project P] [--map "Blocked=doing" …] [--prefix KEY] [--no-promote-cards]
+          [--finish] [--dry-run]   ·   lumi project migrate <book> --revert
 Dates take hoje, amanhã, +3d, 25/12, 2026-12-25 (and today, tomorrow).
 `},
 		CliUsageSync: {`lumi vault sync — envia as edições locais e traz as mudanças remotas de um livro do servidor

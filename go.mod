@@ -5,7 +5,7 @@ go 1.26.0
 toolchain go1.26.11
 
 require (
-	github.com/ViniZap4/lumi-spec/go v0.0.0-20261203180354-4a0fba70dea8
+	github.com/ViniZap4/lumi-spec/go v0.0.0-20261206224429-d3a830ef6fdd
 	github.com/alecthomas/chroma/v2 v2.14.0
 	github.com/atotto/clipboard v0.1.4
 	github.com/charmbracelet/bubbletea v1.3.10

@@ -153,6 +153,19 @@ func runProjectCmd(args []string, stdout, stderr io.Writer) int {
 		}
 		return 0
 	}
+	if args[0] == "migrate" {
+		return runProjectMigrate(args[1:], stdout, stderr)
+	}
+	if t, ok := v2Book(args[1:]); ok {
+		switch args[0] {
+		case "list":
+			return runProjectList2(t, hasFlag(args[1:], "--json"), stdout, stderr)
+		case "status":
+			return runProjectStatus2(args[1:], stdout, stderr)
+		case "create":
+			return runProjectCreate2(args[1:], stdout, stderr)
+		}
+	}
 	switch args[0] {
 	case "status":
 		return runProjectStatus(args[1:], stdout, stderr)
@@ -445,6 +458,9 @@ type pmRoadmap struct {
 }
 
 func runRoadmapCmd(args []string, stdout, stderr io.Writer) int {
+	if _, ok := v2Book(args); ok {
+		return runRoadmap2(args, stdout, stderr)
+	}
 	f, cerr := parseCmdFlags(args, []string{"book", "width"}, nil)
 	if cerr != nil {
 		return emit(stdout, stderr, f.json, nil, cerr, nil)
@@ -680,6 +696,11 @@ func runIssueCmd(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		fmt.Fprint(stdout, projectsUsage())
 		return 2
+	}
+	if _, ok := v2Book(args[1:]); ok {
+		if code, handled := runIssueCmd2(args, stdout, stderr); handled {
+			return code
+		}
 	}
 	switch args[0] {
 	case "create":
