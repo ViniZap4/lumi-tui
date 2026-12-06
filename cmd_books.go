@@ -182,7 +182,14 @@ func mustNewID() string {
 
 type booksLinkOpts struct {
 	Target, Name, Server, Account, Vault string
+
+	// Upload mode (SPEC-LIVROS-SERVIDORES §2.1).
+	Create, DryRun, Resume, JSON, Yes, JobInBook, NoWriteIDs bool
+	Into                                                     string
 }
+
+// upload reports the flags that turn `link` into an upload job.
+func (o booksLinkOpts) upload() bool { return o.Create || o.Into != "" || o.Resume }
 
 func parseBooksLinkArgs(args []string) (booksLinkOpts, error) {
 	var o booksLinkOpts
@@ -206,6 +213,22 @@ func parseBooksLinkArgs(args []string) (booksLinkOpts, error) {
 			o.Account, err = val()
 		case "--vault":
 			o.Vault, err = val()
+		case "--into":
+			o.Into, err = val()
+		case "--create":
+			o.Create = true
+		case "--dry-run":
+			o.DryRun = true
+		case "--resume":
+			o.Resume = true
+		case "--json":
+			o.JSON = true
+		case "--yes", "-y":
+			o.Yes = true
+		case "--job-in-book":
+			o.JobInBook = true
+		case "--no-write-ids":
+			o.NoWriteIDs = true
 		default:
 			if strings.HasPrefix(a, "-") {
 				return o, fmt.Errorf(i18n.T(i18n.CliErrUnknownFlagQ), a)
@@ -220,6 +243,18 @@ func parseBooksLinkArgs(args []string) (booksLinkOpts, error) {
 		return o, errors.New(i18n.T(i18n.CliBooksLinkOneArg))
 	}
 	o.Target = pos[0]
+	if o.Create && o.Into != "" {
+		return o, errors.New(i18n.T(i18n.LinkErrCreateInto))
+	}
+	if o.upload() {
+		if o.Vault != "" {
+			return o, errors.New(i18n.T(i18n.LinkErrVaultFlag))
+		}
+		if o.Server == "" && !o.Resume {
+			return o, errors.New(i18n.T(i18n.LinkErrNeedsServer))
+		}
+		return o, nil
+	}
 	if (o.Account != "" || o.Vault != "") && o.Server == "" {
 		return o, errors.New(i18n.T(i18n.CliBooksLinkNeedsServer))
 	}
@@ -235,6 +270,9 @@ func runBooksLink(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		fmt.Fprintf(stderr, i18n.T(i18n.CliErrorUsage), err, booksUsage())
 		return 64
+	}
+	if o.upload() {
+		return runBooksLinkUpload(o, stdout, stderr)
 	}
 	st, code := loadBooks(stdout, stderr)
 	if code != 0 {

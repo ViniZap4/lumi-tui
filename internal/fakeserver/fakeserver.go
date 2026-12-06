@@ -99,8 +99,9 @@ type Server struct {
 	epochSeq     int
 	contents     int
 
-	files   map[string][]byte // attachments (files.go)
-	uploads []string
+	files    map[string][]byte // attachments (files.go)
+	uploads  []string
+	imported []string
 }
 
 // SetLatency sets Latency (lock-protected: safe while serving).
@@ -343,6 +344,8 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case len(parts) >= 4 && parts[3] == "files":
 		s.fileRoute(w, r)
+	case len(parts) == 4 && parts[3] == "import" && r.Method == http.MethodPost:
+		s.importRoute(w, r)
 	case len(parts) == 4 && parts[3] == "changes":
 		s.changes(w, r)
 	case len(parts) == 4 && parts[3] == "notes":

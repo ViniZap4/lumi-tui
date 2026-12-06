@@ -5,7 +5,9 @@
 // YAML library:
 //
 //   - fixed key order (id, name, kind, server_url, account, vault_id, path,
-//     sort, added_at, last_opened_at);
+//     sort, added_at, last_opened_at, then the optional placement and
+//     disclosure{server, at, files, bytes}, which are omitted, never
+//     written as null, when absent: SPEC-LIVROS-SERVIDORES §3.1, §3.4);
 //   - books ordered by `sort`, then `id`;
 //   - timestamps in UTC with seconds and `Z`;
 //   - a literal `null` for absent values;
@@ -67,9 +69,31 @@ type Book struct {
 	AddedAt      time.Time
 	LastOpenedAt time.Time // zero = never opened
 
+	// Placement is the per-device statement about this folder
+	// (SPEC-LIVROS-SERVIDORES §3.1): "local", "sync" or "" (absent).
+	// Written only when set, so older files stay byte-identical.
+	Placement string
+	// Disclosure records the accepted first-upload disclosure (§3.4); nil
+	// when none was accepted. Counts only, never content.
+	Disclosure *Disclosure
+
 	// Alternates are other servers where the same vault_id is reachable
 	// through one of this client's accounts (§2.4). In memory only.
 	Alternates []Alternate
+}
+
+// Disclosure is the books.yaml `disclosure` block of a book entry:
+//
+//	disclosure:
+//	  server: "https://lumi.example"
+//	  at: 2026-12-06T12:00:00Z
+//	  files: 120
+//	  bytes: 345678
+type Disclosure struct {
+	Server string
+	At     time.Time
+	Files  int
+	Bytes  int64
 }
 
 // Alternate is another (server, account) through which a bound book's
@@ -136,6 +160,13 @@ type rawBook struct {
 	Sort         *int    `yaml:"sort"`
 	AddedAt      *string `yaml:"added_at"`
 	LastOpenedAt *string `yaml:"last_opened_at"`
+	Placement    *string `yaml:"placement"`
+	Disclosure   *struct {
+		Server *string `yaml:"server"`
+		At     *string `yaml:"at"`
+		Files  *int    `yaml:"files"`
+		Bytes  *int64  `yaml:"bytes"`
+	} `yaml:"disclosure"`
 }
 
 // Parse decodes a books.yaml document.
@@ -193,6 +224,20 @@ func bookFromRaw(rb rawBook) (Book, error) {
 	}
 	if b.LastOpenedAt, err = parseTime(str(rb.LastOpenedAt)); err != nil {
 		return Book{}, fmt.Errorf("last_opened_at: %w", err)
+	}
+	b.Placement = str(rb.Placement)
+	if d := rb.Disclosure; d != nil {
+		disc := &Disclosure{Server: normalizeServer(str(d.Server))}
+		if disc.At, err = parseTime(str(d.At)); err != nil {
+			return Book{}, fmt.Errorf("disclosure.at: %w", err)
+		}
+		if d.Files != nil {
+			disc.Files = *d.Files
+		}
+		if d.Bytes != nil {
+			disc.Bytes = *d.Bytes
+		}
+		b.Disclosure = disc
 	}
 	return b, nil
 }
@@ -256,6 +301,16 @@ func (r *Registry) Marshal() []byte {
 		b.WriteString("    sort: " + strconv.Itoa(bk.Sort) + "\n")
 		b.WriteString("    added_at: " + stamp(bk.AddedAt) + "\n")
 		b.WriteString("    last_opened_at: " + stamp(bk.LastOpenedAt) + "\n")
+		if bk.Placement != "" {
+			b.WriteString("    placement: " + quoted(bk.Placement) + "\n")
+		}
+		if d := bk.Disclosure; d != nil {
+			b.WriteString("    disclosure:\n")
+			b.WriteString("      server: " + quotedOrNull(d.Server) + "\n")
+			b.WriteString("      at: " + stamp(d.At) + "\n")
+			b.WriteString("      files: " + strconv.Itoa(d.Files) + "\n")
+			b.WriteString("      bytes: " + strconv.FormatInt(d.Bytes, 10) + "\n")
+		}
 	}
 	return []byte(b.String())
 }

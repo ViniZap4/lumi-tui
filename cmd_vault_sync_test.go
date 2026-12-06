@@ -197,6 +197,14 @@ func TestRunVaultSyncCmdThreeWay(t *testing.T) {
 	if o, _ := os.ReadFile(filepath.Join(vaultDir, "orphan.md")); string(o) != orphan {
 		t.Fatalf("orphan.md modified:\n%s", o)
 	}
+	// The create path (SPEC-LIVROS-SERVIDORES §2.8): a file the server does
+	// not know goes through POST .../import instead of being skipped.
+	if got := srv.ImportedPaths(); len(got) != 1 || got[0] != "orphan.md" {
+		t.Fatalf("imported = %v", got)
+	}
+	if !strings.Contains(stdout.String(), "Created 1 new note") {
+		t.Fatalf("create summary missing: %s", stdout.String())
+	}
 	d := srv.Diffs()
 	if len(d) != 1 || d[0].Origin != "tui" || d[0].BaseState == "" {
 		t.Fatalf("diffs = %+v", d)

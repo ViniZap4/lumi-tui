@@ -14,6 +14,7 @@ import (
 
 	"github.com/vinizap/lumi/tui-client/account"
 	"github.com/vinizap/lumi/tui-client/bookclone"
+	"github.com/vinizap/lumi/tui-client/booklink"
 	"github.com/vinizap/lumi/tui-client/books"
 	"github.com/vinizap/lumi/tui-client/domain"
 	"github.com/vinizap/lumi/tui-client/feed"
@@ -187,7 +188,7 @@ func runVaultSyncCmd(args []string, stdout, stderr io.Writer) int {
 		remoteByID[n.ID] = n
 	}
 
-	localByID, skipped, err := scanLocalNotes(absTarget)
+	localByID, noID, err := scanLocalNotesDetail(absTarget)
 	if err != nil {
 		fmt.Fprintf(stderr, i18n.T(i18n.CliSyncErrScan), err)
 		return 1
@@ -199,8 +200,9 @@ func runVaultSyncCmd(args []string, stdout, stderr io.Writer) int {
 	stats := syncStats{}
 
 	// Push local files that the server knows about (have matching id).
-	// Files whose id is unknown to the server are skipped — sync does
-	// not create. The user can use 'lumi note create' later.
+	// Files the server does not know (an unknown id, or no id at all) are
+	// created through POST .../import below (SPEC-LIVROS-SERVIDORES §2.8).
+	var fresh []string
 	ids := make([]string, 0, len(localByID))
 	for id := range localByID {
 		ids = append(ids, id)
@@ -210,8 +212,7 @@ func runVaultSyncCmd(args []string, stdout, stderr io.Writer) int {
 		local := localByID[id]
 		rel := relTo(absTarget, local.Path)
 		if _, ok := remoteByID[id]; !ok {
-			stats.PushSkippedUnknownID++
-			fmt.Fprintf(stdout, i18n.T(i18n.CliSyncSkipPush), rel)
+			fresh = append(fresh, local.Path)
 			continue
 		}
 		if opts.DryRun {
@@ -251,6 +252,18 @@ func runVaultSyncCmd(args []string, stdout, stderr io.Writer) int {
 				rel, rel, res.ConflictPath)
 		}
 	}
+
+	fresh = append(fresh, noID...)
+	// A conflict copy ("<name>.conflict-<ts>.md") is the local half of a
+	// kept-both conflict: it stays on this device.
+	kept := fresh[:0]
+	for _, p := range fresh {
+		if !strings.Contains(filepath.Base(p), ".conflict-") {
+			kept = append(kept, p)
+		}
+	}
+	fresh = kept
+	createNewNotes(ctx, client, syncer, vault.ID, absTarget, fresh, opts.DryRun, &stats, stdout, stderr)
 
 	// Pull remote notes that aren't on disk locally. Existing files were
 	// handled (merged or pulled) by the pass above.
@@ -324,13 +337,6 @@ func runVaultSyncCmd(args []string, stdout, stderr io.Writer) int {
 	}
 	stats.Files = fstats
 
-	if skipped > 0 {
-		fmt.Fprintf(stdout,
-			i18n.T(i18n.CliSyncSkippedNoID),
-			skipped)
-	}
-
-	stats.SkippedNoID = skipped
 	fmt.Fprint(stdout, stats.Summary(opts.DryRun))
 	if stats.PushFailed+stats.PullFailed+stats.Files.Failed > 0 {
 		return 2
@@ -396,8 +402,15 @@ func resolveSyncPath(opts syncOpts, vaultID string) (string, error) {
 // how many were ignored. Hidden directories (.git, .lumi, etc.) are
 // skipped wholesale.
 func scanLocalNotes(root string) (map[string]*domain.Note, int, error) {
+	out, noID, err := scanLocalNotesDetail(root)
+	return out, len(noID), err
+}
+
+// scanLocalNotesDetail is scanLocalNotes that also returns the absolute
+// paths of the notes that carry no id.
+func scanLocalNotesDetail(root string) (map[string]*domain.Note, []string, error) {
 	out := make(map[string]*domain.Note)
-	skipped := 0
+	var noID []string
 	err := filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -423,16 +436,16 @@ func scanLocalNotes(root string) (map[string]*domain.Note, int, error) {
 			return fmt.Errorf(i18n.T(i18n.CliErrReadW), p, readErr)
 		}
 		if note == nil || note.ID == "" {
-			skipped++
+			noID = append(noID, p)
 			return nil
 		}
 		out[note.ID] = note
 		return nil
 	})
 	if err != nil {
-		return nil, 0, err
+		return nil, nil, err
 	}
-	return out, skipped, nil
+	return out, noID, nil
 }
 
 // buildNoteFromRemote constructs a fresh domain.Note ready for a first
@@ -495,9 +508,19 @@ type syncStats struct {
 	PullFailed           int
 	SkippedNoID          int
 	Files                bookclone.FileStats
+	// The create path (§2.8): notes the server did not know.
+	Created, CreatedExisting, CreateRefused, CreatePlanned int
 }
 
 func (s syncStats) Summary(dry bool) string {
+	out := s.summary(dry)
+	if s.Created+s.CreatedExisting+s.CreateRefused > 0 {
+		out += fmt.Sprintf(i18n.T(i18n.SyncCreatedSum), s.Created, s.CreatedExisting, s.CreateRefused)
+	}
+	return out
+}
+
+func (s syncStats) summary(dry bool) string {
 	if dry {
 		out := fmt.Sprintf(i18n.T(i18n.CliSyncDryRun),
 			s.PushPlanned, s.PullPlanned, s.PushSkippedUnknownID, s.SkippedNoID)
@@ -518,4 +541,75 @@ func (s syncStats) Summary(dry bool) string {
 		}
 	}
 	return out
+}
+
+// createNewNotes sends the local notes the server does not know through
+// the batch import (on_conflict=keep_both, idempotent per key) and records
+// a sync base for each one that landed at its own path. Dry runs only list
+// them.
+func createNewNotes(ctx context.Context, client *account.Client, syncer *feed.Syncer, vaultID, root string,
+	paths []string, dry bool, stats *syncStats, stdout, stderr io.Writer) {
+	if len(paths) == 0 {
+		return
+	}
+	sort.Strings(paths)
+	if dry {
+		for _, p := range paths {
+			stats.CreatePlanned++
+			fmt.Fprintf(stdout, i18n.T(i18n.SyncCreatePlan), relTo(root, p))
+		}
+		return
+	}
+	var items []booklink.Item
+	byKey := map[string]string{}
+	for _, p := range paths {
+		data, err := os.ReadFile(p)
+		if err != nil {
+			fmt.Fprintf(stderr, i18n.T(i18n.CliSyncErrPush), relTo(root, p), err)
+			stats.PushFailed++
+			continue
+		}
+		it := booklink.Item{Key: booklink.NewULID(), Path: filepath.ToSlash(relTo(root, p)), Content: string(data)}
+		if info, err := os.Stat(p); err == nil {
+			it.MTime = info.ModTime().UTC().Format(time.RFC3339)
+		}
+		items = append(items, it)
+		byKey[it.Key] = p
+	}
+	fmt.Fprintf(stdout, i18n.T(i18n.SyncCreating), len(items))
+	err := booklink.SendBatches(ctx, client, vaultID, booklink.NewULID(), "keep_both", false, items, linkSleep,
+		func(_ []booklink.Item, resp *account.ImportResponse) error {
+			for _, r := range resp.Results {
+				abs := byKey[r.Key]
+				rel := r.Path
+				switch r.Status {
+				case "created", "exists", "updated":
+					if r.Status == "created" {
+						stats.Created++
+						fmt.Fprintf(stdout, i18n.T(i18n.SyncCreated), rel)
+					} else {
+						stats.CreatedExisting++
+						fmt.Fprintf(stdout, i18n.T(i18n.SyncCreatedLine), rel)
+					}
+					if abs == "" || filepath.ToSlash(relTo(root, abs)) != r.Path {
+						continue // a keep_both copy: the local file is not that note
+					}
+					local, _ := filesystem.ReadNote(abs)
+					snap, err := client.GetNoteSnapshot(ctx, vaultID, r.NoteID)
+					if local != nil && err == nil && strings.TrimSpace(snap.Text) == strings.TrimSpace(local.Content) {
+						if err := syncer.Record(r.NoteID, abs, snap); err != nil {
+							fmt.Fprintf(stderr, i18n.T(i18n.CliSyncBaseNotSaved), r.Path, err)
+						}
+					}
+				default:
+					stats.CreateRefused++
+					fmt.Fprintf(stderr, i18n.T(i18n.CliSyncErrPush), r.Path, r.Status+" "+r.Error)
+				}
+			}
+			return nil
+		})
+	if err != nil {
+		fmt.Fprintf(stderr, i18n.T(i18n.SyncCreateErr), err)
+		stats.PushFailed++
+	}
 }

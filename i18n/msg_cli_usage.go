@@ -129,6 +129,14 @@ Uso:
   lumi books link <pasta|livro> --server <url> [--account <usuário>] [--vault <slug|id>]
                                     liga um livro (ou pasta) a um livro do servidor;
                                     também repara uma "ligação incompleta"
+  lumi books link <pasta> --server <url> (--create [--name <nome>] | --into <slug|id>)
+                    [--account <usuário>] [--dry-run] [--resume] [--json] [--yes]
+                    [--job-in-book] [--no-write-ids]
+                                    envia a pasta para o servidor (cria um livro
+                                    ou mescla em um existente): mostra o que sai
+                                    do aparelho, pergunta cada conflito, grava um
+                                    job retomável (--resume) e imprime o relatório.
+                                    --yes aceita o aviso e usa keep_both.
   lumi books unlink <livro>         ligado+pasta -> livro local (o servidor
                                     não muda); senão, sai da lista.
                                     Nenhum arquivo é apagado.
@@ -155,6 +163,15 @@ Usage:
   lumi books link <path|book> --server <url> [--account <user>] [--vault <slug|id>]
                                     bind a book (or folder) to a server vault;
                                     also repairs an "incomplete binding"
+  lumi books link <path> --server <url> (--create [--name <name>] | --into <slug|id>)
+                    [--account <user>] [--dry-run] [--resume] [--json] [--yes]
+                    [--job-in-book] [--no-write-ids]
+                                    upload the folder to the server (create a
+                                    book or merge into an existing one): shows
+                                    what leaves the device, asks about each
+                                    conflict, keeps a resumable job (--resume)
+                                    and prints the report. --yes accepts the
+                                    notice and uses keep_both.
   lumi books unlink <book>          bound+folder -> local book (server
                                     untouched); otherwise remove from list.
                                     Files are never deleted.

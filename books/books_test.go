@@ -331,3 +331,39 @@ func TestReadFolderVaultID(t *testing.T) {
 		t.Error("missing file should give empty")
 	}
 }
+
+// TestPlacementAndDisclosureRoundTrip pins the books.yaml bytes of the
+// optional `placement` and `disclosure` fields (SPEC-LIVROS-SERVIDORES
+// §3.1, §3.4): written only when set, in this fixed shape, byte-identical
+// across Apple and the TUI.
+func TestPlacementAndDisclosureRoundTrip(t *testing.T) {
+	want, err := os.ReadFile("testdata/books.v1.link.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := Parse(want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.ReadOnly {
+		t.Fatalf("read-only: %v", r.Problems)
+	}
+	b := r.Books[0]
+	if b.Placement != "sync" || b.Disclosure == nil || b.Disclosure.Server != "https://lumi.work.com" ||
+		b.Disclosure.Files != 120 || b.Disclosure.Bytes != 345678 ||
+		b.Disclosure.At.Format("2006-01-02T15:04:05Z") != "2026-12-06T12:00:00Z" {
+		t.Fatalf("parsed %+v / %+v", b, b.Disclosure)
+	}
+	if r.Books[1].Placement != "local" || r.Books[1].Disclosure != nil {
+		t.Fatalf("second book %+v", r.Books[1])
+	}
+	if got := r.Marshal(); !bytes.Equal(got, want) {
+		t.Fatalf("round trip differs:\n%s\nwant:\n%s", got, want)
+	}
+	// A registry without the fields is byte-identical to before: no keys, no nulls.
+	plain, _ := os.ReadFile("testdata/books.v1.yaml")
+	pr, _ := Parse(plain)
+	if out := string(pr.Marshal()); strings.Contains(out, "placement") || strings.Contains(out, "disclosure") {
+		t.Fatalf("absent fields were written:\n%s", out)
+	}
+}
