@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -98,20 +99,37 @@ type crashAPI struct {
 	*account.Client
 	lose     int
 	batchNum int
+	mu       sync.Mutex
 }
 
 func (a *crashAPI) Import(ctx context.Context, v string, req account.ImportRequest) (*account.ImportResponse, error) {
 	resp, err := a.Client.Import(ctx, v, req)
 	if !req.DryRun {
+		a.mu.Lock()
 		a.batchNum++
-		if a.lose == a.batchNum {
+		lost := a.lose == a.batchNum
+		a.mu.Unlock()
+		if lost {
 			return nil, errors.New("network: connection reset")
 		}
 	}
 	return resp, err
 }
 
+// The crash points are exact for a serial sender; with batches in flight
+// the same vectors must still end with everything on the server once.
 func TestLinkJobVectors(t *testing.T) {
+	for _, conc := range []int{1, 4} {
+		t.Run(fmt.Sprintf("concurrency %d", conc), func(t *testing.T) {
+			old := Concurrency
+			Concurrency = conc
+			defer func() { Concurrency = old }()
+			runLinkJobVectors(t, conc == 1)
+		})
+	}
+}
+
+func runLinkJobVectors(t *testing.T, strict bool) {
 	data, err := os.ReadFile(filepath.Join(vectorDir(t), "link-job.crash.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -168,7 +186,7 @@ func TestLinkJobVectors(t *testing.T) {
 			if c.CrashAfter == 0 && c.LoseAnswer == 0 && err != nil {
 				t.Fatal(err)
 			}
-			if c.AfterCrash != nil {
+			if c.AfterCrash != nil && strict {
 				reloaded, err := LoadJob(jp)
 				if err != nil {
 					t.Fatal(err)
@@ -186,7 +204,18 @@ func TestLinkJobVectors(t *testing.T) {
 			if err := Run(context.Background(), api, reloaded, hooks); err != nil {
 				t.Fatal(err)
 			}
-			checkCounts(t, "after resume", reloaded, srv, c.AfterResume, true)
+			if strict {
+				checkCounts(t, "after resume", reloaded, srv, c.AfterResume, true)
+				return
+			}
+			if got := len(srv.Paths()); got != c.AfterResume.ServerNotes {
+				t.Fatalf("server notes %d, want %d", got, c.AfterResume.ServerNotes)
+			}
+			for _, e := range reloaded.Files {
+				if e.State != StateSent && e.State != StateExists {
+					t.Fatalf("unfinished entry %+v", e)
+				}
+			}
 		})
 	}
 }
@@ -373,6 +402,123 @@ func TestULIDShape(t *testing.T) {
 	for _, r := range a {
 		if !strings.ContainsRune(crockford, r) {
 			t.Fatalf("bad char in %s", a)
+		}
+	}
+}
+
+// concurrencyAPI counts requests in flight.
+type concurrencyAPI struct {
+	ImportAPI
+	mu        sync.Mutex
+	cur, peak int
+}
+
+func (a *concurrencyAPI) Import(ctx context.Context, v string, req account.ImportRequest) (*account.ImportResponse, error) {
+	a.mu.Lock()
+	a.cur++
+	if a.cur > a.peak {
+		a.peak = a.cur
+	}
+	a.mu.Unlock()
+	time.Sleep(15 * time.Millisecond)
+	defer func() { a.mu.Lock(); a.cur--; a.mu.Unlock() }()
+	return a.ImportAPI.Import(ctx, v, req)
+}
+
+func TestParallelBatchesAreBoundedAndDeterministic(t *testing.T) {
+	old := batchNotes
+	defer func() { batchNotes = old }()
+	batchNotes = 2
+	root := t.TempDir()
+	for i := 0; i < 20; i++ {
+		write(t, root, fmt.Sprintf("n%02d.md", i), fmt.Sprintf("---\nid: n%02d\n---\n\nbody\n", i))
+	}
+	srv := fakeimport.New()
+	defer srv.Close()
+	client, _ := account.NewClient(srv.URL)
+	client.SetToken("tok")
+	m, err := Scan(root, ScanOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	job := NewJob(filepath.Join(t.TempDir(), "job.json"), srv.URL, "alice", ModeCreate, "Book", m)
+	api := &concurrencyAPI{ImportAPI: nil}
+	api.ImportAPI = client
+	full := &fullAPI{Client: client, conc: api}
+	hooks := Hooks{Root: root, Sleep: func(context.Context, time.Duration) error { return nil }}
+	if err := Run(context.Background(), full, job, hooks); err != nil {
+		t.Fatal(err)
+	}
+	if api.peak < 2 || api.peak > 4 {
+		t.Fatalf("peak in flight %d, want 2..4", api.peak)
+	}
+	if got := len(srv.Paths()); got != 20 {
+		t.Fatalf("server notes %d", got)
+	}
+	reloaded, err := LoadJob(job.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, e := range reloaded.Files {
+		if e.State != StateSent || e.Path != fmt.Sprintf("n%02d.md", i) {
+			t.Fatalf("entry %d: %+v", i, e)
+		}
+	}
+}
+
+type fullAPI struct {
+	*account.Client
+	conc *concurrencyAPI
+}
+
+func (a *fullAPI) Import(ctx context.Context, v string, req account.ImportRequest) (*account.ImportResponse, error) {
+	return a.conc.Import(ctx, v, req)
+}
+
+// A kill while several batches are in flight: whatever landed is replayed
+// as exists, nothing is duplicated, and every note ends on the server.
+func TestParallelCrashMidFlightResumes(t *testing.T) {
+	old := batchNotes
+	defer func() { batchNotes = old }()
+	batchNotes = 2
+	root := t.TempDir()
+	for i := 0; i < 16; i++ {
+		write(t, root, fmt.Sprintf("n%02d.md", i), fmt.Sprintf("---\nid: n%02d\n---\n\nbody\n", i))
+	}
+	srv := fakeimport.New()
+	defer srv.Close()
+	client, _ := account.NewClient(srv.URL)
+	client.SetToken("tok")
+	m, _ := Scan(root, ScanOpts{})
+	jp := filepath.Join(t.TempDir(), "job.json")
+	job := NewJob(jp, srv.URL, "alice", ModeCreate, "Book", m)
+	hooks := Hooks{Root: root, Sleep: func(context.Context, time.Duration) error { return nil },
+		AfterBatch: func(n int) error {
+			if n == 2 {
+				return errors.New("killed")
+			}
+			return nil
+		}}
+	if err := Run(context.Background(), &fullAPI{Client: client, conc: &concurrencyAPI{ImportAPI: client}}, job, hooks); err == nil {
+		t.Fatal("expected the kill")
+	}
+	reloaded, err := LoadJob(jp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reloaded.Unfinished() {
+		t.Fatal("job should be resumable")
+	}
+	hooks.AfterBatch = nil
+	if err := Run(context.Background(), &fullAPI{Client: client, conc: &concurrencyAPI{ImportAPI: client}}, reloaded, hooks); err != nil {
+		t.Fatal(err)
+	}
+	if got := len(srv.Paths()); got != 16 {
+		t.Fatalf("server notes %d", got)
+	}
+	for _, e := range reloaded.Files {
+		if e.State != StateSent && e.State != StateExists {
+			t.Fatalf("unfinished: %+v", e)
 		}
 	}
 }

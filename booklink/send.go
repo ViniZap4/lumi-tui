@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/vinizap/lumi/tui-client/account"
@@ -78,17 +79,77 @@ func SendBatches(ctx context.Context, api ImportAPI, vaultID, jobID, policy stri
 	if sleep == nil {
 		sleep = RealSleep
 	}
-	for _, b := range split(items) {
-		if err := sendOne(ctx, api, vaultID, jobID, policy, dry, b, sleep, onBatch); err != nil {
+	batches := split(items)
+	workers := Concurrency
+	if workers < 1 {
+		workers = 1
+	}
+	if workers > len(batches) {
+		workers = len(batches)
+	}
+	// Requests run in parallel; onBatch (job bookkeeping and the job-file
+	// write) is serialised, so the file has a single writer.
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var (
+		mu       sync.Mutex
+		wg       sync.WaitGroup
+		firstErr error
+		next     int
+	)
+	fail := func(err error) {
+		mu.Lock()
+		if firstErr == nil {
+			firstErr = err
+		}
+		mu.Unlock()
+		cancel()
+	}
+	locked := func(b []Item, r *account.ImportResponse) error {
+		mu.Lock()
+		defer mu.Unlock()
+		if firstErr != nil {
+			// Another batch already aborted the run: leave this one
+			// pending; a resume replays it (idempotent keys).
+			return firstErr
+		}
+		if err := onBatch(b, r); err != nil {
+			firstErr = err
+			cancel()
 			return err
 		}
+		return nil
 	}
-	return nil
+	for w := 0; w < workers; w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for {
+				mu.Lock()
+				if firstErr != nil || next >= len(batches) {
+					mu.Unlock()
+					return
+				}
+				b := batches[next]
+				next++
+				mu.Unlock()
+				if err := sendOne(ctx, api, vaultID, jobID, policy, dry, b, sleep, locked); err != nil {
+					fail(err)
+					return
+				}
+			}
+		}()
+	}
+	wg.Wait()
+	return firstErr
 }
 
 // batchNotes is the notes-per-request cap (a var so tests and vectors can
 // force small batches).
 var batchNotes = MaxBatchNotes
+
+// Concurrency is the number of batches in flight (SPEC-LIVROS-SERVIDORES §2.3).
+var Concurrency = 4
 
 func split(items []Item) [][]Item {
 	var out [][]Item
