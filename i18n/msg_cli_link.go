@@ -41,14 +41,15 @@ const (
 	LinkDeclined     Key = "cli.link.declined"
 	LinkIDsWritten   Key = "cli.link.ids_written"
 
-	LinkDryCreate    Key = "cli.link.dry_create"
-	LinkDryMerge     Key = "cli.link.dry_merge"
-	LinkProgressNote Key = "cli.link.progress_note"
-	LinkProgressFile Key = "cli.link.progress_file"
-	LinkResuming     Key = "cli.link.resuming"
-	LinkCreated      Key = "cli.link.created"
-	LinkKeepServer   Key = "cli.link.keep_server"
-	LinkSeedMissed   Key = "cli.link.seed_missed"
+	LinkDryCreate     Key = "cli.link.dry_create"
+	LinkDryMerge      Key = "cli.link.dry_merge"
+	LinkProgressNote  Key = "cli.link.progress_note"
+	LinkProgressFile  Key = "cli.link.progress_file"
+	LinkResuming      Key = "cli.link.resuming"
+	LinkCreated       Key = "cli.link.created"
+	LinkKeepServer    Key = "cli.link.keep_server"
+	LinkKeepBothMoved Key = "cli.link.keep_both_moved"
+	LinkSeedMissed    Key = "cli.link.seed_missed"
 
 	LinkRepTitleDone Key = "cli.link.rep_title_done"
 	LinkRepTitleInc  Key = "cli.link.rep_title_inc"
@@ -111,14 +112,15 @@ func init() {
 		LinkDeclined:     {"Nada foi enviado.\n", "Nothing was uploaded.\n"},
 		LinkIDsWritten:   {"  id gravado em %d nota(s).\n", "  id written into %d note(s).\n"},
 
-		LinkDryCreate:    {"Simulação: criaria o livro %q com %d nota(s)/canvas e %d anexo(s) (%d bytes). Nada foi enviado.\n", "Dry run: would create book %q with %d note(s)/canvas(es) and %d attachment(s) (%d bytes). Nothing was sent.\n"},
-		LinkDryMerge:     {"Simulação: %d nota(s) novas ou idênticas, %d conflito(s). Nada foi gravado no servidor.\n", "Dry run: %d new or identical note(s), %d conflict(s). Nothing was written on the server.\n"},
-		LinkProgressNote: {"  notas %d/%d, %d byte(s) enviados\n", "  notes %d/%d, %d byte(s) sent\n"},
-		LinkProgressFile: {"  anexos %d/%d\n", "  attachments %d/%d\n"},
-		LinkResuming:     {"Retomando o job %s: %d arquivo(s) pendente(s).\n", "Resuming job %s: %d file(s) pending.\n"},
-		LinkCreated:      {"Livro %q criado no servidor.\n", "Book %q created on the server.\n"},
-		LinkKeepServer:   {"  mantida a versão do servidor em %s (a sua foi guardada em %s)\n", "  kept the server version of %s (yours was saved at %s)\n"},
-		LinkSeedMissed:   {"  %d nota(s) sem base de sync; o primeiro 'lumi vault sync' a recria.\n", "  %d note(s) without a sync base; the first 'lumi vault sync' recreates it.\n"},
+		LinkDryCreate:     {"Simulação: criaria o livro %q com %d nota(s)/canvas e %d anexo(s) (%d bytes). Nada foi enviado.\n", "Dry run: would create book %q with %d note(s)/canvas(es) and %d attachment(s) (%d bytes). Nothing was sent.\n"},
+		LinkDryMerge:      {"Simulação: %d nota(s) novas ou idênticas, %d conflito(s). Nada foi gravado no servidor.\n", "Dry run: %d new or identical note(s), %d conflict(s). Nothing was written on the server.\n"},
+		LinkProgressNote:  {"  notas %d/%d, %d byte(s) enviados\n", "  notes %d/%d, %d byte(s) sent\n"},
+		LinkProgressFile:  {"  anexos %d/%d\n", "  attachments %d/%d\n"},
+		LinkResuming:      {"Retomando o job %s: %d arquivo(s) pendente(s).\n", "Resuming job %s: %d file(s) pending.\n"},
+		LinkCreated:       {"Livro %q criado no servidor.\n", "Book %q created on the server.\n"},
+		LinkKeepBothMoved: {"  mantidas as duas versões: o seu %s agora é %s (o do servidor ocupa o caminho original)\n", "  kept both versions: your %s is now %s (the server's takes the original path)\n"},
+		LinkKeepServer:    {"  mantida a versão do servidor em %s (a sua foi guardada em %s)\n", "  kept the server version of %s (yours was saved at %s)\n"},
+		LinkSeedMissed:    {"  %d nota(s) sem base de sync; o primeiro 'lumi vault sync' a recria.\n", "  %d note(s) without a sync base; the first 'lumi vault sync' recreates it.\n"},
 
 		LinkRepTitleDone: {"Livro %q ligado a %s@%s (livro %s).\n", "Book %q linked to %s@%s (vault %s).\n"},
 		LinkRepTitleInc:  {"Subida incompleta: o livro %q está ligado a %s@%s (livro %s), mas há arquivos pendentes ou com erro.\n", "Incomplete upload: book %q is bound to %s@%s (vault %s), but some files are pending or failed.\n"},

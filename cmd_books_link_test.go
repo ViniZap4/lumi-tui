@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vinizap/lumi/tui-client/account"
+	"github.com/vinizap/lumi/tui-client/bookclone"
 	"github.com/vinizap/lumi/tui-client/booklink"
 	"github.com/vinizap/lumi/tui-client/books"
 	"github.com/vinizap/lumi/tui-client/feed"
@@ -38,6 +40,11 @@ func linkEnv(t *testing.T) (home string, srv *fakeimport.Server, input func(stri
 	linkSleep = func(context.Context, time.Duration) error { return nil }
 	linkStdin = strings.NewReader("")
 	linkAfterBatch = nil
+	// Crash points and backoff counts are defined for a serial sender; the
+	// parallel sender is covered in package booklink.
+	oldConc := booklink.Concurrency
+	booklink.Concurrency = 1
+	t.Cleanup(func() { booklink.Concurrency = oldConc })
 	t.Cleanup(func() { linkStdin, linkInteractive, linkSleep, linkAfterBatch = oldIn, oldTTY, oldSleep, oldAfter })
 	return home, srv, func(s string) {
 		linkStdin = strings.NewReader(s)
@@ -404,4 +411,44 @@ func TestBooksLinkFlagErrors(t *testing.T) {
 		t.Fatalf("legacy link: %d %s", code, errs)
 	}
 	var _ = books.KindLocal
+}
+
+// After keep_both the folder mirrors the server (local text at the
+// "(importado)" path, the server's note at the original path) and the
+// first sync of every file is a no-op: no .conflict- copy, nothing lost.
+func TestBooksLinkKeepBothThenSyncMakesNoConflictCopy(t *testing.T) {
+	home, srv, _ := linkEnv(t)
+	dir := filepath.Join(home, "kb")
+	writeFile(t, dir, "a.md", "---\nid: a\n---\n\nlocal a\n")
+	srv.AddVault(mergeVault, "Shared")
+	srv.AddNote("a.md", "---\nid: a\n---\n\nserver a\n")
+	if code, out, errs := link(t, dir, "--server", srv.URL, "--into", "shared", "--yes"); code != 0 {
+		t.Fatalf("exit %d %s %s", code, out, errs)
+	}
+	mine, err := os.ReadFile(filepath.Join(dir, "a (importado).md"))
+	if err != nil || !strings.Contains(string(mine), "local a") {
+		t.Fatalf("local text lost: %v %s", err, mine)
+	}
+	theirs, err := os.ReadFile(filepath.Join(dir, "a.md"))
+	if err != nil || !strings.Contains(string(theirs), "server a") {
+		t.Fatalf("server note not pulled: %v %s", err, theirs)
+	}
+
+	client, _ := account.NewClient(srv.URL)
+	client.SetToken("tok")
+	reg := loadTestBooks(t)
+	syncer, _ := bookclone.SyncerFor(client, srv.URL, mergeVault, dir, reg)
+	for _, f := range []string{"a.md", "a (importado).md"} {
+		if res, err := syncer.SyncNote(context.Background(), filepath.Join(dir, f)); err != nil {
+			t.Fatalf("sync %s: %v", f, err)
+		} else if res.Outcome == feed.PushConflict {
+			t.Fatalf("sync %s conflicted: %+v", f, res)
+		}
+	}
+	if copies, _ := filepath.Glob(filepath.Join(dir, "*.conflict-*")); len(copies) != 0 {
+		t.Fatalf("conflict copies: %v", copies)
+	}
+	if n := srv.Note("a"); n == nil || !strings.Contains(n.Body, "server a") {
+		t.Fatalf("server note changed: %+v", n)
+	}
 }

@@ -380,6 +380,20 @@ func WithID(content, id string) string {
 	return "---" + nl + "id: " + id + nl + "---" + nl + nl + content
 }
 
+var idLineRE = regexp.MustCompile(`(?m)^id:[^\r\n]*`)
+
+// SetID is WithID that replaces an existing frontmatter `id:` line.
+func SetID(content, id string) string {
+	fm := frontmatter(content)
+	if fm != "" {
+		start := strings.Index(content, "\n") + 1
+		if loc := idLineRE.FindStringIndex(fm); loc != nil {
+			return content[:start+loc[0]] + "id: " + id + content[start+loc[1]:]
+		}
+	}
+	return WithID(content, id)
+}
+
 func sensitiveHint(rel, content string) bool {
 	if sensitiveRE.MatchString(rel) {
 		return true

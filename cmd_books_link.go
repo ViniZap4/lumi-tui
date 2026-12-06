@@ -572,6 +572,12 @@ func (r *linkRun) finish(job *booklink.Job, name string) int {
 		if !e.IsNote() || (e.State != booklink.StateSent && e.State != booklink.StateExists) || e.ServerID == "" {
 			continue
 		}
+		if e.Resolved == booklink.KeepBoth && e.ServerPath != "" && e.ServerPath != e.Path {
+			if !r.settleKeepBoth(e, vault, syncer) {
+				missed++
+			}
+			continue
+		}
 		if (e.ServerPath != "" && e.ServerPath != e.Path) || e.Resolved == booklink.KeepBoth {
 			continue
 		}
@@ -616,6 +622,67 @@ func (r *linkRun) finish(job *booklink.Job, name string) int {
 		return 2
 	}
 	return 0
+}
+
+// settleKeepBoth makes the folder match what keep_both left on the server
+// (SPEC-LIVROS-SERVIDORES §2.5): the server keeps its own note at the
+// conflicting path and holds the local text as a new note at
+// "<stem> (importado).md". The local file moves to that path (never
+// deleted, content intact) and takes that note's id; the server's original
+// is pulled into the freed path. Both are recorded as synced, so the first
+// sync neither conflicts nor writes a .conflict- copy. When the folder
+// does not allow it (the copy's path is taken locally) nothing is moved
+// and the caller counts the entry as not seeded.
+func (r *linkRun) settleKeepBoth(e *booklink.Entry, vault string, syncer *feed.Syncer) bool {
+	src := filepath.Join(r.abs, filepath.FromSlash(e.Path))
+	dest := filepath.Join(r.abs, filepath.FromSlash(e.ServerPath))
+	if rel, err := filepath.Rel(r.abs, dest); err != nil || strings.HasPrefix(rel, "..") {
+		return false
+	}
+	if _, err := os.Lstat(dest); err == nil {
+		return false
+	}
+	data, err := os.ReadFile(src)
+	if err != nil {
+		return false
+	}
+	snap, err := r.client.GetNoteSnapshot(r.ctx, vault, e.ServerID)
+	if err != nil {
+		return false
+	}
+	text := string(data)
+	if !strings.HasSuffix(e.Path, ".canvas") {
+		text = booklink.SetID(text, e.ServerID)
+	}
+	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
+		return false
+	}
+	if err := os.WriteFile(dest, []byte(text), 0o644); err != nil {
+		return false
+	}
+	local, _ := filesystem.ReadNote(dest)
+	if local == nil || strings.TrimSpace(snap.Text) != strings.TrimSpace(local.Content) {
+		_ = os.Remove(dest) // the original is untouched
+		return false
+	}
+	if err := os.Remove(src); err != nil {
+		_ = os.Remove(dest)
+		return false
+	}
+	if syncer.Record(e.ServerID, dest, snap) != nil {
+		return false
+	}
+	fmt.Fprintf(r.say, i18n.T(i18n.LinkKeepBothMoved), e.Path, e.ServerPath)
+	if e.Conflict == nil || e.Conflict.OtherNoteID == "" {
+		return true // the next sync pulls the server's note into the free path
+	}
+	rn := account.RemoteNote{ID: e.Conflict.OtherNoteID, Path: e.Conflict.OtherPath}
+	if _, wrote, err := bookclone.DownloadNote(r.ctx, r.client, vault, rn, r.abs, false); err == nil && wrote {
+		if s2, err := r.client.GetNoteSnapshot(r.ctx, vault, rn.ID); err == nil {
+			_ = syncer.Record(rn.ID, filepath.Join(r.abs, filepath.FromSlash(rn.Path)), s2)
+		}
+	}
+	return true
 }
 
 // takeServer replaces the local file with the server's text, keeping the
