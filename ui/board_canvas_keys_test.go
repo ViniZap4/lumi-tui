@@ -217,3 +217,24 @@ func TestBoardCanvasNoColor(t *testing.T) {
 		t.Fatal("board under NO_COLOR")
 	}
 }
+
+// One j / l moves exactly one card / lane.
+func TestBoardStepIsOne(t *testing.T) {
+	dir := richVault(t)
+	m := openNamed(t, sizedModel(t, dir, 120, 30), "Sprint")
+	p := m.ws.focus
+	b := p.board()
+	if len(b.Columns) < 2 {
+		t.Skip("needs two lanes")
+	}
+	c0 := p.cardIndex(b)
+	m = keys(t, m, "j")
+	if c1 := p.cardIndex(p.board()); c1 != c0+1 && len(b.Columns[p.bcol].Cards) > c0+1 {
+		t.Fatalf("j: %d -> %d", c0, c1)
+	}
+	l0 := p.bcol
+	m = keys(t, m, "l")
+	if p.bcol != l0+1 {
+		t.Fatalf("l: %d -> %d", l0, p.bcol)
+	}
+}
