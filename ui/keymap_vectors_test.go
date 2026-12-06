@@ -50,13 +50,6 @@ type kmExpect struct {
 }
 
 // kmVectors is spec/vectors/keymap.
-// home3Superseded are the HOME2 vectors in spec/ that HOME3 (SPEC-PARTE2 §2.1) removed
-// or changed; they leave this list when spec/vectors/keymap is regenerated.
-var home3Superseded = map[string]bool{
-	"km.home._3c_Tab_3e_": true, "km.home._3c_S_2d_Tab_3e_": true, "km.home.b": true, "km.home.gS": true,
-	"km.home.x": true, "km.home.o": true,
-}
-
 func kmVectors(t *testing.T) string {
 	t.Helper()
 	cands := []string{"../spec/vectors/keymap", "../../spec/vectors/keymap"}
@@ -112,7 +105,7 @@ func TestKeymapVectors(t *testing.T) {
 	var failures []string
 	for _, c := range file.Cases {
 		runs, gating := c.forTUI()
-		if !runs || home3Superseded[c.ID] {
+		if !runs {
 			continue
 		}
 		if err := json.Unmarshal(c.RawExpect, &c.expect); err != nil {
@@ -704,6 +697,9 @@ var kmChecks = map[string]kmCheckFn{
 	"home.open": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
 		return want(a.viewMode == ViewStart, "not at Início")
 	},
+	"books.create": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		return want(m.showInput && m.inputMode == "newbook", "no new-book prompt")
+	},
 	"agenda.open": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
 		return want(kmCal(m) != nil && kmCal(m).mode == calAgenda, "no agenda")
 	},
@@ -840,6 +836,10 @@ var kmChecks = map[string]kmCheckFn{
 	},
 	"explorer.open.split": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
 		// with no note open yet the note opens in the one pane
+		if b.ctx == "home" {
+			// HOME3: a split of the book's last note, else it opens like Enter
+			return want(a.panes > b.panes || m.SwitchTarget() != "" || a.viewMode != ViewStart, "Início o did nothing")
+		}
 		return want(a.panes > b.panes || m.SwitchTarget() != "", "no split (%d panes)", a.panes)
 	},
 	"explorer.history.back":    func(c kmCase, fx kmFix, b, a kmSnap, m Model) string { return want(a.dir != b.dir, "no history step") },
