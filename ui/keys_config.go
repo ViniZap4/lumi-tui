@@ -8,9 +8,11 @@ package ui
 // it. Names and values follow web Configurações and Mac Preferences where
 // the clients share a setting (DESIGN-LANGUAGE §12, SPEC-PARTE2).
 //
-// Keys: j k move · Tab ⇧Tab or 1–9 change section · h l change the value
-// · space ⏎ toggle or edit · r restore the default · / filter every
-// setting · q Esc , close.
+// Keys (SPEC-KEYMAP §4.7, `settings` context; see settings_screen.go):
+// j k (counts) gg G ⌃d ⌃u move · h back to the sections · l ⏎ change ·
+// / search, n N step · u ⌃r undo/redo · R reset (asks first) · Tab scope ·
+// Esc back · `Space Space` palette · ? keys. The rows are the registry's
+// (settings/registry.yaml), in its section order.
 
 import (
 	"errors"
@@ -20,7 +22,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"unicode"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/glamour"
@@ -38,87 +39,8 @@ import (
 // it from its link-time Version).
 var AppVersion = "dev"
 
-type settingsSection struct {
-	id    string
-	label i18n.Key
-}
-
-// settingsSections are the sections, in order (1–9 jump to them).
-var settingsSections = []settingsSection{
-	{"geral", i18n.SetSecGeneral},
-	{"aparencia", i18n.SetSecAppearance},
-	{"editor", i18n.SetSecEditor},
-	{"leitura", i18n.SetSecReading},
-	{"teclado", i18n.SetSecKeyboard},
-	{"livros", i18n.SetSecBooks},
-	{"sync", i18n.SetSecSync},
-	{"ia", i18n.SetSecAI},
-	{"sobre", i18n.SetSecAbout},
-}
-
-// settingsState is the screen's own state.
-type settingsState struct {
-	filter    string
-	filtering bool // typing the filter
-	editing   bool // typing a value (ConfigInput / ConfigNumber)
-	edit      string
-	editErr   string
-	flash     string // "salvo · Tema escuro: nord"
-	flashErr  bool
-}
-
 // settingsReloadMsg comes back after $EDITOR closes on a settings file.
 type settingsReloadMsg struct{ err error }
-
-// enterConfig sets up the config view and transitions to it.
-func (m *Model) enterConfig() { m.enterConfigAt("") }
-
-// enterConfigAt opens settings on a section (`:settings ia`); "" or an
-// unknown name opens the first one.
-func (m *Model) enterConfigAt(section string) {
-	cfg := config.Load()
-	m.configCfg = cfg
-	m.set = settingsState{}
-	m.overlayBeforeConfig = m.floatExp
-	if m.floatExp {
-		m.closeOverlay()
-	}
-	if m.start != nil {
-		m.start.beforeConfig = m.viewMode == ViewStart
-	}
-	m.viewMode = ViewConfig
-	m.configItems = m.buildConfigItems(cfg)
-	m.configCursor = 0
-	if id := settingsSectionID(section); id != "" {
-		m.configCursor = m.firstInSection(id)
-	}
-}
-
-// settingsSectionID resolves a section name typed after :settings.
-func settingsSectionID(name string) string {
-	n := foldPT(strings.TrimSpace(name))
-	if n == "" {
-		return ""
-	}
-	for _, s := range settingsSections {
-		if strings.HasPrefix(foldPT(s.id), n) || strings.HasPrefix(foldPT(i18n.TIn(i18n.PtBR, s.label)), n) || strings.HasPrefix(foldPT(i18n.TIn(i18n.En, s.label)), n) {
-			return s.id
-		}
-	}
-	switch n {
-	case "ai":
-		return "ia"
-	case "vim", "keys", "teclas":
-		return "teclado"
-	case "theme", "tema", "appearance":
-		return "aparencia"
-	case "accounts", "contas", "books":
-		return "livros"
-	case "about":
-		return "sobre"
-	}
-	return ""
-}
 
 // onOffLabels are a toggle's value names in the current language.
 func onOffLabels() map[string]string {
@@ -222,6 +144,9 @@ func (m Model) buildConfigItems(cfg *config.Config) []ConfigItem {
 		toggle("editor", "autosave", i18n.T(i18n.SetAutosave), cfg.Autosave, d.Autosave,
 			i18n.T(i18n.SetAutosaveDesc),
 			"autosave save"),
+		{Section: "editor", Kind: ConfigNumber, Key: "autosave_ms", Label: "autosave",
+			Value: strconv.Itoa(cfg.AutosaveMs), Default: strconv.Itoa(d.AutosaveMs), Min: 200, Max: 10000, Step: 100, Unit: "ms",
+			Desc: i18n.T(i18n.SetAutosaveMsDesc), Keywords: "autosave delay interval ms"},
 		toggle("editor", "clipboard_sync", i18n.T(i18n.SetClipboard), cfg.ClipboardSync, d.ClipboardSync,
 			i18n.T(i18n.SetClipboardDesc),
 			"yank clipboard copy"),
@@ -308,7 +233,7 @@ func (m Model) buildConfigItems(cfg *config.Config) []ConfigItem {
 			Desc:     i18n.T(i18n.SetConfigFileDesc),
 			Keywords: "config yaml file edit"},
 	)
-	return items
+	return m.decorateItems(items)
 }
 
 // bookSettingsItems is "Livros e contas": accounts, where clones go, and
@@ -317,6 +242,12 @@ func (m Model) bookSettingsItems(cfg *config.Config, d *config.Config) []ConfigI
 	items := []ConfigItem{
 		{Section: "livros", Kind: ConfigAction, Key: "accounts", Label: i18n.T(i18n.SetAccounts),
 			Desc: i18n.T(i18n.SetAccountsDesc), Keywords: "accounts servers login sign in contas"},
+		{Section: "livros", Kind: ConfigCycle, Key: "preview_lines", Label: "preview",
+			Value: strconv.Itoa(cfg.PreviewLines), Default: strconv.Itoa(d.PreviewLines), Options: []string{"5", "10", "15", "20"},
+			Desc: i18n.T(i18n.SetPreviewLinesDesc), Keywords: "preview lines explorer"},
+		{Section: "livros", Kind: ConfigInput, Key: "web_origins", Label: "web",
+			Value: cfg.WebOriginsText(), Default: d.WebOriginsText(),
+			Desc: i18n.T(i18n.SetWebOriginsDesc), Keywords: "web origin server url lumi open"},
 		{Section: "livros", Kind: ConfigInput, Key: "books_dir", Label: i18n.T(i18n.SetBooksDir),
 			Value: cfg.BooksDir, Default: d.BooksDir,
 			Desc:     i18n.T(i18n.SetBooksDirDesc),
@@ -478,109 +409,6 @@ func colorProfileName() string {
 
 // --- navigation -------------------------------------------------------
 
-// settingsVisible is the rows the right pane lists: the cursor's section,
-// or every match of the filter.
-func (m Model) settingsVisible() []int {
-	var out []int
-	if q := foldPT(strings.TrimSpace(m.set.filter)); q != "" {
-		words := strings.Fields(q)
-		for i, it := range m.configItems {
-			// every typed word starts a word of the row ("vim" finds
-			// vimrc, not moVIMento)
-			hay := strings.FieldsFunc(foldPT(it.Label+" "+it.Desc+" "+it.Keywords+" "+it.Key+" "+sectionLabel(it.Section)+" "+it.display()),
-				func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
-			ok := true
-			for _, w := range words {
-				found := false
-				for _, h := range hay {
-					if strings.HasPrefix(h, w) {
-						found = true
-						break
-					}
-				}
-				if !found {
-					ok = false
-					break
-				}
-			}
-			if ok {
-				out = append(out, i)
-			}
-		}
-		return out
-	}
-	sec := m.settingsSection()
-	for i, it := range m.configItems {
-		if it.Section == sec {
-			out = append(out, i)
-		}
-	}
-	return out
-}
-
-func sectionLabel(id string) string {
-	for _, s := range settingsSections {
-		if s.id == id {
-			return i18n.T(s.label)
-		}
-	}
-	return id
-}
-
-// settingsSection is the section of the focused row.
-func (m Model) settingsSection() string {
-	if m.configCursor >= 0 && m.configCursor < len(m.configItems) {
-		return m.configItems[m.configCursor].Section
-	}
-	return settingsSections[0].id
-}
-
-func (m Model) firstInSection(id string) int {
-	for i, it := range m.configItems {
-		if it.Section == id {
-			return i
-		}
-	}
-	return 0
-}
-
-// settingsJump moves to the next/previous section that has rows.
-func (m *Model) settingsJump(dir int) {
-	cur := 0
-	for i, s := range settingsSections {
-		if s.id == m.settingsSection() {
-			cur = i
-		}
-	}
-	n := len(settingsSections)
-	for step := 1; step <= n; step++ {
-		id := settingsSections[((cur+dir*step)%n+n)%n].id
-		if i := m.firstInSection(id); m.configItems[i].Section == id {
-			m.configCursor = i
-			return
-		}
-	}
-}
-
-// settingsMove moves the cursor by dir rows: across sections without a
-// filter, among the matches with one.
-func (m *Model) settingsMove(dir int) {
-	if m.set.filter == "" {
-		m.configCursor = clamp(m.configCursor+dir, 0, len(m.configItems)-1)
-		return
-	}
-	vis := m.settingsVisible()
-	if len(vis) == 0 {
-		return
-	}
-	pos := indexOf(vis, m.configCursor)
-	if pos < 0 {
-		m.configCursor = vis[0]
-		return
-	}
-	m.configCursor = vis[clamp(pos+dir, 0, len(vis)-1)]
-}
-
 func indexOf(xs []int, v int) int {
 	for i, x := range xs {
 		if x == v {
@@ -589,10 +417,6 @@ func indexOf(xs []int, v int) int {
 	}
 	return -1
 }
-
-// configMoveDown / configMoveUp are the mouse wheel.
-func (m *Model) configMoveDown() { m.settingsMove(1) }
-func (m *Model) configMoveUp()   { m.settingsMove(-1) }
 
 // closeConfig leaves settings for wherever they were opened from.
 func (m Model) closeConfig() (tea.Model, tea.Cmd) {
@@ -612,67 +436,6 @@ func (m Model) closeConfig() (tea.Model, tea.Cmd) {
 	return m, tea.Batch(m.loadItems, m.shapeCmd())
 }
 
-func (m Model) updateConfig(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	key := msg.String()
-	if key == "ctrl+c" {
-		return m, tea.Quit
-	}
-	if m.set.editing {
-		return m.updateSettingsEdit(msg)
-	}
-	if m.set.filtering {
-		return m.updateSettingsFilter(msg)
-	}
-	// any key but a value change clears the "salvo" line
-	m.set.flash, m.set.flashErr = "", false
-	switch key {
-	case "esc":
-		if m.set.filter != "" {
-			m.set.filter = ""
-			return m, nil
-		}
-		return m.closeConfig()
-	case ",", "q":
-		return m.closeConfig()
-	case "/":
-		m.set.filtering = true
-		return m, nil
-	case "g", "home":
-		if vis := m.settingsVisible(); len(vis) > 0 {
-			m.configCursor = vis[0]
-		}
-	case "G", "end":
-		if vis := m.settingsVisible(); len(vis) > 0 {
-			m.configCursor = vis[len(vis)-1]
-		}
-	case "j", "down":
-		m.settingsMove(1)
-	case "k", "up":
-		m.settingsMove(-1)
-	case "tab", "J", "ctrl+n":
-		m.set.filter = ""
-		m.settingsJump(1)
-	case "shift+tab", "K", "ctrl+p":
-		m.set.filter = ""
-		m.settingsJump(-1)
-	case "1", "2", "3", "4", "5", "6", "7", "8", "9":
-		i := int(key[0] - '1')
-		if i < len(settingsSections) {
-			m.set.filter = ""
-			m.configCursor = m.firstInSection(settingsSections[i].id)
-		}
-	case "l", "right":
-		return m.settingsChange(1, false)
-	case "h", "left":
-		return m.settingsChange(-1, false)
-	case " ", "enter":
-		return m.settingsChange(1, true)
-	case "r":
-		return m.settingsReset()
-	}
-	return m, nil
-}
-
 // updateSettingsFilter is typing after `/`: ⏎ keeps the filter and goes
 // back to the rows, Esc drops it.
 func (m Model) updateSettingsFilter(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
@@ -682,10 +445,10 @@ func (m Model) updateSettingsFilter(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "enter":
 		m.set.filtering = false
 	case "down", "ctrl+n", "ctrl+j":
-		m.settingsMove(1)
+		m.settingsMoveBy(1)
 		return m, nil
 	case "up", "ctrl+p", "ctrl+k":
-		m.settingsMove(-1)
+		m.settingsMoveBy(-1)
 		return m, nil
 	case "backspace":
 		if r := []rune(m.set.filter); len(r) > 0 {
@@ -745,86 +508,6 @@ func (m Model) updateSettingsEdit(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 	m.set.editErr = ""
 	return m, nil
-}
-
-// settingsChange is h/l (dir ∓1) and space/⏎ (activate) on the row.
-func (m Model) settingsChange(dir int, activate bool) (tea.Model, tea.Cmd) {
-	if m.configCursor >= len(m.configItems) || (m.set.filter != "" && indexOf(m.settingsVisible(), m.configCursor) < 0) {
-		return m, nil
-	}
-	it := m.configItems[m.configCursor]
-	switch it.Kind {
-	case ConfigCycle, ConfigToggle:
-		return m.settingsApply(cycleOption(it.Options, it.Value, dir), i18n.T(i18n.SetSaved))
-	case ConfigNumber:
-		if activate {
-			m.set.editing, m.set.edit = true, it.Value
-			return m, nil
-		}
-		n, _ := strconv.Atoi(it.Value)
-		n = clamp(n+dir*it.Step, it.Min, it.Max)
-		if strconv.Itoa(n) == it.Value {
-			return m, nil
-		}
-		return m.settingsApply(strconv.Itoa(n), i18n.T(i18n.SetSaved))
-	case ConfigInput:
-		if dir < 0 {
-			return m, nil
-		}
-		m.set.editing, m.set.edit = true, it.Value
-		return m, nil
-	case ConfigAction:
-		if dir < 0 {
-			return m, nil
-		}
-		return m.settingsAction(it.Key)
-	}
-	return m, nil
-}
-
-// settingsReset is `r`: the focused setting back to its default.
-func (m Model) settingsReset() (tea.Model, tea.Cmd) {
-	if m.configCursor >= len(m.configItems) {
-		return m, nil
-	}
-	it := m.configItems[m.configCursor]
-	switch it.Kind {
-	case ConfigAction, ConfigInfo, ConfigHeader:
-		m.set.flash = i18n.T(i18n.SetNoDefault)
-		return m, nil
-	}
-	if it.Value == it.Default {
-		m.set.flash = i18n.T(i18n.SetAlreadyDefault)
-		return m, nil
-	}
-	return m.settingsApply(it.Default, i18n.T(i18n.SetDefaultRestored))
-}
-
-// settingsApply stores v in the focused row, saves and confirms.
-func (m Model) settingsApply(v, verb string) (tea.Model, tea.Cmd) {
-	it := &m.configItems[m.configCursor]
-	it.Value = v
-	key, label := it.Key, it.Label
-	shown := it.display()
-	cmd, err := m.applyConfigChange(key, v)
-	if key == "theme_mode" || key == "vimrc" || key == "language" {
-		// the theme lists / vimrc summary follow the change
-		cur := m.configCursor
-		m.configItems = m.buildConfigItems(m.configCfg)
-		m.configCursor = clamp(cur, 0, len(m.configItems)-1)
-	}
-	if err != nil {
-		m.set.flash, m.set.flashErr = i18n.T(i18n.SetSaveFailed)+err.Error(), true
-		return m, cmd
-	}
-	if key == "language" {
-		// the whole screen speaks the new language: so does the flash
-		it := m.configItems[m.configCursor]
-		label, shown = it.Label, it.display()
-		verb = i18n.T(i18n.SetSaved)
-	}
-	m.set.flash = verb + " · " + label + ": " + shown
-	return m, cmd
 }
 
 // display is the value as the screen shows it.
@@ -1058,6 +741,16 @@ func (m *Model) applyConfigChange(key, value string) (tea.Cmd, error) {
 		cfg.OnLaunch = value
 	case "on_book_open":
 		cfg.OnBookOpen = value
+	case "autosave_ms":
+		if n, err := strconv.Atoi(value); err == nil && n >= 200 && n <= 10000 {
+			cfg.AutosaveMs = n
+		}
+	case "preview_lines":
+		if n, err := strconv.Atoi(value); err == nil {
+			cfg.PreviewLines = n
+		}
+	case "web_origins":
+		cfg.SetWebOriginsText(value)
 	case "books_dir":
 		if v := strings.TrimSpace(value); v != "" && !strings.Contains(v, "..") {
 			cfg.BooksDir = strings.TrimRight(v, "/")

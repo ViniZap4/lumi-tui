@@ -1,0 +1,30 @@
+ ◫ 002  this device ▫ ▾
+ Settings                                                                                  / filter
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  General             │ Editor · 1
+  Appearance          │
+▌ Editor · 1          │   Vim mode               built-in (vim)  default
+  Keyboard            │     Use vim keys in the editor.
+  Books               │   Escape sequences       none  default
+  Accounts & servers  │     Keys that leave insert mode.
+  AI                  │   Sequence timeout (ms)  200 ms  default
+  Sync                │     Window to complete the sequence.
+  About               │   Line numbers           ○ off  default
+                      │     Show line numbers.
+                      │   vimrc                  open ›
+                      │     Safe .vimrc applied to vim.
+                      │   Apply vimrc            ● on  default
+                      │     Turns the safe .vimrc on or off.
+                      │   External editor        nvim  default
+                      │     External editor command.
+                      │ ▸•Autosave               ○ off  device
+                      │     Save without asking.
+                      │   Autosave delay (ms)    1000 ms  default
+                      │
+                      │ ────────────────────────────────────────────────────────────────────────────
+                      │ The built-in editor saves about 1 s after the last key. Off: save with :w.
+                      │ default: on · • changed, R restores
+                      │ Reset “Autosave” to its default?  y confirms · n cancels
+                      │
+ y ⏎ reset   n Esc cancel
+ SETTINGS                                                                                     local

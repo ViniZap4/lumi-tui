@@ -23,6 +23,7 @@ const (
 	palCommand paletteKind = iota
 	palBook
 	palNote
+	palSetting // "Ajustes: <label>" (SPEC-SETTINGS §7.9)
 )
 
 type paletteEntry struct {
@@ -141,6 +142,7 @@ func (m Model) paletteResults() []paletteEntry {
 			}
 		}
 		all = append(all, m.paletteNotes...)
+		all = append(all, m.paletteSettings...)
 	}
 	var out []paletteEntry
 	for _, e := range all {
@@ -172,6 +174,7 @@ func (m *Model) openPalette(prefix string) {
 	m.showPalette = true
 	m.paletteQuery = prefix
 	m.paletteCursor = 0
+	m.paletteSettings = m.settingsPaletteEntries()
 	if prefix == "" {
 		m.paletteNotes = collectNotes(m.rootDir)
 	}
@@ -229,6 +232,8 @@ func (m Model) runPaletteEntry(e paletteEntry) (tea.Model, tea.Cmd) {
 	case palBook:
 		i, _ := strconv.Atoi(e.id)
 		return m.switchToBook(i)
+	case palSetting:
+		return m.runSettingEntry(strings.TrimPrefix(e.id, "set:"))
 	case palNote:
 		dir := filepath.Dir(e.id)
 		cmd := m.navigateTo(dir, 0)
@@ -264,7 +269,7 @@ func (m Model) renderPalette() string {
 		start = m.paletteCursor - rows + 1
 	}
 	tagW := 4
-	for _, k := range []i18n.Key{i18n.PalTagCmd, i18n.PalTagBook, i18n.PalTagNote} {
+	for _, k := range []i18n.Key{i18n.PalTagCmd, i18n.PalTagBook, i18n.PalTagNote, i18n.PalTagSet} {
 		tagW = max(tagW, lipgloss.Width(i18n.T(k)))
 	}
 	if len(res) == 0 {
@@ -272,7 +277,7 @@ func (m Model) renderPalette() string {
 	}
 	for i := start; i < len(res) && i < start+rows; i++ {
 		e := res[i]
-		tag := padRight(i18n.T(map[paletteKind]i18n.Key{palCommand: i18n.PalTagCmd, palBook: i18n.PalTagBook, palNote: i18n.PalTagNote}[e.kind]), tagW)
+		tag := padRight(i18n.T(map[paletteKind]i18n.Key{palCommand: i18n.PalTagCmd, palBook: i18n.PalTagBook, palNote: i18n.PalTagNote, palSetting: i18n.PalTagSet}[e.kind]), tagW)
 		if e.kind == palNote {
 			tag = padRight(kindOf(e.id).glyph()+" ", tagW)
 		}

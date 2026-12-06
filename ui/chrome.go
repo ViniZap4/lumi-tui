@@ -89,6 +89,10 @@ func (m Model) legendContext() LegendContext {
 		return CtxSettingsEdit
 	case m.viewMode == ViewConfig && m.set.filtering:
 		return CtxSettingsFind
+	case m.viewMode == ViewConfig && m.set.stepper:
+		return CtxSettingsStep
+	case m.viewMode == ViewConfig && m.set.confirm != nil:
+		return CtxSettingsAsk
 	case m.viewMode == ViewConfig:
 		return CtxSettings
 	case m.bk != nil:
@@ -250,7 +254,7 @@ func (m Model) modeName() string {
 		return i18n.T(i18n.CoreModeHelp)
 	case CtxBooks, CtxDetails:
 		return i18n.T(i18n.CoreModeBooks)
-	case CtxSettings, CtxSettingsEdit, CtxSettingsFind:
+	case CtxSettings, CtxSettingsEdit, CtxSettingsFind, CtxSettingsStep, CtxSettingsAsk:
 		return i18n.T(i18n.CoreModeSettings)
 	case CtxReader:
 		return i18n.T(i18n.CoreModeRead)

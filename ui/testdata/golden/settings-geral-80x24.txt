@@ -1,24 +1,24 @@
  ◫ 002  este aparelho ▫ ▾
  Ajustes                                                              / filtrar
 ────────────────────────────────────────────────────────────────────────────────
-▌1 Geral            │ Geral
- 2 Aparência        │
- 3 Editor           │ ▸ Ao abrir o lumi    ‹ Início ›
- 4 Leitura          │   Ao abrir um livro  Raiz
- 5 Teclado e Vim    │   Idioma / Language  Automático
- 6 Livros e contas  │
- 7 Sincronização    │ ──────────────────────────────────────────────────────────
- 8 IA               │ O que lumi sem argumentos abre. Início mostra hoje, as
- 9 Sobre            │ notas recentes e os livros. Um link sempre abre a nota.
-                    │ padrão: Início
-                    │
-                    │
-                    │
-                    │
-                    │
-                    │
-                    │
-                    │
-                    │
- q fechar   j k mover   h l mudar   ⏎ alternar   / filtrar   r padrão   …
+▌ Geral               │ Geral
+  Aparência           │
+  Editor              │   Idioma             Automático  padrão
+  Teclado             │     Idioma da interface.
+  Livros              │   Abrir notas em     Leitura  padrão
+  Contas e servidores │     Modo ao abrir uma nota.
+  IA                  │   Ao abrir o app     Início  padrão
+  Sincronização       │     O que mostrar ao iniciar.
+  Sobre               │   Ao abrir um livro  Raiz  padrão
+                      │     Onde começar ao abrir um livro.
+                      │   Pasta dos livros   ~/lumi  padrão
+                      │     Onde propor novos livros clonados.
+                      │   Origens web          padrão
+                      │
+                      │ ────────────────────────────────────────────────────────
+                      │
+                      │
+                      │
+                      │
+ l alterar   u desfazer   R padrão   / buscar   Tab escopo   j k mover   …
  AJUSTES                                                                  local

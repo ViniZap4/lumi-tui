@@ -355,6 +355,15 @@ func kmSetup(t *testing.T, ctx string, state map[string]any) kmFix {
 				}
 			}
 		}
+	case "settings":
+		// the first sections' rows: General/Open notes in (an enum, not
+		// the language, so no case changes the UI language), rows above
+		// and below it
+		m.enterConfigAt("general.open-in")
+		if st, _ := state["stepper"].(bool); st {
+			m.enterConfigAt("editor.escape-timeout")
+			m = kmKeys(m, "l")
+		}
 	case "calendar":
 		open("Two")
 		m = kmKeys(m, " ", "d", "c")
@@ -408,6 +417,8 @@ func kmContextOf(m Model) string {
 		return "palette"
 	case m.bk != nil:
 		return "books"
+	case m.viewMode == ViewConfig:
+		return "settings"
 	case m.viewMode == ViewStart:
 		return "home"
 	case m.floatExp:
@@ -499,6 +510,10 @@ type kmSnap struct {
 	paletteCursor             int
 	acct                      bool
 	solo                      bool
+	setSec, setStep, setAsk   bool
+	setFilter                 bool
+	setLine                   int
+	setVal                    string
 }
 
 func kmSnapshot(m Model) kmSnap {
@@ -508,6 +523,21 @@ func kmSnapshot(m Model) kmSnap {
 		histFwd: len(m.histFwd), filter: m.filter, filterTyping: m.filterTyping, hidden: m.showHidden,
 		previewHidden: m.previewHidden, yanked: m.yanked != nil, popup: m.popup != nil, hover: m.hover != nil,
 		status: m.statusMsg, paletteCursor: m.paletteCursor, acct: m.acct != nil, solo: m.solo != nil}
+	if m.viewMode == ViewConfig {
+		s.setSec, s.setStep, s.setAsk, s.setFilter = m.set.secFocus, m.set.stepper, m.set.confirm != nil, m.set.filtering
+		s.setLine = m.configCursor
+		if m.set.secFocus {
+			s.setLine = 0
+			for i, id := range m.settingsSecIDs() {
+				if id == m.settingsSection() {
+					s.setLine = i
+				}
+			}
+		}
+		if m.configCursor >= 0 && m.configCursor < len(m.configItems) {
+			s.setVal = m.configItems[m.configCursor].Value
+		}
+	}
 	if m.bk != nil {
 		s.bkCursor = m.bk.cursor
 	}
@@ -548,6 +578,9 @@ func kmSnapshot(m Model) kmSnap {
 // kmPendingText is the TUI's pending chord in the vectors' notation
 // ("g", "3g", "Space P o", "d").
 func kmPendingText(m Model) string {
+	if m.viewMode == ViewConfig {
+		return m.set.count + m.set.prefix
+	}
 	if m.showPalette && m.paletteQuery != "" {
 		for seq := range leaderSequences {
 			if strings.HasPrefix(seq, m.paletteQuery) && seq != m.paletteQuery {
@@ -848,7 +881,37 @@ var kmChecks = map[string]kmCheckFn{
 		return want(a.dir == fx.root, "dir %s, want the root", a.dir)
 	},
 	"explorer.filter": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
-		return want(a.filterTyping || a.startTyping || (m.bk != nil && m.bk.typing) || (a.input && strings.HasSuffix(a.inputMode, "filter")), "no filter input")
+		return want(a.setFilter || a.filterTyping || a.startTyping || (m.bk != nil && m.bk.typing) || (a.input && strings.HasSuffix(a.inputMode, "filter")), "no filter input")
+	},
+	"settings.sections.focus": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		return want(a.setSec && !b.setSec, "the section list did not take the focus")
+	},
+	"settings.change": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		return want(a.setVal != b.setVal || (b.setSec && !a.setSec), "nothing changed (%q)", a.setVal)
+	},
+	"settings.step": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		bv, _ := strconv.Atoi(b.setVal)
+		av, _ := strconv.Atoi(a.setVal)
+		n := argN(c.expect.Args, 1)
+		if n > 0 {
+			return want(av > bv, "stepper %d → %d, want up", bv, av)
+		}
+		return want(av < bv, "stepper %d → %d, want down", bv, av)
+	},
+	"settings.undo": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		return want(a.setVal != b.setVal, "undo changed nothing")
+	},
+	"settings.redo": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		return want(a.setVal != b.setVal, "redo changed nothing")
+	},
+	"settings.reset": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		return want(a.setAsk, "no inline confirm")
+	},
+	"settings.scope": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		return want(m.set.flash != "", "no scope note")
+	},
+	"settings.back": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		return want(a.viewMode != ViewConfig, "the screen is still open")
 	},
 	"explorer.match.next": kmNoCrash,
 	"explorer.match.prev": kmNoCrash,
@@ -1140,6 +1203,8 @@ func kmLine(s kmSnap) int {
 		return s.edLine
 	case "books":
 		return s.bkCursor
+	case "settings":
+		return s.setLine
 	case "home":
 		return s.startSec*100 + s.startCur
 	case "board.read", "board.edit":
@@ -1269,9 +1334,19 @@ func kmPrep(t *testing.T, c kmCase, m Model) Model {
 			m = kmKeys(m, "G")
 		case "books", "home", "board.read", "board.edit", "project", "canvas.read", "palette":
 			m = kmKeys(m, "j", "j")
+		case "settings":
+			m = kmKeys(m, "G")
 		}
 	}
 	switch cmd {
+	case "settings.undo", "settings.reset":
+		if ctx == "settings" {
+			m = kmKeys(m, "l") // a change to undo / a non-default value to reset
+		}
+	case "settings.redo":
+		if ctx == "settings" {
+			m = kmKeys(m, "l", "u")
+		}
 	case "link.follow", "hover.open":
 		switch ctx {
 		case "reader":

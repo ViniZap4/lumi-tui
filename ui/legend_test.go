@@ -34,7 +34,7 @@ func TestLegendContexts(t *testing.T) {
 	first := map[LegendContext]string{
 		CtxFloat: "⏎", CtxReader: "h j k l", CtxReadVisual: "y", CtxSplitPre: "h j k l", CtxPreview: "j k", CtxParent: "j k",
 		CtxPrompt: "⏎", CtxConfirm: "y ⏎", CtxPalette: "↑ ↓ ⌃n ⌃p", CtxBooks: "j k",
-		CtxSettings: "q", CtxHelp: "j k", CtxVisual: "y", CtxHome: "-",
+		CtxSettings: "l", CtxHelp: "j k", CtxVisual: "y", CtxHome: "-",
 	}
 	for ctx, keys := range first {
 		got := legendFor(ctx, "")

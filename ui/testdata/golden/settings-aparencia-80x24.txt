@@ -1,24 +1,24 @@
  ◫ 002  este aparelho ▫ ▾
  Ajustes                                                              / filtrar
 ────────────────────────────────────────────────────────────────────────────────
- 1 Geral            │ Aparência
-▌2 Aparência        │
- 3 Editor           │ ▸ Tema                 ‹ automático ›
- 4 Leitura          │   Tema escuro          tokyo-night
- 5 Teclado e Vim    │   Tema claro           tokyo-day
- 6 Livros e contas  │   Fundo                automático
- 7 Sincronização    │   Movimento            completo
- 8 IA               │   Legenda de comandos  ● ligado
- 9 Sobre            │   Modo zen             ○ desligado
-                    │
-                    │ ──────────────────────────────────────────────────────────
-                    │ Automático segue o fundo do terminal: escuro usa o tema
-                    │ escuro, claro o tema claro.
-                    │ padrão: automático
-                    │
-                    │ Amostra ────────────────────────────────────────────────
-                    │
-                    │ Texto com negrito, itálico, código e um link.
-                    │
- q fechar   j k mover   h l mudar   ⏎ alternar   / filtrar   r padrão   …
+  Geral               │ Aparência
+▌ Aparência           │
+  Editor              │   Modo do tema       automático  padrão
+  Teclado             │     Escuro, claro ou automático.
+  Livros              │ ▸ Tema escuro        ‹ tokyo-night ›  padrão
+  Contas e servidores │     Tema usado no modo escuro.
+  IA                  │   Tema claro         tokyo-day  padrão
+  Sincronização       │     Tema usado no modo claro.
+  Sobre               │   Fundo              automático  padrão
+                      │     Preenche ou não o fundo do terminal.
+                      │   Reduzir movimento  completo  padrão
+                      │     Desliga animações.
+                      │   Modo zen           ○ desligado  padrão
+                      │
+                      │ ────────────────────────────────────────────────────────
+                      │ Usado no modo escuro. A tela muda enquanto você passa
+                      │ pelos temas; cada um fica salvo.
+                      │ padrão: tokyo-night
+                      │
+ l alterar   u desfazer   R padrão   / buscar   Tab escopo   j k mover   …
  AJUSTES                                                                  local

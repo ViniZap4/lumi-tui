@@ -42,12 +42,18 @@ const (
 
 // ConfigItem is one row of the settings screen.
 type ConfigItem struct {
-	Label   string
+	Label string
+	// ID is the registry id (settings/registry.yaml) of the row, "" for the
+	// rows the registry does not hold (this book, sync state, about).
+	ID string
+	// Help is the one-line help drawn under the row (the registry's, in
+	// the UI language; other rows reuse their Desc).
+	Help    string
 	Kind    ConfigItemKind
 	Key     string // config field key (the config.yaml key where one exists)
 	Value   string
 	Options []string // for Cycle kind
-	// Section is the settings section the row lives in (settingsSections).
+	// Section is the settings section the row lives in (a registry section id).
 	Section string
 	// Desc is the one-line pt-BR explanation shown under the list.
 	Desc string
@@ -224,8 +230,10 @@ type Model struct {
 	paletteQuery  string
 	paletteCursor int
 	paletteNotes  []paletteEntry
-	showHelp      bool
-	helpScroll    int
+	// paletteSettings are the "Ajustes: …" entries, built when it opens.
+	paletteSettings []paletteEntry
+	showHelp        bool
+	helpScroll      int
 	// lastClick drives double-click detection.
 	lastClick clickInfo
 	// pendingSelect is a path to put the cursor on after the next

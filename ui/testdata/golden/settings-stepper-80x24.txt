@@ -1,0 +1,24 @@
+ ◫ 002  este aparelho ▫ ▾
+ Ajustes                                                              / filtrar
+────────────────────────────────────────────────────────────────────────────────
+  Geral               │ Editor · 2
+  Aparência           │
+▌ Editor · 2          │   Modo vim                        interno (vim)  padr…
+  Teclado             │     Usa os atalhos do vim no editor.
+  Livros              │   Sequências de escape            nenhuma  padrão
+  Contas e servidores │     Teclas que saem do modo insert.
+  IA                  │ ▸•Tempo da sequência (ms)         ‹ 700 ms ›  disposi…
+  Sincronização       │     Janela para completar a sequência.
+  Sobre               │   Números de linha                ○ desligado  padrão
+                      │     Mostra números de linha.
+                      │   .vimrc                          abrir ›
+                      │     .vimrc seguro aplicado ao vim.
+                      │   Aplicar .vimrc                  ● ligado  padrão
+                      │
+                      │ ────────────────────────────────────────────────────────
+                      │ Quanto a segunda letra da sequência pode demorar (100 a
+                      │ 1000 ms).
+                      │ padrão: 200 ms · • alterado, R restaura
+                      │ ✓ salvo · Tempo da sequência (ms): 700 ms
+ h l - + passo   H L passo   ⏎ Esc fechar
+ AJUSTES                                                                  local

@@ -1,30 +1,30 @@
  ◫ 002  this device ▫ ▾
  Settings                                                                                  / filter
 ────────────────────────────────────────────────────────────────────────────────────────────────────
-▌1 General          │ General
- 2 Appearance       │
- 3 Editor           │ ▸ When lumi opens    ‹ Home ›
- 4 Reading          │   When a book opens  Root
- 5 Keyboard and Vim │   Idioma / Language  Automatic
- 6 Books and accou… │
- 7 Sync             │ ──────────────────────────────────────────────────────────────────────────────
- 8 AI               │ What lumi with no arguments opens. Home shows today, recent notes and the
- 9 About            │ books. A link always opens the note.
-                    │ default: Home
-                    │
-                    │
-                    │
-                    │
-                    │
-                    │
-                    │
-                    │
-                    │
-                    │
-                    │
-                    │
-                    │
-                    │
-                    │
- q close   j k move   h l change   ⏎ toggle   / filter   r default   Tab section
+▌ General             │ General
+  Appearance          │
+  Editor              │   Language       Automatic  default
+  Keyboard            │     Interface language.
+  Books               │   Open notes in  Reading  default
+  Accounts & servers  │     Mode used when opening a note.
+  AI                  │   On launch      Home  default
+  Sync                │     What to show at startup.
+  About               │   On book open   Root  default
+                      │     Where to start when opening a book.
+                      │   Books folder   ~/lumi  default
+                      │     Where cloned books are proposed.
+                      │   Web origins      default
+                      │     Server=web URL map used for links.
+                      │   Mouse          ● on  default
+                      │     Enable mouse in the terminal.
+                      │
+                      │ ────────────────────────────────────────────────────────────────────────────
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+ l change   u undo   R default   / search   Tab scope   j k move   h section   Esc close
  SETTINGS                                                                                     local

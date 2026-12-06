@@ -185,6 +185,11 @@ const (
 	LgWeekHour            Key = "legend.week_hour"
 	LgWord                Key = "legend.word"
 	LgZoom                Key = "legend.zoom"
+	LgSetChange           Key = "legend.set_change"
+	LgUndo                Key = "legend.undo"
+	LgScope               Key = "legend.scope"
+	LgSetStep             Key = "legend.set_step"
+	LgSetConfirmReset     Key = "legend.set_confirm_reset"
 )
 
 func init() {
@@ -362,6 +367,11 @@ func init() {
 		LgToggleTask:          {"marcar tarefa", "toggle task"},
 		LgTop:                 {"topo", "top"},
 		LgTopEnd:              {"início/fim", "top/end"},
+		LgSetChange:           {"alterar", "change"},
+		LgUndo:                {"desfazer", "undo"},
+		LgScope:               {"escopo", "scope"},
+		LgSetStep:             {"passo", "step"},
+		LgSetConfirmReset:     {"restaurar", "reset"},
 		LgUndoRedo:            {"desfazer/refazer", "undo/redo"},
 		LgUndoRedoRepeat:      {"desfazer · refazer · repetir", "undo · redo · repeat"},
 		LgUp:                  {"subir", "up"},

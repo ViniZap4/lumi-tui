@@ -187,6 +187,27 @@ const (
 	SetChanged             Key = "set.changed"
 	SetReadOnly            Key = "set.read_only"
 	SetEditHint            Key = "set.edit_hint"
+	SetConfirmOne          Key = "set.confirm_one"
+	SetConfirmSection      Key = "set.confirm_section"
+	SetNothingToReset      Key = "set.nothing_to_reset"
+	SetNothingToUndo       Key = "set.nothing_to_undo"
+	SetNothingToRedo       Key = "set.nothing_to_redo"
+	SetUndone              Key = "set.undone"
+	SetRedone              Key = "set.redone"
+	SetSrcDefault          Key = "set.src_default"
+	SetSrcDevice           Key = "set.src_device"
+	SetScopeNote           Key = "set.scope_note"
+	SetUnknownSetting      Key = "set.unknown_setting"
+	SetPalPrefix           Key = "set.pal_prefix"
+	SetPalSet              Key = "set.pal_set"
+	SetStepperHint         Key = "set.stepper_hint"
+	SetSectionCount        Key = "set.section_count"
+	SetDevOnlyBook         Key = "set.dev_only_book"
+	SetOnlyOnApps          Key = "set.only_on_apps"
+	SetCmdSection          Key = "set.cmd_section"
+	SetAutosaveMsDesc      Key = "set.autosave_ms_desc"
+	SetPreviewLinesDesc    Key = "set.preview_lines_desc"
+	SetWebOriginsDesc      Key = "set.web_origins_desc"
 )
 
 func init() {
@@ -368,9 +389,30 @@ func init() {
 		SetDotOff:              {"○ desligado", "○ off"},
 		SetOpenArrow:           {"abrir ›", "open ›"},
 		SetDefaultLabel:        {"padrão: ", "default: "},
-		SetChanged:             {" · • alterado, r restaura", " · • changed, r restores"},
+		SetChanged:             {" · • alterado, R restaura", " · • changed, R restores"},
 		SetReadOnly:            {"só leitura", "read-only"},
 		SetEditHint:            {"⏎ salva · Esc cancela", "⏎ saves · Esc cancels"},
+		SetConfirmOne:          {"Restaurar “%s” ao padrão?  y confirma · n cancela", "Reset “%s” to its default?  y confirms · n cancels"},
+		SetConfirmSection:      {"Restaurar %d ajustes de “%s” ao padrão?  y confirma · n cancela", "Reset %d settings in “%s” to their defaults?  y confirms · n cancels"},
+		SetNothingToReset:      {"nada a restaurar: tudo já está no padrão", "nothing to reset: everything is at the default"},
+		SetNothingToUndo:       {"nada a desfazer", "nothing to undo"},
+		SetNothingToRedo:       {"nada a refazer", "nothing to redo"},
+		SetUndone:              {"desfeito", "undone"},
+		SetRedone:              {"refeito", "redone"},
+		SetSrcDefault:          {"padrão", "default"},
+		SetSrcDevice:           {"dispositivo", "device"},
+		SetScopeNote:           {"escopo: dispositivo (conta e livro chegam com a sincronização de ajustes)", "scope: device (account and book arrive with settings sync)"},
+		SetUnknownSetting:      {"ajuste desconhecido", "unknown setting"},
+		SetPalPrefix:           {"Ajustes: %s", "Settings: %s"},
+		SetPalSet:              {"%s: %s", "%s: %s"},
+		SetStepperHint:         {"h l - + passo · H L ×10 · ⏎ Esc fechar", "h l - + step · H L ×10 · ⏎ Esc close"},
+		SetSectionCount:        {"%s · %d", "%s · %d"},
+		SetDevOnlyBook:         {"vale por livro: edite nas configurações do livro (web ou app)", "per-book setting: edit it in the book settings (web or app)"},
+		SetOnlyOnApps:          {"ainda sem edição no terminal; o valor vale em todos os apps", "not editable in the terminal yet; the value applies in every app"},
+		SetCmdSection:          {"abrir seção", "open section"},
+		SetAutosaveMsDesc:      {"Quanto tempo depois da última tecla o rascunho é salvo.", "How long after the last keystroke the draft is saved."},
+		SetPreviewLinesDesc:    {"Quantas linhas a coluna de prévia do explorador mostra: 5, 10, 15 ou 20.", "How many lines the explorer's preview column shows: 5, 10, 15 or 20."},
+		SetWebOriginsDesc:      {"Endereço web de cada servidor, para `lumi open`: servidor=https://web.exemplo, separados por espaço.", "Web address of each server, for `lumi open`: server=https://web.example, space separated."},
 	})
 	defN(map[Key][2][2]string{
 		SetRulesCount:    {{"%d regra", "%d regras"}, {"%d rule", "%d rules"}},

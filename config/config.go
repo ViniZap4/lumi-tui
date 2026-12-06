@@ -459,3 +459,14 @@ func parseInt(s string) int {
 		return 10
 	}
 }
+
+// WebOriginsText is the web_origins setting as "server=origin ..." text
+// (the settings screen edits it as one string).
+func (c *Config) WebOriginsText() string { return c.webOrigins() }
+
+// SetWebOriginsText replaces the web origins with a "server=origin ..."
+// text; entries that are not http(s) origins are dropped.
+func (c *Config) SetWebOriginsText(s string) {
+	c.WebOrigins = map[string]string{}
+	c.addWebOrigins(s)
+}

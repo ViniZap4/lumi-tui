@@ -1,30 +1,30 @@
  ◫ 002  this device ▫ ▾
  Settings                                                                                  / filter
 ────────────────────────────────────────────────────────────────────────────────────────────────────
- 1 General          │ Appearance
-▌2 Appearance       │
- 3 Editor           │ ▸ Theme           ‹ automatic ›
- 4 Reading          │   Dark theme      tokyo-night
- 5 Keyboard and Vim │   Light theme     tokyo-day
- 6 Books and accou… │   Background      automatic
- 7 Sync             │   Motion          full
- 8 AI               │   Command legend  ● on
- 9 About            │   Zen mode        ○ off
-                    │
-                    │ ──────────────────────────────────────────────────────────────────────────────
-                    │ Automatic follows the terminal background: dark uses the dark theme, light the
-                    │ light theme.
-                    │ default: automatic
-                    │
-                    │ Sample ─────────────────────────────────────────────────────────────────────
-                    │
-                    │ Text with bold, italic, code and a link.
-                    │
-                    │ ☐ a task
-                    │ ☑ a done one
-                    │
-                    │ ┃ ℹ Note
-                    │ ┃ A callout.
-                    │
- q close   j k move   h l change   ⏎ toggle   / filter   r default   Tab section
+  General             │ Appearance
+▌ Appearance          │
+  Editor              │ ▸ Theme mode     ‹ automatic ›  default
+  Keyboard            │     Dark, light or automatic.
+  Books               │   Dark theme     tokyo-night  default
+  Accounts & servers  │     Theme used in dark mode.
+  AI                  │   Light theme    tokyo-day  default
+  Sync                │     Theme used in light mode.
+  About               │   Background     automatic  default
+                      │     Whether to fill the terminal background.
+                      │   Reduce motion  full  default
+                      │     Turn animations off.
+                      │   Zen mode       ○ off  default
+                      │     Hide interface chrome.
+                      │
+                      │ ────────────────────────────────────────────────────────────────────────────
+                      │ Automatic follows the terminal background: dark uses the dark theme, light
+                      │ the light theme.
+                      │ default: automatic
+                      │
+                      │ Sample ───────────────────────────────────────────────────────────────────
+                      │
+                      │ Text with bold, italic, code and a link.
+                      │
+                      │ ☐ a task
+ l change   u undo   R default   / search   Tab scope   j k move   h section   Esc close
  SETTINGS                                                                                     local

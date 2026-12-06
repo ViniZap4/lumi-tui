@@ -223,9 +223,11 @@ func (m Model) updateMouseBody(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 			m.configMoveUp()
 		}
 		// a click on a section in the left column opens it
-		if i := msg.Y - 2; press && wheel == 0 && msg.X < settingsLeftWidth(m.width) && i >= 0 && i < len(settingsSections) && !m.set.editing {
-			m.set.filter, m.set.filtering = "", false
-			m.configCursor = m.firstInSection(settingsSections[i].id)
+		secs := m.settingsSecIDs()
+		if i := msg.Y - 2; press && wheel == 0 && msg.X < settingsLeftWidth(m.width) && i >= 0 && i < len(secs) && !m.set.editing {
+			m.set.filter, m.set.filtering, m.set.stepper, m.set.confirm = "", false, false, nil
+			m.configCursor = m.firstInSection(secs[i])
+			m.set.secFocus = false
 		}
 		return m, nil
 	}

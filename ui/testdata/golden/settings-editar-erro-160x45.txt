@@ -1,45 +1,45 @@
  ◫ 004  este aparelho ▫ ▾
  Ajustes                                                                                                                                              / filtrar
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
- 1 Geral                │ Teclado e Vim
- 2 Aparência            │
- 3 Editor               │ ▸ Sair do modo inserção com   [jk,x▏]
- 4 Leitura              │   Tempo da sequência          200 ms
-▌5 Teclado e Vim        │   Usar o vimrc                ● ligado
- 6 Livros e contas      │   Editar o vimrc              abrir ›
- 7 Sincronização        │   Ctrl-h/j/k/l entre painéis  ● ligado
- 8 IA                   │   Mouse                       ● ligado
- 9 Sobre                │   Todas as teclas             abrir ›
-                        │
-                        │ ────────────────────────────────────────────────────────────────────────────────────────────────
-                        │ Duas a quatro letras digitadas rápido no modo inserção valem Esc. Separe com vírgula: jj,jk.
-                        │ padrão: nenhuma
-                        │ ✗ “x”: use de 2 a 4 letras, como jk
-                        │
-                        │
-                        │
-                        │
-                        │
-                        │
-                        │
-                        │
-                        │
-                        │
-                        │
-                        │
-                        │
-                        │
-                        │
-                        │
-                        │
-                        │
-                        │
-                        │
-                        │
-                        │
-                        │
-                        │
-                        │
-                        │
+  Geral                   │ Editor
+  Aparência               │
+▌ Editor                  │   Modo vim                           interno (vim)  padrão
+  Teclado                 │     Usa os atalhos do vim no editor.
+  Livros                  │ ▸ Sequências de escape               [jk,x▏]  padrão
+  Contas e servidores     │     Teclas que saem do modo insert.
+  IA                      │   Tempo da sequência (ms)            200 ms  padrão
+  Sincronização           │     Janela para completar a sequência.
+  Sobre                   │   Números de linha                   ○ desligado  padrão
+                          │     Mostra números de linha.
+                          │   .vimrc                             abrir ›
+                          │     .vimrc seguro aplicado ao vim.
+                          │   Aplicar .vimrc                     ● ligado  padrão
+                          │     Liga ou desliga o .vimrc seguro.
+                          │   Editor externo                     nvim  padrão
+                          │     Comando do editor externo.
+                          │   Salvar automático                  ● ligado  padrão
+                          │     Salva sem pedir.
+                          │   Intervalo de salvamento (ms)       1000 ms  padrão
+                          │     Espera antes de salvar.
+                          │   Sincronizar área de transferência  ● ligado  padrão
+                          │     Copia para a área do sistema.
+                          │   Estilo do cursor                   bloco  padrão
+                          │     Forma do cursor no terminal.
+                          │
+                          │ ────────────────────────────────────────────────────────────────────────────────────────────────
+                          │ Duas a quatro letras digitadas rápido no modo inserção valem Esc. Separe com vírgula: jj,jk.
+                          │ padrão: nenhuma
+                          │ ✗ “x”: use de 2 a 4 letras, como jk
+                          │
+                          │
+                          │
+                          │
+                          │
+                          │
+                          │
+                          │
+                          │
+                          │
+                          │
  ⏎ salvar   Esc cancelar   ⌃u apagar tudo   ⌃w apagar palavra
  AJUSTES                                                                                                                                                  local

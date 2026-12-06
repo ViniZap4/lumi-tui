@@ -56,6 +56,7 @@ const (
 	PalHelp           Key = "pal.help"
 	PalQuit           Key = "pal.quit"
 	PalTagCmd         Key = "pal.tag.cmd"
+	PalTagSet         Key = "pal.tag.set"
 	PalTagBook        Key = "pal.tag.book"
 	PalTagNote        Key = "pal.tag.note"
 	PalNothing        Key = "pal.nothing"
@@ -115,6 +116,7 @@ func init() {
 		PalHelp:           {"Teclas (ajuda)", "Keys (help)"},
 		PalQuit:           {"Sair", "Quit"},
 		PalTagCmd:         {"cmd", "cmd"},
+		PalTagSet:         {"conf", "set"},
 		PalTagBook:        {"livro", "book"},
 		PalTagNote:        {"nota", "note"},
 		PalNothing:        {"nada corresponde", "nothing matches"},

@@ -1,0 +1,24 @@
+ ◫ 002  este aparelho ▫ ▾
+ Ajustes                                                              / filtrar
+────────────────────────────────────────────────────────────────────────────────
+  Geral               │ Editor · 1
+  Aparência           │
+▌ Editor · 1          │     Janela para completar a sequência.
+  Teclado             │   Números de linha                ○ desligado  padrão
+  Livros              │     Mostra números de linha.
+  Contas e servidores │   .vimrc                          abrir ›
+  IA                  │     .vimrc seguro aplicado ao vim.
+  Sincronização       │   Aplicar .vimrc                  ● ligado  padrão
+  Sobre               │     Liga ou desliga o .vimrc seguro.
+                      │   Editor externo                  nvim  padrão
+                      │     Comando do editor externo.
+                      │ ▸•Salvar automático               ○ desligado  dispos…
+                      │     Salva sem pedir.
+                      │
+                      │ ────────────────────────────────────────────────────────
+                      │ O editor interno salva cerca de 1 s depois da última
+                      │ tecla. Desligado: salve com :w.
+                      │ padrão: ligado · • alterado, R restaura
+                      │ Restaurar “Salvar automático” ao padrão?  y confirma · …
+ y ⏎ restaurar   n Esc cancelar
+ AJUSTES                                                                  local

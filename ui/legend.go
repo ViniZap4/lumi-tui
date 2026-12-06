@@ -32,6 +32,9 @@ const (
 	// on the settings screen.
 	CtxSettingsEdit LegendContext = "settingsedit"
 	CtxSettingsFind LegendContext = "settingsfind"
+	// CtxSettingsStep / CtxSettingsAsk: the number stepper / a reset confirm.
+	CtxSettingsStep LegendContext = "settingsstep"
+	CtxSettingsAsk  LegendContext = "settingsask"
 	CtxHelp         LegendContext = "help"
 	CtxDetails      LegendContext = "details"
 	CtxHome         LegendContext = "home"
@@ -213,9 +216,13 @@ func legendFor(ctx LegendContext, pending string) []LegendItem {
 		}
 	case CtxSettings:
 		return []LegendItem{
-			{"q", i18n.LgClose}, {"j k", i18n.LgMove}, {"h l", i18n.LgChange}, {"⏎", i18n.LgToggle},
-			{"/", i18n.LgFilter}, {"r", i18n.LgDefault}, {"Tab", i18n.LgSection},
+			{"l", i18n.LgSetChange}, {"u", i18n.LgUndo}, {"R", i18n.LgDefault}, {"/", i18n.LgSearch}, {"Tab", i18n.LgScope},
+			{"j k", i18n.LgMove}, {"h", i18n.LgSection}, {"Esc", i18n.LgClose},
 		}
+	case CtxSettingsStep:
+		return []LegendItem{{"h l - +", i18n.LgSetStep}, {"H L", i18n.LgSetStep}, {"⏎ Esc", i18n.LgClose}}
+	case CtxSettingsAsk:
+		return []LegendItem{{"y ⏎", i18n.LgSetConfirmReset}, {"n Esc", i18n.LgCancel}}
 	case CtxSettingsEdit:
 		return []LegendItem{{"⏎", i18n.LgSave}, {"Esc", i18n.LgCancel}, {"⌃u", i18n.LgClearAll}, {"⌃w", i18n.LgDeleteWord}}
 	case CtxSettingsFind:

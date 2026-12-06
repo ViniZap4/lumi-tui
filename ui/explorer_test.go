@@ -401,6 +401,7 @@ func TestSettingsTogglesPersistToTempHome(t *testing.T) {
 		}
 	}
 	m.configCursor = idx
+	m.set.secFocus = false
 	m = keys(t, m, "l")
 	if m.legendOn {
 		t.Fatal("legend still on")

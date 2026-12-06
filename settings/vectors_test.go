@@ -209,3 +209,48 @@ func TestPrecedenceVectors(t *testing.T) {
 		})
 	}
 }
+
+func TestSearchVectors(t *testing.T) {
+	dir := vectorsDir(t)
+	var f struct {
+		Cases []struct {
+			Name, Query, Lang, Platform string
+			Expect                      []string
+		}
+	}
+	readJSON(t, filepath.Join(dir, "search.cases.json"), &f)
+	for _, c := range f.Cases {
+		t.Run(c.Name, func(t *testing.T) {
+			got := Search(Default(), c.Query, c.Lang, c.Platform)
+			if !reflect.DeepEqual(got, c.Expect) {
+				t.Fatalf("Search(%q,%s,%s) = %v, want %v", c.Query, c.Lang, c.Platform, got, c.Expect)
+			}
+		})
+	}
+}
+
+func TestDeepLinkVectors(t *testing.T) {
+	dir := vectorsDir(t)
+	var f struct {
+		Cases []struct {
+			Name, Input, Platform string
+			Expect                Link
+		}
+	}
+	readJSON(t, filepath.Join(dir, "deeplink.cases.json"), &f)
+	for _, c := range f.Cases {
+		t.Run(c.Name, func(t *testing.T) {
+			if got := ResolveLink(Default(), c.Input, c.Platform); got != c.Expect {
+				t.Fatalf("ResolveLink(%q,%s) = %+v, want %+v", c.Input, c.Platform, got, c.Expect)
+			}
+		})
+	}
+}
+
+func TestSectionLabelsCoverRegistry(t *testing.T) {
+	for _, s := range Default().Sections {
+		if SectionLabels[s]["pt-BR"] == "" || SectionLabels[s]["en"] == "" {
+			t.Errorf("section %s lacks a label", s)
+		}
+	}
+}
