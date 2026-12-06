@@ -94,10 +94,10 @@ var startNow = time.Now
 
 // Início sections, in Tab order.
 const (
-	secToday = iota
-	secRecent
+	secToday = iota // HOME3: no Hoje list (the count lives in the status line); always empty
 	secBooks
-	secActions
+	secRecent  // only under the `/` filter
+	secActions // HOME3: no quick actions; always empty
 	secCount
 )
 
@@ -137,10 +137,8 @@ type startState struct {
 	// query is the `/` filter (typing: the input line has the keys).
 	query  string
 	typing bool
-	// bookFilter is the sticky Recentes book filter (registry id, ""
-	// for every book); count is a pending count prefix (5j).
-	bookFilter string
-	count      string
+	// count is a pending count prefix (5j).
+	count string
 
 	// hints: f / F label every row (hint mode; F opens beside); hintKeys
 	// is what was typed of a label.
@@ -394,10 +392,11 @@ func (m Model) startTodayItems() ([]StartItem, int) {
 	return startToday(items, dayStr(startNow()), startTodayMax)
 }
 
-// startBooks is every book in shelf order (registry indexes), filtered.
+// startBooks is the books ordered by last opened on this device (registry
+// indexes, shelf order breaks ties), filtered by the `/` query.
 func (m Model) startBooks() []int {
 	reg := m.shelfRegistry()
-	all := shelfFlat(shelfGroups(reg))
+	all := m.startBooksAll()
 	q := m.startQuery()
 	if q == "" {
 		return all
@@ -411,44 +410,28 @@ func (m Model) startBooks() []int {
 	return out
 }
 
-// startRecentBook is the book Recentes shows: the sticky filter, else
-// the Livros row under the cursor (a preview), else none (-1: every
-// book).
-func (m Model) startRecentBook() int {
-	s := m.start
-	if s == nil {
-		return -1
-	}
+// startBooksAll is every book, last opened first.
+func (m Model) startBooksAll() []int {
 	reg := m.shelfRegistry()
-	if s.bookFilter != "" {
-		for i, b := range reg {
-			if b.ID == s.bookFilter {
-				return i
-			}
-		}
-		return -1
+	all := shelfFlat(shelfGroups(reg))
+	var rec []recents.Entry
+	if m.start != nil {
+		rec = m.start.recent
 	}
-	if s.sec == secBooks {
-		if flat := m.startBooks(); s.cur[secBooks] < len(flat) {
-			return flat[s.cur[secBooks]]
-		}
-	}
-	return -1
+	sort.SliceStable(all, func(i, j int) bool {
+		return bookLastOpen(reg[all[i]], rec).After(bookLastOpen(reg[all[j]], rec))
+	})
+	return all
 }
 
-// startRecents is Recentes now: one book's or every book's (at most
-// recents.Show), filtered.
+// startRecents is the last notes opened on this device that match the
+// `/` filter; without a filter Início shows none (HOME3).
 func (m Model) startRecents() []recents.Entry {
-	if m.start == nil {
+	if m.start == nil || m.start.query == "" {
 		return nil
 	}
-	all := m.start.recent
-	if ix := m.startRecentBook(); ix >= 0 {
-		b := m.shelfRegistry()[ix]
-		all = recents.Of(all, b.ID, b.AbsPath(), 0)
-	}
 	var out []recents.Entry
-	for _, e := range all {
+	for _, e := range m.start.recent {
 		if startMatch(m.start.query, recentTitle(e), e.Book) {
 			out = append(out, e)
 			if len(out) == recents.Show {
@@ -467,40 +450,10 @@ func recentTitle(e recents.Entry) string {
 	return strings.TrimSuffix(e.Path[strings.LastIndex(e.Path, "/")+1:], ".md")
 }
 
-// startCycleBook is `f` off Livros: every book → each book that has
-// recents (shelf order) → every book.
-func (m Model) startCycleBook() string {
-	reg := m.shelfRegistry()
-	var ids []string
-	for _, ix := range shelfFlat(shelfGroups(reg)) {
-		if len(recents.Of(m.start.recent, reg[ix].ID, reg[ix].AbsPath(), 1)) > 0 {
-			ids = append(ids, reg[ix].ID)
-		}
-	}
-	cur := m.start.bookFilter
-	if cur == "" {
-		if len(ids) == 0 {
-			return ""
-		}
-		return ids[0]
-	}
-	for i, id := range ids {
-		if id == cur && i+1 < len(ids) {
-			return ids[i+1]
-		}
-	}
-	return ""
-}
-
 // startCounts is how many rows each section has (Ações hide while a
 // filter is active).
 func (m Model) startCounts() [secCount]int {
-	today, _ := m.startTodayItems()
-	acts := len(startActions)
-	if m.startQuery() != "" {
-		acts = 0
-	}
-	return [secCount]int{len(today), len(m.startRecents()), len(m.startBooks()), acts}
+	return [secCount]int{0, len(m.startBooks()), len(m.startRecents()), 0}
 }
 
 // startFlat is the cursor as an index into the one list across the
@@ -560,18 +513,6 @@ func (s *startState) takeCount() int {
 	return max(1, min(n, 9999))
 }
 
-// startTab changes section, skipping empty ones (the actions are never
-// empty).
-func startTab(s *startState, counts [secCount]int, d int) {
-	for i := 1; i <= secCount; i++ {
-		next := ((s.sec+d*i)%secCount + secCount) % secCount
-		if counts[next] > 0 {
-			s.sec = next
-			return
-		}
-	}
-}
-
 // clampStart keeps the section and cursors valid after a reload.
 func (m *Model) clampStart() {
 	s := m.start
@@ -582,8 +523,7 @@ func (m *Model) clampStart() {
 	for i := range s.cur {
 		s.cur[i] = clamp(s.cur[i], 0, max(0, counts[i]-1))
 	}
-	// Hoje keeps the cursor while its first read is on the way.
-	if counts[s.sec] == 0 && (s.sec != secToday || s.loaded || Services.Agenda == nil) {
+	if counts[s.sec] == 0 {
 		// first non-empty section from the top
 		s.sec = secActions
 		for i := 0; i < secCount; i++ {
@@ -642,11 +582,12 @@ func (m Model) updateStartKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		case "gs":
 			m.showBookDetails = m.bookMgr != nil && m.activeBookID != ""
 			return m, nil
-		case "gS":
-			return m.startStatusPick()
 		}
 		if pre == "g" && len(key) == 1 && key[0] >= '1' && key[0] <= '9' {
-			return m.startOpenBook(int(key[0] - '1'))
+			if all, n := m.startBooksAll(), int(key[0]-'1'); n < len(all) {
+				return m.startOpenBook(all[n])
+			}
+			return m, nil
 		}
 		if key == "esc" {
 			return m, nil
@@ -687,23 +628,8 @@ func (m Model) updateStartKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m.startMenu()
 	case "o":
 		return m.startOpenSplit()
-	case "b":
-		if s.sec == secBooks {
-			if ix := m.startRecentBook(); ix >= 0 {
-				s.bookFilter = m.shelfRegistry()[ix].ID
-				s.sec, s.cur[secRecent] = secRecent, 0
-			}
-		} else {
-			s.bookFilter = m.startCycleBook()
-			s.cur[secRecent] = 0
-		}
-		m.clampStart()
 	case "G":
 		startSetFlat(s, counts, 1<<30)
-	case "tab":
-		startTab(s, counts, 1)
-	case "shift+tab":
-		startTab(s, counts, -1)
 	case "/":
 		s.typing = true
 	case "n", "N":
@@ -714,16 +640,17 @@ func (m Model) updateStartKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			}
 			startCycle(s, counts, d)
 		}
-	case "x":
-		return m.startToggle()
 	case "g":
 		s.prefix = "g"
 	case "r", "R":
 		s.recent = recents.Load()
 		m.clampStart()
 		return m, m.loadStartAgenda(0)
+	case "t":
+		return m.openCalendar("agenda", false)
 	case "a":
-		return m.startAction("new")
+		m.showInput, m.inputMode, m.inputValue = true, "newbook", ""
+		return m, nil
 	case "-":
 		if m.ws != nil && m.ws.root != nil {
 			m.viewMode = ViewFullNote
@@ -801,8 +728,6 @@ func (m *Model) startBack() bool {
 	switch {
 	case s.query != "":
 		s.query = ""
-	case s.bookFilter != "":
-		s.bookFilter = ""
 	default:
 		return false
 	}
@@ -824,6 +749,16 @@ func (m Model) startOpenSplit() (tea.Model, tea.Cmd) {
 	case secRecent:
 		if list := m.startRecents(); s.cur[secRecent] < len(list) {
 			bookRoot, rel = list[s.cur[secRecent]].Root, list[s.cur[secRecent]].Path
+		}
+	case secBooks:
+		// o on a book row: that book's last note
+		if flat := m.startBooks(); s.cur[secBooks] < len(flat) {
+			b := m.shelfRegistry()[flat[s.cur[secBooks]]]
+			if last := lastNoteFor(b.AbsPath()); last != "" {
+				if r, err := filepath.Rel(b.AbsPath(), last); err == nil {
+					bookRoot, rel = b.AbsPath(), filepath.ToSlash(r)
+				}
+			}
 		}
 	}
 	if rel == "" || m.ws == nil || m.ws.root == nil || !sameRoot(bookRoot, m.rootDir) {

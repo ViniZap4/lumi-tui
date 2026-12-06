@@ -50,6 +50,13 @@ type kmExpect struct {
 }
 
 // kmVectors is spec/vectors/keymap.
+// home3Superseded are the HOME2 vectors in spec/ that HOME3 (SPEC-PARTE2 §2.1) removed
+// or changed; they leave this list when spec/vectors/keymap is regenerated.
+var home3Superseded = map[string]bool{
+	"km.home._3c_Tab_3e_": true, "km.home._3c_S_2d_Tab_3e_": true, "km.home.b": true, "km.home.gS": true,
+	"km.home.x": true, "km.home.o": true,
+}
+
 func kmVectors(t *testing.T) string {
 	t.Helper()
 	cands := []string{"../spec/vectors/keymap", "../../spec/vectors/keymap"}
@@ -105,7 +112,7 @@ func TestKeymapVectors(t *testing.T) {
 	var failures []string
 	for _, c := range file.Cases {
 		runs, gating := c.forTUI()
-		if !runs {
+		if !runs || home3Superseded[c.ID] {
 			continue
 		}
 		if err := json.Unmarshal(c.RawExpect, &c.expect); err != nil {
@@ -874,7 +881,7 @@ var kmChecks = map[string]kmCheckFn{
 		return want(a.viewMode != ViewStart || m.SwitchTarget() != "", "item not opened")
 	},
 	"home.recents.book": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
-		return want(m.start.bookFilter != "", "no book filter")
+		return "removed in HOME3"
 	},
 	"menu.open": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string { return want(a.popup, "no menu") },
 	// boards

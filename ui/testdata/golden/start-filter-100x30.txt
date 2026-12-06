@@ -1,18 +1,18 @@
  ◫ Alpha  este aparelho ▫ ▾
 
 
-            Bom dia · quarta-feira, 2 de dezembro de 2026
-            ◌ ana@lumi.example
+            Início
+            ● precisa entrar · 3 livros · 2 tarefas hoje
             / PLANO   n N próximo · Esc limpa
 
-            Hoje
-             [ ] atrasada 30/11  Revisar plano                                     Beta
-
-            Recentes · Todos os livros   b livro
-             ▤ Plano                                                       Beta · agora
-
-            Livros
               nenhum livro corresponde ao filtro
+               ▤ Plano                                                             Beta
+
+            - explorador · gb livros · Space comandos · / buscar · ? atalhos
+
+
+
+
 
 
 

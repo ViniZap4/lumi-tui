@@ -14,8 +14,7 @@ func TestStartEnglishGolden(t *testing.T) {
 	withLang(t, i18n.En)
 	m, _, _, _ := newStartModel(t)
 	v := stripAnsi(m.View())
-	for _, want := range []string{"Good morning", "Wednesday, December 2, 2026", "Today", "overdue 11/30", "Recent", "Books",
-		"Equipe (no folder)", "server", "New note", "Calendar", "Actions"} {
+	for _, want := range []string{"Home", "3 books", "2 tasks today", "Equipe (no folder)", "explorer", "search"} {
 		if !strings.Contains(v, want) {
 			t.Errorf("Home missing %q", want)
 		}

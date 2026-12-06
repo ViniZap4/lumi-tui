@@ -1,26 +1,26 @@
  ◫ Alpha  este aparelho ▫ ▾
 
 
-            Bom dia · quarta-feira, 2 de dezembro de 2026
-            ◌ ana@lumi.example
+            Início
+            ● precisa entrar · 3 livros · 2 tarefas hoje
 
-            Hoje
-             [ ] atrasada 30/11  Revisar plano                                     Beta
-             [ ] 10:00  Pagar conta                                               Alpha
+             Alpha  aberto                                                    agora  g1
+             Beta                                                             agora  g2
+             Equipe (sem pasta)  precisa entrar         ana@lumi.example             g3
 
-            Recentes · Todos os livros   b livro
-             ▤ One                                                        Alpha · agora
-             ▤ Plano                                                       Beta · agora
+            - explorador · gb livros · Space comandos · / buscar · ? atalhos
 
-            Livros
-            Alpha                       Local · este aparelho
-            ▫ não ligado · 4 notas     ▫ Alpha                         local      agora
-            este aparelho              ▫ Beta                          local      agora
-                                        ana · lumi.example
-            ⏎ abrir · b recentes       ● Equipe (sem pasta)         servidor
 
-            Ações
-             Nova nota a   Agenda ␣da   Calendário ␣dc   Hoje ␣dh   Paleta ␣␣   Buscar
+
+
+
+
+
+
+
+
+
+
 
 
 

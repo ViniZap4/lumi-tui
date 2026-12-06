@@ -64,7 +64,6 @@ func (m Model) renderHome() string {
 	t := theme.Current
 	h := m.contentHeight()
 	faint := lipgloss.NewStyle().Foreground(t.TextDim)
-	key := lipgloss.NewStyle().Foreground(secondaryColor)
 
 	top := m.renderNotesButton()
 	brand := lipgloss.NewStyle().Foreground(primaryColor).Bold(true).Render("lumi ")
@@ -84,29 +83,12 @@ func (m Model) renderHome() string {
 	if n >= 0 {
 		state += faint.Render(" · " + i18n.N(i18n.CoreNNotes, n))
 	}
-	type way struct{ k, label string }
 	ways := []way{{"-", i18n.T(i18n.CoreWayExplorer)}, {"Esc", i18n.T(i18n.CoreWayHome)}, {"gb", i18n.T(i18n.CoreWayBooks)},
 		{"Space", i18n.T(i18n.CoreWayCommands)}, {"?", i18n.T(i18n.CoreWayKeys)}}
 	if n == 0 {
 		ways = append([]way{{"a", i18n.T(i18n.CoreWayCreate)}}, ways...)
 	}
-	// the ways out, wrapped on " · " to the width (80×24 and narrower)
-	var outs []string
-	cur, curW := "", 0
-	for _, w := range ways {
-		item := key.Render(w.k) + faint.Render(" "+w.label)
-		iw := lipgloss.Width(item)
-		if curW > 0 && curW+3+iw > min(m.width-4, 72) {
-			outs, cur, curW = append(outs, cur), "", 0
-		}
-		if curW > 0 {
-			cur += faint.Render(" · ")
-			curW += 3
-		}
-		cur, curW = cur+item, curW+iw
-	}
-	outs = append(outs, cur)
-
+	outs := m.waysOut(ways)
 	block := append([]string{
 		lipgloss.NewStyle().Foreground(primaryColor).Bold(true).Render(truncate(m.bookName(), max(4, m.width-4))),
 		state,
@@ -121,4 +103,29 @@ func (m Model) renderHome() string {
 		out = append(out, strings.Repeat(" ", max(0, (m.width-lipgloss.Width(l))/2))+l)
 	}
 	return strings.Join(out, "\n")
+}
+
+// way is one key and its label on a ways-out line.
+type way struct{ k, label string }
+
+// waysOut is the ways-out line shared by the book backdrop and Início,
+// wrapped on " · " to the width (80×24 and narrower).
+func (m Model) waysOut(ways []way) []string {
+	faint := lipgloss.NewStyle().Foreground(theme.Current.TextDim)
+	key := lipgloss.NewStyle().Foreground(secondaryColor)
+	var outs []string
+	cur, curW := "", 0
+	for _, w := range ways {
+		item := key.Render(w.k) + faint.Render(" "+w.label)
+		iw := lipgloss.Width(item)
+		if curW > 0 && curW+3+iw > min(m.width-4, 72) {
+			outs, cur, curW = append(outs, cur), "", 0
+		}
+		if curW > 0 {
+			cur += faint.Render(" · ")
+			curW += 3
+		}
+		cur, curW = cur+item, curW+iw
+	}
+	return append(outs, cur)
 }

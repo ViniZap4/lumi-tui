@@ -4,7 +4,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -98,50 +97,36 @@ func TestStartTodayPicksOverdueThenTodayCapped(t *testing.T) {
 
 func TestStartFlatNavigation(t *testing.T) {
 	s := &startState{}
-	counts := [secCount]int{2, 0, 3, len(startActions)}
-	// j crosses sections (the empty Recentes has no rows)
+	counts := [secCount]int{0, 3, 2, 0} // books, then the filtered notes
 	startMove(s, counts, 1)
-	startMove(s, counts, 1)
-	if s.sec != secBooks || s.cur[secBooks] != 0 {
-		t.Fatalf("j j → %d/%v", s.sec, s.cur)
+	if s.sec != secBooks || s.cur[secBooks] != 1 {
+		t.Fatalf("j → %d/%v", s.sec, s.cur)
 	}
-	// a count, clamped at the end (no wrap)
+	// a count crosses into the notes, clamped at the end (no wrap)
 	startMove(s, counts, 100)
-	if s.sec != secActions || s.cur[secActions] != len(startActions)-1 {
+	if s.sec != secRecent || s.cur[secRecent] != 1 {
 		t.Fatalf("100j → %d/%v", s.sec, s.cur)
 	}
-	startMove(s, counts, -7)
+	startMove(s, counts, -3)
 	if s.sec != secBooks || s.cur[secBooks] != 1 {
-		t.Fatalf("7k → %d/%v", s.sec, s.cur)
+		t.Fatalf("3k → %d/%v", s.sec, s.cur)
 	}
-	// gg / G
 	startSetFlat(s, counts, 0)
-	if s.sec != secToday || s.cur[secToday] != 0 {
+	if s.sec != secBooks || s.cur[secBooks] != 0 {
 		t.Fatalf("gg → %d/%v", s.sec, s.cur)
 	}
 	startSetFlat(s, counts, 1<<30)
-	if s.sec != secActions {
+	if s.sec != secRecent {
 		t.Fatalf("G → %d", s.sec)
 	}
 	// n / N wrap
 	startCycle(s, counts, 1)
-	if s.sec != secToday || s.cur[secToday] != 0 {
+	if s.sec != secBooks || s.cur[secBooks] != 0 {
 		t.Fatalf("n wraps to the first item: %d/%v", s.sec, s.cur)
 	}
 	startCycle(s, counts, -1)
-	if s.sec != secActions {
+	if s.sec != secRecent {
 		t.Fatalf("N wraps to the last item: %d", s.sec)
-	}
-	// Tab skips empty sections and wraps
-	s.sec = secToday
-	startTab(s, counts, 1)
-	if s.sec != secBooks {
-		t.Fatalf("Tab skips the empty Recentes: %d", s.sec)
-	}
-	startTab(s, counts, -1)
-	startTab(s, counts, -1)
-	if s.sec != secActions {
-		t.Fatalf("Shift-Tab wraps backwards: %d", s.sec)
 	}
 	// counts parse
 	s.count = "12"
@@ -234,108 +219,6 @@ func newStartModel(t testing.TB) (Model, string, string, *[]string) {
 	m = settle(m, m.Init())
 	m.width, m.height = 100, 30
 	return m, a, b, calls
-}
-
-func TestStartScreenSectionsAndKeys(t *testing.T) {
-	m, a, b, calls := newStartModel(t)
-	if m.viewMode != ViewStart || m.legendContext() != CtxStart || m.modeName() != "INÍCIO" {
-		t.Fatalf("not at Início: %v %v", m.viewMode, m.legendContext())
-	}
-	v := stripAnsi(m.View())
-	for _, want := range []string{"Bom dia", "quarta-feira, 2 de dezembro de 2026", "◌ ana@lumi.example", "Hoje", "atrasada 30/11", "Revisar plano",
-		"10:00  Pagar conta", "Recentes", "One", "Plano", "Livros", "Alpha", "Equipe (sem pasta)", "servidor", "Nova nota", "Calendário"} {
-		if !strings.Contains(v, want) {
-			t.Errorf("Início missing %q", want)
-		}
-	}
-	if strings.Contains(v, "Card amanhã") {
-		t.Error("Hoje shows only today and overdue")
-	}
-	golden(t, "start-100x30", m.View())
-
-	// x checks the Hoje item under the cursor (overdue first)
-	m = keys(t, m, "x")
-	if got := strings.Join(*calls, ","); !strings.Contains(got, "toggle Revisar plano") {
-		t.Fatalf("x → %s", got)
-	}
-	// Tab → Recentes (the start state is shared by Model copies, so the
-	// in-place open runs before j moves the shared cursor)
-	m = keys(t, m, "tab")
-	if m.start.sec != secRecent {
-		t.Fatalf("tab → %d", m.start.sec)
-	}
-	// ⏎ on a note of this book opens it in place
-	m3 := keys(t, m, "enter")
-	if m3.viewMode != ViewFullNote || m3.ws.focus.buf.note.Title != "One" {
-		t.Fatalf("open in place: %v", m3.viewMode)
-	}
-	m2 := keys(t, m, "j", "enter")
-	if m2.SwitchTarget() != b || m2.SwitchNote() != filepath.Join(b, "plano.md") {
-		t.Fatalf("switch %q %q", m2.SwitchTarget(), m2.SwitchNote())
-	}
-	// Space g h comes back to Início from the note
-	m3 = keys(t, m3, " ", "g", "h")
-	if m3.viewMode != ViewStart || m3.showPalette {
-		t.Fatalf("Space g h: %v palette %v", m3.viewMode, m3.showPalette)
-	}
-	// Esc returns to the open note
-	m3 = keys(t, m3, "esc")
-	if m3.viewMode != ViewFullNote {
-		t.Fatal("Esc goes back to the open book")
-	}
-	// the palette's "Início" (: command mode)
-	m3 = keys(t, m3, " ", ";")
-	m3 = typeText(t, m3, "inicio")
-	m3 = keys(t, m3, "enter")
-	if m3.viewMode != ViewStart {
-		t.Fatal("palette Início")
-	}
-	// the editor's :inicio
-	m4 := keys(t, m3, "esc", "i")
-	m4 = keys(t, m4, ":", "i", "n", "i", "c", "i", "o", "enter")
-	if m4.viewMode != ViewStart {
-		t.Fatalf(":inicio from the editor: %v", m4.viewMode)
-	}
-	_ = a
-}
-
-func TestStartBooksAndActions(t *testing.T) {
-	m, a, b, _ := newStartModel(t)
-	// Livros: this book opens in place (explorer at the root), another
-	// restarts the program on it
-	m = keys(t, m, "tab", "tab")
-	if m.start.sec != secBooks {
-		t.Fatalf("sec %d", m.start.sec)
-	}
-	in := keys(t, m, "enter")
-	if in.viewMode != ViewHome || !in.floatExp || in.currentDir != a {
-		t.Fatalf("this book: %v %v %s", in.viewMode, in.floatExp, in.currentDir)
-	}
-	out := keys(t, m, "j", "enter")
-	if out.SwitchTarget() != b {
-		t.Fatalf("other book: %q", out.SwitchTarget())
-	}
-	// gb goes to the Livros section (SPEC-KEYMAP Início)
-	if g := keys(t, m, "shift+tab", "g", "b"); g.floatExp || g.start.sec != secBooks || g.start.cur[secBooks] != 0 {
-		t.Fatalf("gb: float %v sec %d", g.floatExp, g.start.sec)
-	}
-	// Agenda quick action: the Agenda pane on its own (no note open; a
-	// fresh model: copies share the motion state of the overlay opened
-	// above), every book like Hoje
-	m, _, _, _ = newStartModel(t)
-	ag := keys(t, m, "shift+tab", "j", "enter")
-	if ag.viewMode != ViewSolo || ag.solo == nil || ag.solo.mode != calAgenda || !ag.solo.allBooks ||
-		!strings.Contains(stripAnsi(ag.View()), "Agenda · a partir de 02/12") || ag.legendContext() != CtxCalendar {
-		t.Fatalf("agenda: %v %+v", ag.viewMode, ag.solo)
-	}
-	golden(t, "start-agenda-100x30", ag.View())
-	if back := keys(t, ag, "q"); back.solo != nil || back.viewMode != ViewStart {
-		t.Fatal("q closes the agenda and comes back to Início")
-	}
-	// a: Nova nota → the explorer's create prompt in this book
-	if n := keys(t, m, "a"); !n.showInput || n.inputMode != "create" {
-		t.Fatal("a → create prompt")
-	}
 }
 
 func TestRecentsRecordedWhenANoteOpens(t *testing.T) {

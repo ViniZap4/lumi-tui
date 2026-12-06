@@ -16,6 +16,10 @@ const (
 	StartNoRecentBook     Key = "start.no_recent_book"
 	StartNoRecent         Key = "start.no_recent"
 	StartBooks            Key = "start.books"
+	StartTitle            Key = "start.title"
+	StartBadgeOpen        Key = "start.badge_open"
+	StartWaySearch        Key = "start.way_search"
+	StartNoBooksCreate    Key = "start.no_books_create"
 	StartNoBookMatch      Key = "start.no_book_match"
 	StartNoBooks          Key = "start.no_books"
 	StartNoFolderSuffix   Key = "start.no_folder_suffix"
@@ -62,6 +66,10 @@ func init() {
 		StartNoRecentBook:     {"  nenhuma nota deste livro aberta aqui ainda", "  no note of this book opened here yet"},
 		StartNoRecent:         {"  as notas que você abrir aparecem aqui", "  the notes you open show up here"},
 		StartBooks:            {"Livros", "Books"},
+		StartTitle:            {"Início", "Home"},
+		StartBadgeOpen:        {"aberto", "open"},
+		StartWaySearch:        {"buscar", "search"},
+		StartNoBooksCreate:    {"  Nenhum livro ainda · a cria um livro · gb liga um livro de um servidor", "  No books yet · a creates a book · gb links a server book"},
 		StartNoBookMatch:      {"  nenhum livro corresponde ao filtro", "  no book matches the filter"},
 		StartNoBooks:          {"  nenhum livro ainda — lumi books link <pasta> ou gb", "  no books yet — lumi books link <folder> or gb"},
 		StartNoFolderSuffix:   {" (sem pasta)", " (no folder)"},

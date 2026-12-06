@@ -44,66 +44,6 @@ func lastCall(calls *[]string) string {
 	return (*calls)[len(*calls)-1]
 }
 
-func TestStartKeyboardPass(t *testing.T) {
-	m, _, _, calls := newStartModel(t)
-	ops := pinItemOps(t)
-	// Esc goes back to the open book; q with nothing to clear quits lumi
-	// (Início is the top of the TUI; SPEC-KEYMAP TUI exception)
-	if e := keys(t, m, "esc"); e.viewMode == ViewStart {
-		t.Fatalf("Esc stays on Início")
-	}
-	if _, cmd := m.Update(keyMsg("q")); !quits(cmd) {
-		t.Fatal("q on Início should quit")
-	}
-	if q := keys(t, m, "/", "x", "enter", "q"); q.viewMode != ViewStart || q.start.query != "" {
-		t.Fatal("q clears the filter first")
-	}
-	// e / i open like ⏎ (Hoje's first item is another book's: a switch)
-	m.start.sec, m.start.cur = secToday, [secCount]int{}
-	for _, k := range []string{"e", "i"} {
-		if o := keys(t, m, k); o.SwitchTarget() == "" {
-			t.Fatalf("%s did not open the Hoje item", k)
-		}
-	}
-	// f labels every row; typing a label opens it (Recentes' "One": in place)
-	h := keys(t, m, "f")
-	if !h.start.hints || !strings.Contains(stripAnsi(h.View()), "d ▤ One") {
-		t.Fatalf("hint labels:\n%s", stripAnsi(h.View()))
-	}
-	h = keys(t, h, "d")
-	if h.viewMode != ViewFullNote || h.ws.focus.buf.note.Title != "One" || h.start.hints {
-		t.Fatalf("hint d: %v", h.viewMode)
-	}
-	if e := keys(t, m, "f", "esc"); e.start.hints || e.viewMode != ViewStart {
-		t.Fatal("Esc leaves hint mode")
-	}
-	// m: the row menu; a reschedules the Hoje item to tomorrow (date.set)
-	m.start.sec, m.start.cur = secToday, [secCount]int{}
-	mm := keys(t, m, "m")
-	if mm.popup == nil || !strings.Contains(stripAnsi(mm.View()), "reagendar para hoje") {
-		t.Fatalf("row menu:\n%s", stripAnsi(mm.View()))
-	}
-	mm = keys(t, mm, "a")
-	if mm.popup != nil || !strings.Contains(lastCall(ops), `date.set Revisar plano {"field":"due","target":{"note":true},"value":"2026-12-03"}`) {
-		t.Fatalf("menu a → %q", lastCall(ops))
-	}
-	// g S: the status picker; "/" picks em andamento (task.setStatus)
-	m.start.sec, m.start.cur = secToday, [secCount]int{}
-	gs := keys(t, m, "g", "S")
-	if gs.popup == nil || !gs.popup.status {
-		t.Fatal("gS opens the status picker")
-	}
-	gs = keys(t, gs, "!", "/")
-	if !strings.Contains(lastCall(ops), `task.setStatus Revisar plano {"modifier":"!","symbol":"/"`) {
-		t.Fatalf("gS / → %q", lastCall(ops))
-	}
-	// S alone stays unbound
-	if s := keys(t, m, "S"); s.popup != nil || s.viewMode != ViewStart {
-		t.Fatal("S alone does nothing")
-	}
-	_ = calls
-}
-
 func TestLeaderSequences(t *testing.T) {
 	m, _, _, _ := newStartModel(t)
 	pinItemOps(t)
@@ -319,46 +259,6 @@ func TestStatusPickerReaderAndBoard(t *testing.T) {
 	if got := bm.ws.focus.buf.eng.Text(); !strings.Contains(got, "- [-] alpha") {
 		t.Fatalf("card.setStatus -:\n%s", got)
 	}
-}
-
-// Início's row menu: n abre a nota de uma tarefa promovida (linked_note),
-// t transforma a tarefa em nota (task.promote through Services.BookOp).
-func TestStartMenuLinkedNoteAndPromote(t *testing.T) {
-	m, a, _, _ := newStartModel(t)
-	var got []string
-	Services.BookOp = func(bookID, root, note, op string, args map[string]any) (any, error) {
-		raw, _ := json.Marshal(args)
-		got = append(got, bookID+" "+op+" "+string(raw))
-		return map[string]any{"note": "Reunião.md"}, nil
-	}
-	m.start.items[0].LinkedNote = "one.md"                    // Pagar conta (book a)
-	m.start.items[1].Addr = map[string]any{"h": "r1", "n": 0} // Revisar plano
-	// the overdue Revisar plano is first: t, no n
-	m.start.sec, m.start.cur = secToday, [secCount]int{}
-	mm := keys(t, m, "m")
-	v := stripAnsi(mm.View())
-	if !strings.Contains(v, "transformar em nota") || strings.Contains(v, "abrir nota") {
-		t.Fatalf("menu of an unlinked task:\n%s", v)
-	}
-	mm = keys(t, mm, "t")
-	if len(got) != 1 || got[0] != `b task.promote {"note":"plano.md","task":{"h":"r1","n":0}}` {
-		t.Fatalf("t → %v", got)
-	}
-	// Pagar conta links one.md: n opens it, t is not offered; ↗ marks the row
-	if !strings.Contains(stripAnsi(m.View()), "Pagar conta ↗") {
-		t.Fatal("the linked item shows ↗")
-	}
-	m.start.cur[secToday] = 1
-	mm = keys(t, m, "m")
-	v = stripAnsi(mm.View())
-	if !strings.Contains(v, "abrir nota") || strings.Contains(v, "transformar em nota") {
-		t.Fatalf("menu of a linked task:\n%s", v)
-	}
-	mm = keys(t, mm, "n")
-	if mm.viewMode != ViewFullNote || mm.ws.focus.buf.note.Title != "One" {
-		t.Fatalf("n did not open the linked note: %v", mm.viewMode)
-	}
-	_ = a
 }
 
 // Explorer chords keep their count (3g is pending "3g") and expire after
