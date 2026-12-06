@@ -3,42 +3,42 @@
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
   Geral                   │ Aparência
 ▌ Aparência               │
-  Editor                  │   Modo do tema       automático  padrão
+  Editor                  │   Modo do tema                automático  padrão
   Teclado                 │     Escuro, claro ou automático.
-  Livros                  │ ▸ Tema escuro        ‹ tokyo-night ›  padrão
+  Livros                  │ ▸ Tema escuro                 ‹ tokyo-night ›  padrão
   Contas e servidores     │     Tema usado no modo escuro.
-  IA                      │   Tema claro         tokyo-day  padrão
+  IA                      │   Tema claro                  tokyo-day  padrão
   Sincronização           │     Tema usado no modo claro.
-  Sobre                   │   Fundo              automático  padrão
+  Sobre                   │   Fundo                       automático  padrão
                           │     Preenche ou não o fundo do terminal.
-                          │   Reduzir movimento  completo  padrão
+                          │   Reduzir movimento           completo  padrão
                           │     Desliga animações.
-                          │   Modo zen           ○ desligado  padrão
+                          │   Modo zen                    ○ desligado  padrão
                           │     Esconde elementos de interface.
+                          │   Modo de leitura             focus
+                          │     Foco, RSVP, Voz ou Ritmo.
+                          │   Palavras por minuto         250
+                          │     Velocidade base da leitura assistida.
+                          │   Palavras por vez            1
+                          │     Quantas palavras o RSVP mostra juntas.
+                          │   Escala das pausas           1
+                          │     0 desliga as pausas; 2 dobra.
+                          │   Rampa de velocidade         desligado
+                          │     Começa mais devagar e acelera até o máximo.
+                          │   Velocidade máxima da rampa  375
+                          │     Palavras por minuto no fim da rampa.
+                          │   Cor do ponto de fixação     accent
+                          │     Cor da letra de fixação no RSVP.
+                          │   Unidade do foco             sentence
+                          │     Frase, parágrafo ou linha acesa.
+                          │   Código na leitura           unit
+                          │     Pular, ler como uma unidade ou palavra a palavra.
+                          │   Tabelas                     unit
+                          │     Pular, ler como uma unidade ou célula a célula.
                           │
                           │ ────────────────────────────────────────────────────────────────────────────────────────────────
                           │ Usado no modo escuro. A tela muda enquanto você passa pelos temas; cada um fica salvo.
                           │ padrão: tokyo-night
-                          │
-                          │ Amostra ──────────────────────────────────────────────────────────────────────────────────────
-                          │
-                          │ Texto com negrito, itálico, código e um link.
-                          │
-                          │ ☐ uma tarefa
-                          │ ☑ uma feita
-                          │
-                          │ ┃ ℹ Nota
-                          │ ┃ Um destaque.
-                          │
-                          │
-                          │
-                          │
-                          │
-                          │
-                          │
-                          │
-                          │
-                          │
                           │
                           │
  l alterar   u desfazer   R padrão   / buscar   Tab escopo   j k mover   h seção   Esc fechar

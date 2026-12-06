@@ -92,11 +92,11 @@ func TestSettingsSectionsAndMoves(t *testing.T) {
 		t.Fatalf("l enters the section: %v %s", m.set.secFocus, focused(m).ID)
 	}
 	m = keys(t, m, "G")
-	if focused(m).Key != "zen" {
-		t.Fatalf("G → %s", focused(m).Key)
+	if focused(m).ID != "appearance.reading.confirm-resume" {
+		t.Fatalf("G → %s", focused(m).ID)
 	}
 	m = keys(t, m, "j", "j")
-	if focused(m).Key != "zen" || m.settingsSection() != "appearance" {
+	if focused(m).ID != "appearance.reading.confirm-resume" || m.settingsSection() != "appearance" {
 		t.Fatal("rows stop at the section's end")
 	}
 	m = keys(t, m, "g", "g")
@@ -176,7 +176,7 @@ func TestSettingsEveryRegistryRowIsReachable(t *testing.T) {
 		m := settingsAt(t, 100, 30)
 		tag := settingsLang()
 		for _, row := range settings.Default().Rows {
-			if !row.OnPlatform("tui") {
+			if row.Hidden || !row.OnPlatform("tui") {
 				continue
 			}
 			i := -1

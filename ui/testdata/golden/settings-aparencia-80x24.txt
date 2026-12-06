@@ -3,17 +3,17 @@
 ────────────────────────────────────────────────────────────────────────────────
   Geral               │ Aparência
 ▌ Aparência           │
-  Editor              │   Modo do tema       automático  padrão
+  Editor              │   Modo do tema                automático  padrão
   Teclado             │     Escuro, claro ou automático.
-  Livros              │ ▸ Tema escuro        ‹ tokyo-night ›  padrão
+  Livros              │ ▸ Tema escuro                 ‹ tokyo-night ›  padrão
   Contas e servidores │     Tema usado no modo escuro.
-  IA                  │   Tema claro         tokyo-day  padrão
+  IA                  │   Tema claro                  tokyo-day  padrão
   Sincronização       │     Tema usado no modo claro.
-  Sobre               │   Fundo              automático  padrão
+  Sobre               │   Fundo                       automático  padrão
                       │     Preenche ou não o fundo do terminal.
-                      │   Reduzir movimento  completo  padrão
+                      │   Reduzir movimento           completo  padrão
                       │     Desliga animações.
-                      │   Modo zen           ○ desligado  padrão
+                      │   Modo zen                    ○ desligado  padrão
                       │
                       │ ────────────────────────────────────────────────────────
                       │ Usado no modo escuro. A tela muda enquanto você passa

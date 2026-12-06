@@ -56,7 +56,7 @@ func (r *Row) onPlatform(p string) bool {
 
 func (r *Registry) sectionVisible(sec, platform string) bool {
 	for _, row := range r.Rows {
-		if row.Section == sec && row.onPlatform(platform) {
+		if row.Section == sec && !row.Hidden && row.onPlatform(platform) {
 			return true
 		}
 	}
@@ -89,7 +89,7 @@ func Search(reg *Registry, query, lang, platform string) []string {
 	}
 	var hits []hit
 	for i, row := range reg.Rows {
-		if !row.onPlatform(platform) {
+		if row.Hidden || !row.onPlatform(platform) {
 			continue
 		}
 		label := Fold(row.Label[lang])

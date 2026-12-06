@@ -86,7 +86,7 @@ func (m Model) decorateItems(items []ConfigItem) []ConfigItem {
 		}
 	}
 	for _, row := range reg.Rows {
-		if have[row.ID] || !row.OnPlatform(settingsPlatform) {
+		if have[row.ID] || row.Hidden || !row.OnPlatform(settingsPlatform) {
 			continue
 		}
 		it := ConfigItem{ID: row.ID, Key: row.ID, Section: row.Section, Label: row.Label[lang], Help: row.Help[lang],
