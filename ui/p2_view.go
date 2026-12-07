@@ -1,10 +1,853 @@
 package ui
 
-import tea "github.com/charmbracelet/bubbletea"
+// The projects v2 screen (docs/SPEC-PROJECTS-V2.md §6, SPEC-NAVEGACAO §2):
+// a `lumi: project` note on a projects.model 2 book opens as Issues |
+// Roadmap, and Issues has three displays of one cursor, one filter and one
+// grouping: Lista, Quadro and Árvore (`v` cycles them, `1`–`3` pick one,
+// `4` is Roadmap).
+//
+//	j k gg G ⌃d ⌃u   cursor        h l      Quadro: column / Árvore: fold, unfold
+//	⏎ o              open the issue note here / beside     / n N filter
+//	H L J K          status back/next · rank down/up (issue.move)
+//	x m t p > < c r  done · status · type · projects · parent · cycle · release
+//	a A              quick capture (the capture line of §6.1) / a child
+//	s b c m o n a    lenses · s g groups · z o c a folds · V select · dd cancel
+//	f F u ⌃r R       hints · undo/redo · reports drawer
+//
+// Reads and writes go through Services.ProjectOp (the executor on a bound
+// book, the planners on a local one: the same ops the `lumi issue` verbs
+// run), always off the UI thread; the focused card never leaves its
+// column's visible window (scrollTop keeps it in view on every render).
 
-type p2View struct{ cur int }
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
 
-func (v *p2View) histExtra() string       { return "" }
-func (v *p2View) histID() string          { return "" }
-func (v *p2View) restore(x string)        {}
-func (m *Model) loadP2(v *p2View) tea.Cmd { return nil }
+	"github.com/ViniZap4/lumi-spec/go/ops"
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/vinizap/lumi/tui-client/i18n"
+)
+
+// The displays of Issues, and the two tabs.
+const (
+	p2List = iota
+	p2Board
+	p2Tree
+	p2DisplayCount
+)
+
+const (
+	p2TabIssues = iota
+	p2TabRoadmap
+)
+
+var p2DisplayIDs = []string{"list", "board", "tree"}
+
+// Groupings of the list (`s g` cycles them).
+const (
+	p2ByStatus = iota
+	p2Flat
+	p2ByProject
+	p2ByType
+	p2ByCycle
+	p2GroupCount
+)
+
+// p2Row is one issue.list row.
+type p2Row struct {
+	Path       string   `json:"path"`
+	Key        string   `json:"key"`
+	Title      string   `json:"title"`
+	Type       string   `json:"type"`
+	Status     string   `json:"status"`
+	Category   string   `json:"category"`
+	Priority   string   `json:"priority"`
+	Projects   []string `json:"projects"`
+	Parent     string   `json:"parent"`
+	Rank       string   `json:"rank"`
+	Cycle      string   `json:"cycle"`
+	Release    string   `json:"release"`
+	Assignee   string   `json:"assignee"`
+	Est        *float64 `json:"est"`
+	Due        string   `json:"due"`
+	Depth      int      `json:"depth"`
+	Ghost      bool     `json:"ghost"`
+	Broken     bool     `json:"broken"`
+	Incomplete bool     `json:"incomplete"`
+	Rollup     *struct {
+		Leaves  int     `json:"leaves"`
+		Done    int     `json:"done"`
+		Percent float64 `json:"percent"`
+	} `json:"rollup"`
+}
+
+// ref is how an op names the issue: its key, else its path.
+func (r p2Row) ref() string {
+	if r.Key != "" {
+		return r.Key
+	}
+	return strings.TrimSuffix(r.Path, ".md")
+}
+
+// p2View is one project screen (shared by Model copies).
+type p2View struct {
+	root, bookID string
+	projPath     string // the project note, book-relative
+	title        string
+	overview     bool
+
+	tab     int
+	display int
+	query   string // the user's filter (`/`)
+	lens    string // open (default) | backlog | cycle | mine | none | all
+	group   int
+
+	rows     []p2Row // flat rows, then the tree rows
+	tree     []p2Row
+	total    int
+	roadmap  map[string]any
+	statuses []ops.IssueStatus
+	types    []ops.IssueType
+	loaded   bool
+	err      string
+	gen      int
+
+	focus   string // the focused issue's path: one cursor for the three displays
+	rcur    int    // roadmap row
+	colTop  map[int]int
+	folded  map[string]bool
+	visual  bool
+	vAnchor string
+	confirm bool
+	drawer  bool
+	zoom    int // roadmap: 0 months, 1 weeks
+
+	prefix, count string
+	hints         paneHints
+	undo, redo    []string
+	last          string // the verb `.` does not repeat here; the last write's name
+	pending       []string
+	projects      []p2Project // the book's projects (picker), loaded with the rows
+}
+
+// p2Project is one entry of project.list.
+type p2Project struct {
+	Path     string `json:"path"`
+	Title    string `json:"title"`
+	Status   string `json:"status"`
+	Filter   string `json:"filter"`
+	Overview bool   `json:"overview"`
+}
+
+func newP2View(root, bookID, projPath string) *p2View {
+	return &p2View{root: root, bookID: bookID, projPath: projPath, lens: "open", colTop: map[int]int{},
+		folded: map[string]bool{}, statuses: ops.DefaultIssueStatuses(), types: ops.DefaultIssueTypes()}
+}
+
+// --- history ---------------------------------------------------------------------
+
+func (v *p2View) histID() string {
+	return fmt.Sprintf("%d.%d", v.tab, v.display)
+}
+
+func (v *p2View) histExtra() string {
+	return fmt.Sprintf("%d.%d.%s.%d|%s", v.tab, v.display, v.lens, v.group, v.query)
+}
+
+// restore applies a history entry's extra (tab.display.lens.group|query).
+func (v *p2View) restore(extra string) {
+	head, q, _ := strings.Cut(extra, "|")
+	var tab, display, group int
+	var lens string
+	parts := strings.Split(head, ".")
+	if len(parts) == 4 {
+		fmt.Sscan(parts[0], &tab)
+		fmt.Sscan(parts[1], &display)
+		lens = parts[2]
+		fmt.Sscan(parts[3], &group)
+		v.tab, v.display, v.lens, v.group, v.query = clamp(tab, 0, 1), clamp(display, 0, p2DisplayCount-1), lens, clamp(group, 0, p2GroupCount-1), q
+	}
+}
+
+// --- queries ---------------------------------------------------------------------
+
+var reHasStatus = regexp.MustCompile(`(^|\s)status:`)
+
+// lensQuery is the filter a quick lens stands for (SPEC-PROJECTS-V2 §6.1).
+func lensQuery(lens string) string {
+	switch lens {
+	case "backlog":
+		return "status:backlog"
+	case "cycle":
+		return "cycle:current"
+	case "mine":
+		return "assignee:me"
+	case "none":
+		return "project:none"
+	case "all":
+		return "status:all"
+	}
+	return ""
+}
+
+// effQuery is what issue.list gets: the lens, then the user's filter (a
+// status: term of the user's wins over the lens).
+func (v *p2View) effQuery() string {
+	q := strings.TrimSpace(v.query)
+	if l := lensQuery(v.lens); l != "" && !(reHasStatus.MatchString(" "+q) && strings.HasPrefix(l, "status:")) {
+		if q == "" {
+			return l
+		}
+		return l + " " + q
+	}
+	return q
+}
+
+// --- model detection and opening ----------------------------------------------------
+
+var reLumiProjectFM = regexp.MustCompile(`(?m)^lumi:\s*["']?project["']?\s*$`)
+
+// isP2ProjectNote: abs is a `lumi: project` note (any file name).
+func isP2ProjectNote(abs string) bool {
+	if !strings.HasSuffix(strings.ToLower(abs), ".md") {
+		return false
+	}
+	b, err := os.ReadFile(abs)
+	if err != nil || !strings.HasPrefix(string(b), "---") {
+		return false
+	}
+	fm := string(b)
+	if i := strings.Index(fm[3:], "\n---"); i >= 0 {
+		fm = fm[:i+3]
+	}
+	return reLumiProjectFM.MatchString(fm)
+}
+
+// projectsModel is the book's projects.model (1 without the service).
+func (m Model) projectsModel() int {
+	if Services.ProjectsInfo == nil || !m.hasBook() {
+		return 1
+	}
+	model, _, _ := Services.ProjectsInfo(m.activeBookID, m.rootDir)
+	return model
+}
+
+// attachProjectV2 gives a pane showing a `lumi: project` note of a model 2
+// book its screen; true when it did (the v1 view then stays off).
+func (m *Model) attachProjectV2(p *notePane) bool {
+	if p == nil || p.p2 != nil || p.projOff || p.view != viewReader || p.buf == nil || !isP2ProjectNote(p.buf.path) || m.projectsModel() != 2 {
+		return false
+	}
+	v := newP2View(m.rootDir, m.activeBookID, m.relOf(p.buf.path))
+	v.title = strings.TrimSuffix(filepath.Base(p.buf.path), ".md")
+	if n := p.buf.note; n != nil && n.Title != "" {
+		v.title = n.Title
+	}
+	v.overview = noteScopeAll(p.buf.path)
+	if d := m.projectDisplay(v); d != "" {
+		for i, id := range p2DisplayIDs {
+			if id == d {
+				v.display = i
+			}
+		}
+	}
+	if f := noteFilterKey(p.buf.path); f != "" {
+		v.query = f
+	}
+	p.p2, p.cal, p.proj = v, nil, nil
+	return true
+}
+
+func (v *p2View) displayKey() string { return v.bookID + "/" + v.projPath }
+
+var reScopeAll = regexp.MustCompile(`(?m)^scope:\s*["']?all["']?\s*$`)
+var reFilterKey = regexp.MustCompile(`(?m)^filter:\s*(.+?)\s*$`)
+
+func frontmatterOf(abs string) string {
+	b, err := os.ReadFile(abs)
+	if err != nil || !strings.HasPrefix(string(b), "---") {
+		return ""
+	}
+	fm := string(b)
+	if i := strings.Index(fm[3:], "\n---"); i >= 0 {
+		fm = fm[:i+3]
+	}
+	return fm
+}
+
+func noteScopeAll(abs string) bool { return reScopeAll.MatchString(frontmatterOf(abs)) }
+
+// noteFilterKey is the project note's saved default filter.
+func noteFilterKey(abs string) string {
+	if m := reFilterKey.FindStringSubmatch(frontmatterOf(abs)); m != nil {
+		return strings.Trim(m[1], `"'`)
+	}
+	return ""
+}
+
+// --- loading -------------------------------------------------------------------------
+
+// p2LoadedMsg carries a read back to the UI thread.
+type p2LoadedMsg struct {
+	v        *p2View
+	gen      int
+	rows     []p2Row
+	total    int
+	roadmap  map[string]any
+	statuses []ops.IssueStatus
+	types    []ops.IssueType
+	projects []p2Project
+	err      error
+}
+
+// p2DoneMsg is a write's answer.
+type p2DoneMsg struct {
+	v         *p2View
+	changeset string
+	focus     string // the issue to focus after the reload ("" keep)
+	err       error
+	note      string // a status line to show
+	undo      bool   // the write was an undo or redo
+}
+
+func toP2Rows(res any) (rows []p2Row, total int, next string) {
+	var page struct {
+		Rows  []p2Row `json:"rows"`
+		Total int     `json:"total"`
+		Next  string  `json:"next"`
+	}
+	b, _ := json.Marshal(res)
+	_ = json.Unmarshal(b, &page)
+	return page.Rows, page.Total, page.Next
+}
+
+// loadP2 reads the screen's data off the UI thread.
+func (m *Model) loadP2(v *p2View) tea.Cmd {
+	if v == nil {
+		return nil
+	}
+	v.gen++
+	gen, bookID, root := v.gen, v.bookID, v.root
+	op := Services.ProjectOp
+	info := Services.ProjectsInfo
+	if op == nil {
+		v.err = i18n.T(i18n.P2Unavailable)
+		return nil
+	}
+	tab, display, proj, query := v.tab, v.display, v.projPath, v.effQuery()
+	return func() tea.Msg {
+		out := p2LoadedMsg{v: v, gen: gen}
+		args := func(a map[string]any) map[string]any {
+			if proj != "" {
+				a["project"] = strings.TrimSuffix(proj, ".md")
+			}
+			if query != "" {
+				a["query"] = query
+			}
+			return a
+		}
+		if info != nil {
+			_, out.statuses, out.types = info(bookID, root)
+		}
+		if res, _, err := op(bookID, root, "project.list", map[string]any{}); err == nil {
+			var l struct {
+				Projects []p2Project `json:"projects"`
+			}
+			b, _ := json.Marshal(res)
+			_ = json.Unmarshal(b, &l)
+			out.projects = l.Projects
+		}
+		if tab == p2TabRoadmap {
+			res, _, err := op(bookID, root, "roadmap.read", args(map[string]any{}))
+			if err != nil {
+				out.err = err
+				return out
+			}
+			b, _ := json.Marshal(res)
+			_ = json.Unmarshal(b, &out.roadmap)
+			return out
+		}
+		cursor := ""
+		for page := 0; page < 8; page++ {
+			a := args(map[string]any{"limit": 1000})
+			if display == p2Tree {
+				a["tree"] = true
+			}
+			if cursor != "" {
+				a["cursor"] = cursor
+			}
+			res, _, err := op(bookID, root, "issue.list", a)
+			if err != nil {
+				out.err = err
+				return out
+			}
+			rows, total, next := toP2Rows(res)
+			out.rows, out.total = append(out.rows, rows...), total
+			if next == "" {
+				break
+			}
+			cursor = next
+		}
+		return out
+	}
+}
+
+// onP2Loaded applies a read (stale answers are dropped).
+func (m Model) onP2Loaded(msg p2LoadedMsg) (tea.Model, tea.Cmd) {
+	v := msg.v
+	if v == nil || msg.gen != v.gen {
+		return m, nil
+	}
+	v.loaded = true
+	if msg.err != nil {
+		v.err = msg.err.Error()
+		return m, nil
+	}
+	v.err = ""
+	if len(msg.statuses) > 0 {
+		v.statuses = msg.statuses
+	}
+	if len(msg.types) > 0 {
+		v.types = msg.types
+	}
+	if msg.projects != nil {
+		v.projects = msg.projects
+	}
+	if v.tab == p2TabRoadmap {
+		v.roadmap = msg.roadmap
+		return m, nil
+	}
+	if v.display == p2Tree {
+		v.tree, v.rows = msg.rows, nil
+	} else {
+		v.rows, v.tree = msg.rows, nil
+	}
+	v.total = msg.total
+	v.fixFocus()
+	return m, nil
+}
+
+// onP2Done is a write's answer: remember the changeset for undo, reload.
+func (m Model) onP2Done(msg p2DoneMsg) (tea.Model, tea.Cmd) {
+	v := msg.v
+	if v == nil {
+		return m, nil
+	}
+	if msg.err != nil {
+		return m, m.showToast(msg.err.Error(), ToastError, 4*1e9)
+	}
+	if msg.changeset != "" {
+		switch {
+		case msg.undo:
+			// the answer of an undo is the redo id (and the other way round)
+		default:
+			v.undo, v.redo = append(v.undo, msg.changeset), nil
+		}
+	}
+	if msg.focus != "" {
+		v.focus = msg.focus
+	}
+	if msg.note != "" {
+		m.statusMsg = msg.note
+	}
+	return m, m.loadP2(v)
+}
+
+// --- the displayed rows ------------------------------------------------------------------
+
+// shown are the rows the current display lists (tree rows in the tree).
+func (v *p2View) shown() []p2Row {
+	if v.display == p2Tree {
+		return v.tree
+	}
+	return v.rows
+}
+
+func (v *p2View) statusIndex(id string) int {
+	for i, s := range v.statuses {
+		if s.ID == id {
+			return i
+		}
+	}
+	return -1
+}
+
+// p2Line is one line of the list / tree: a header (row -1) or a row.
+type p2Line struct {
+	header string
+	row    int // index into shown(), -1 for a header
+	shared bool
+}
+
+// p2Col is one board column.
+type p2Col struct {
+	id, name string
+	rows     []int
+}
+
+// p2Layout is the display's arrangement of the shown rows.
+type p2Layout struct {
+	order []int    // selectable rows in display order (list, tree)
+	lines []p2Line // list, tree
+	cols  []p2Col  // board
+}
+
+// visibleInTree: a row is hidden under a folded ancestor.
+func (v *p2View) treeVisible() []int {
+	rows := v.tree
+	var out []int
+	hideDepth := -1
+	for i, r := range rows {
+		if hideDepth >= 0 && r.Depth > hideDepth {
+			continue
+		}
+		hideDepth = -1
+		out = append(out, i)
+		if v.folded[r.Path] {
+			hideDepth = r.Depth
+		}
+	}
+	return out
+}
+
+func (v *p2View) layout() p2Layout {
+	var l p2Layout
+	rows := v.shown()
+	switch v.display {
+	case p2Tree:
+		for _, i := range v.treeVisible() {
+			l.lines = append(l.lines, p2Line{row: i})
+			if !rows[i].Ghost {
+				l.order = append(l.order, i)
+			}
+		}
+	case p2Board:
+		byStatus := map[string][]int{}
+		for i, r := range rows {
+			byStatus[r.Status] = append(byStatus[r.Status], i)
+		}
+		for _, s := range v.statuses {
+			l.cols = append(l.cols, p2Col{id: s.ID, name: s.Name, rows: byStatus[s.ID]})
+			delete(byStatus, s.ID)
+		}
+		var other []int
+		for _, idx := range byStatus {
+			other = append(other, idx...)
+		}
+		sort.Ints(other)
+		if len(other) > 0 {
+			l.cols = append(l.cols, p2Col{id: "", name: i18n.T(i18n.P2Others), rows: other})
+		}
+		for _, c := range l.cols {
+			l.order = append(l.order, c.rows...)
+		}
+	default:
+		type grp struct {
+			name string
+			rows []int
+		}
+		var groups []grp
+		add := func(name string, i int) {
+			for g := range groups {
+				if groups[g].name == name {
+					groups[g].rows = append(groups[g].rows, i)
+					return
+				}
+			}
+			groups = append(groups, grp{name: name, rows: []int{i}})
+		}
+		switch v.group {
+		case p2Flat:
+			for i := range rows {
+				add("", i)
+			}
+		case p2ByStatus:
+			for _, s := range v.statuses {
+				for i, r := range rows {
+					if r.Status == s.ID {
+						add(s.Name, i)
+					}
+				}
+			}
+			for i, r := range rows {
+				if v.statusIndex(r.Status) < 0 {
+					add(i18n.T(i18n.P2Others), i)
+				}
+			}
+		case p2ByProject:
+			for i, r := range rows {
+				if len(r.Projects) == 0 {
+					add(i18n.T(i18n.P2NoProject), i)
+				}
+				for _, p := range r.Projects {
+					add(linkLabel(p), i)
+				}
+			}
+		case p2ByType:
+			for i, r := range rows {
+				add(r.Type, i)
+			}
+		case p2ByCycle:
+			for i, r := range rows {
+				c := linkLabel(r.Cycle)
+				if c == "" {
+					c = i18n.T(i18n.P2NoCycle)
+				}
+				add(c, i)
+			}
+		}
+		for _, g := range groups {
+			if g.name != "" {
+				l.lines = append(l.lines, p2Line{header: fmt.Sprintf("%s (%d)", g.name, len(g.rows)), row: -1})
+			}
+			for k, i := range g.rows {
+				_ = k
+				l.lines = append(l.lines, p2Line{row: i, shared: v.group == p2ByProject && len(rows[i].Projects) > 1})
+				if v.group != p2ByProject || !containsInt(l.order, i) {
+					l.order = append(l.order, i)
+				}
+			}
+		}
+	}
+	return l
+}
+
+func containsInt(xs []int, x int) bool {
+	for _, y := range xs {
+		if y == x {
+			return true
+		}
+	}
+	return false
+}
+
+// linkLabel is the readable name of a path ("Projetos/Web.md" → "Web").
+func linkLabel(p string) string {
+	p = strings.TrimSuffix(filepath.ToSlash(p), ".md")
+	if i := strings.LastIndex(p, "/"); i >= 0 {
+		p = p[i+1:]
+	}
+	return p
+}
+
+// rowOf is the index of the focused issue in shown() (-1 none).
+func (v *p2View) rowOf() int {
+	for i, r := range v.shown() {
+		if r.Path == v.focus && !r.Ghost {
+			return i
+		}
+	}
+	return -1
+}
+
+// fixFocus keeps the focus on a selectable row (the first one when the
+// focused issue is gone).
+func (v *p2View) fixFocus() {
+	if v.rowOf() >= 0 {
+		return
+	}
+	l := v.layout()
+	if len(l.order) > 0 {
+		v.focus = v.shown()[l.order[0]].Path
+		return
+	}
+	v.focus = ""
+}
+
+// cur is the focused row.
+func (v *p2View) cur() (p2Row, bool) {
+	if i := v.rowOf(); i >= 0 {
+		return v.shown()[i], true
+	}
+	return p2Row{}, false
+}
+
+// selection is the rows an action applies to: the visual range or the focus.
+func (v *p2View) selection() []p2Row {
+	rows := v.shown()
+	l := v.layout()
+	if v.visual {
+		a, b := -1, -1
+		for k, i := range l.order {
+			if rows[i].Path == v.vAnchor {
+				a = k
+			}
+			if rows[i].Path == v.focus {
+				b = k
+			}
+		}
+		if a >= 0 && b >= 0 {
+			if a > b {
+				a, b = b, a
+			}
+			var out []p2Row
+			for _, i := range l.order[a : b+1] {
+				out = append(out, rows[i])
+			}
+			return out
+		}
+	}
+	if r, ok := v.cur(); ok {
+		return []p2Row{r}
+	}
+	return nil
+}
+
+// moveBy moves the focus n places (j / k): through the order in the list
+// and the tree, inside the focused column on the board.
+func (v *p2View) moveBy(n int) {
+	l := v.layout()
+	rows := v.shown()
+	pos := func(order []int) int {
+		for k, i := range order {
+			if rows[i].Path == v.focus {
+				return k
+			}
+		}
+		return -1
+	}
+	if v.display == p2Board {
+		for _, c := range l.cols {
+			if k := pos(c.rows); k >= 0 {
+				k = clamp(k+n, 0, len(c.rows)-1)
+				v.focus = rows[c.rows[k]].Path
+				return
+			}
+		}
+		// the focus is in no column yet: the first card
+		if len(l.order) > 0 {
+			v.focus = rows[l.order[0]].Path
+		}
+		return
+	}
+	if len(l.order) == 0 {
+		return
+	}
+	k := clamp(pos(l.order)+n, 0, len(l.order)-1)
+	if pos(l.order) < 0 {
+		k = 0
+	}
+	v.focus = rows[l.order[k]].Path
+}
+
+// focusEnd is gg / G.
+func (v *p2View) focusEnd(last bool) {
+	l := v.layout()
+	rows := v.shown()
+	order := l.order
+	if v.display == p2Board {
+		for _, c := range l.cols {
+			for _, i := range c.rows {
+				if rows[i].Path == v.focus {
+					order = c.rows
+				}
+			}
+		}
+	}
+	if len(order) == 0 {
+		return
+	}
+	if last {
+		v.focus = rows[order[len(order)-1]].Path
+	} else {
+		v.focus = rows[order[0]].Path
+	}
+}
+
+// moveCol is h / l on the board: the neighbouring column's card at the
+// same height (clamped), skipping empty columns.
+func (v *p2View) moveCol(d int) {
+	l := v.layout()
+	rows := v.shown()
+	ci, ri := -1, 0
+	for c, col := range l.cols {
+		for k, i := range col.rows {
+			if rows[i].Path == v.focus {
+				ci, ri = c, k
+			}
+		}
+	}
+	if ci < 0 {
+		return
+	}
+	for c := ci + d; c >= 0 && c < len(l.cols); c += d {
+		if n := len(l.cols[c].rows); n > 0 {
+			v.focus = rows[l.cols[c].rows[min(ri, n-1)]].Path
+			return
+		}
+	}
+}
+
+// focusColumn is the board column holding the focus (-1 none).
+func (v *p2View) focusColumn(l p2Layout) (col, idx int) {
+	rows := v.shown()
+	for c, cl := range l.cols {
+		for k, i := range cl.rows {
+			if rows[i].Path == v.focus {
+				return c, k
+			}
+		}
+	}
+	return -1, 0
+}
+
+// scrollTop is the top of a window of vis items that keeps item idx in
+// view, moving as little as possible from top: the focused card never
+// leaves its column's visible part.
+func scrollTop(top, idx, vis, n int) int {
+	if vis < 1 {
+		vis = 1
+	}
+	if idx < top {
+		top = idx
+	}
+	if idx >= top+vis {
+		top = idx - vis + 1
+	}
+	return clamp(top, 0, max(0, n-vis))
+}
+
+// reJSONInto converts a plain value into v through JSON.
+func reJSONInto(src any, v any) bool {
+	b, err := json.Marshal(src)
+	if err != nil {
+		return false
+	}
+	return json.Unmarshal(b, v) == nil
+}
+
+// typeIconID is the registry icon of an issue type id.
+func typeIconID(t string) string {
+	switch t {
+	case "epic", "feature", "task", "bug", "chore":
+		return "issue." + t
+	}
+	return "issue.unknown"
+}
+
+// loadNewP2 starts the first read of every project screen that has none
+// (a pane that just attached one).
+func (m *Model) loadNewP2() tea.Cmd {
+	if m.ws == nil || m.viewMode != ViewFullNote {
+		return nil
+	}
+	var cmds []tea.Cmd
+	for _, p := range m.ws.leaves() {
+		if p.p2 != nil && p.p2.gen == 0 {
+			cmds = append(cmds, m.loadP2(p.p2))
+		}
+	}
+	return tea.Batch(cmds...)
+}
+
+func (m *Model) projectDisplay(v *p2View) string {
+	if m.cfg == nil {
+		return ""
+	}
+	return m.cfg.ProjectDisplayFor(v.displayKey())
+}

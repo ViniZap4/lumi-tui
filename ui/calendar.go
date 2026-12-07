@@ -124,10 +124,10 @@ func (m Model) openCalendar(id string, split bool) (Model, tea.Cmd) {
 		m.syncFocusOut()
 		if split {
 			cmd := m.splitWith(p.buf.note, "vsplit")
-			m.ws.focus.cal, m.ws.focus.proj = cv, nil
+			m.ws.focus.cal, m.ws.focus.proj, m.ws.focus.p2 = cv, nil, nil
 			return m, tea.Batch(cmd, m.loadCal(cv), m.shapeCmd())
 		}
-		p.cal, p.proj = cv, nil
+		p.cal, p.proj, p.p2 = cv, nil, nil
 		return m, tea.Batch(m.loadCal(cv), m.shapeCmd())
 	}
 	m.soloBack = m.viewMode

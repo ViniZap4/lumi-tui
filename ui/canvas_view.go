@@ -403,7 +403,7 @@ func (m *Model) warmCanvasFiles() {
 		return
 	}
 	for _, p := range m.ws.leaves() {
-		if p.view != viewCanvas || p.cal != nil || p.proj != nil {
+		if p.view != viewCanvas || p.cal != nil || p.proj != nil || p.p2 != nil {
 			continue
 		}
 		c, _, _ := p.canvasDoc()

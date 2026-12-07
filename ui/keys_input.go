@@ -86,6 +86,8 @@ func (m Model) submitInput(mode, value string) (tea.Model, tea.Cmd) {
 	switch {
 	case mode == "caladd" || mode == "calfilter":
 		return m.calSubmit(mode, value)
+	case strings.HasPrefix(mode, "p2"):
+		return m.p2Submit(mode, value)
 	case strings.HasPrefix(mode, "proj"):
 		return m.projSubmit(mode, value)
 	case strings.HasPrefix(mode, "new:"):

@@ -1,0 +1,30 @@
+ ◫ 001  este aparelho ▫ ▾
+ ≡ notas  ▤ App                                                            projeto · Issues · Lista
+ App · 4 abertas
+ Issues  Roadmap   Lista·Quadro·Árvore
+ Backlog (2)
+ > ○ WEB-1     Tarefa 1                                                               task      App
+   ○ WEB-2     Tarefa 2                                                               task      App
+ A fazer (2)
+   ○ WEB-3     Tarefa 3                                                               task      App
+   ○ WEB-4     Tarefa 4                                                               task      App
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ j k mover   ⏎ o abrir   v exibição   / filtrar   a capturar   x concluir   H L status ←→   …
+ PROJETO  ▤ ~/App.md                                                                          local

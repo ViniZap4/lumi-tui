@@ -190,7 +190,7 @@ func (m Model) focusMarkdown() (*notePane, bool) {
 		return nil, false
 	}
 	p := m.ws.focus
-	if p.buf.isBoard || p.buf.isCanvas || p.cal != nil || p.proj != nil {
+	if p.buf.isBoard || p.buf.isCanvas || p.cal != nil || p.proj != nil || p.p2 != nil {
 		return nil, false
 	}
 	return p, true

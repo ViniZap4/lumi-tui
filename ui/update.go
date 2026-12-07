@@ -44,6 +44,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if c := nm.settleEmptyBook(); c != nil {
 		cmd = tea.Batch(cmd, c)
 	}
+	if c := nm.loadNewP2(); c != nil {
+		cmd = tea.Batch(cmd, c)
+	}
 	if k := nm.mo.kick(); k != nil {
 		cmd = tea.Batch(cmd, k)
 	}
@@ -80,6 +83,12 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case startAgendaMsg:
 		return m.onStartAgenda(msg)
+
+	case p2LoadedMsg:
+		return m.onP2Loaded(msg)
+
+	case p2DoneMsg:
+		return m.onP2Done(msg)
 
 	case startToggledMsg:
 		return m.onStartToggled(msg)

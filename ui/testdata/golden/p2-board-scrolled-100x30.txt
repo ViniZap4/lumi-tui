@@ -1,0 +1,30 @@
+ ◫ 001  este aparelho ▫ ▾
+ ≡ notas  ▤ App                                                           projeto · Issues · Quadro
+ App · 40 abertas
+ Issues  Roadmap   Lista·Quadro·Árvore  / status:all
+Backlog (2)             │▲ A fazer (38)          │Fazendo (0)             │Revisão (0)
+○ WEB-1                 │○ WEB-30                │                        │
+  Tarefa 1              │  Tarefa 30             │                        │
+○ WEB-2                 │○ WEB-31                │                        │
+  Tarefa 2              │  Tarefa 31             │                        │
+                        │○ WEB-32                │                        │
+                        │  Tarefa 32             │                        │
+                        │○ WEB-33                │                        │
+                        │  Tarefa 33             │                        │
+                        │○ WEB-34                │                        │
+                        │  Tarefa 34             │                        │
+                        │○ WEB-35                │                        │
+                        │  Tarefa 35             │                        │
+                        │○ WEB-36                │                        │
+                        │  Tarefa 36             │                        │
+                        │○ WEB-37                │                        │
+                        │  Tarefa 37             │                        │
+                        │○ WEB-38                │                        │
+                        │  Tarefa 38             │                        │
+                        │○ WEB-39                │                        │
+                        │  Tarefa 39             │                        │
+                        │○ WEB-40                │                        │
+                        │  Tarefa 40             │                        │
+                        │                        │                        │
+ h l coluna   j k mover   ⏎ o abrir   v exibição   / filtrar   a capturar   x concluir   …
+ PROJETO  ▤ ~/App.md                                                                          local

@@ -120,7 +120,7 @@ func (m Model) legendContext() LegendContext {
 			return CtxWindow
 		case p.cal != nil:
 			return CtxCalendar
-		case p.proj != nil:
+		case p.proj != nil || p.p2 != nil:
 			return CtxProject
 		}
 		switch p.view {
@@ -167,8 +167,16 @@ func promptLabel(mode string) string {
 		return i18n.T(i18n.CorePromptNewTask)
 	case "calfilter", "projfilter":
 		return i18n.T(i18n.CorePromptFilter)
-	case "projcmd":
+	case "projcmd", "p2cmd":
 		return ":"
+	case "p2filter":
+		return i18n.T(i18n.PromptP2Filter)
+	case "p2add":
+		return i18n.T(i18n.PromptP2Add)
+	case "p2addchild":
+		return i18n.T(i18n.PromptP2AddChild)
+	case "p2edit":
+		return i18n.T(i18n.PromptP2Edit)
 	case "projnew:issue", "new:issue":
 		return i18n.T(i18n.CorePromptNewIssue)
 	case "projnew:milestone", "new:milestone":
@@ -183,6 +191,9 @@ func promptLabel(mode string) string {
 		return i18n.T(i18n.CorePromptNewNote)
 	case "newbook":
 		return i18n.T(i18n.CorePromptNewBook)
+	}
+	if f, ok := strings.CutPrefix(mode, "p2set:"); ok {
+		return i18n.T(i18n.PromptP2Set, f)
 	}
 	if strings.HasPrefix(mode, "projedit:") {
 		_, f, _ := strings.Cut(mode, "\x00")
@@ -233,6 +244,12 @@ func (m Model) renderLegendRow() string {
 			return renderLegendLine(hintLegend, m.width)
 		}
 		return renderLegendLine(projLegend(pv.tab, pv.plan), m.width)
+	}
+	if v := m.focusedP2(); v != nil && m.legendContext() == CtxProject {
+		if v.hints.on {
+			return renderLegendLine(hintLegend, m.width)
+		}
+		return renderLegendLine(p2Legend(v), m.width)
 	}
 	if cv := m.focusedCal(); cv != nil && cv.hints.on && m.legendContext() == CtxCalendar {
 		return renderLegendLine(hintLegend, m.width)
@@ -341,7 +358,7 @@ func (m Model) renderStatusLine() string {
 			e := p.buf.eng
 			left = append(left, dim.Render(kindOf(p.buf.path).glyph()+" "+m.displayRel(p.buf.path)))
 			switch {
-			case p.cal != nil || p.proj != nil:
+			case p.cal != nil || p.proj != nil || p.p2 != nil:
 			case p.view == viewSource || p.view == viewSplit:
 				c := e.Cursor()
 				left = append(left, dim.Render(i18n.T(i18n.CoreStatusLnCol, c.Line+1, c.Col+1)))

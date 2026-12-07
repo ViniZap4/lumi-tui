@@ -182,6 +182,13 @@ func (m Model) renderPane(p *notePane, w, h int, origin bool) []string {
 		if p.proj.tab != tabHome {
 			view += " · " + strings.ToLower(projTabLabel(p.proj.tab))
 		}
+	case p.p2 != nil:
+		view = i18n.T(i18n.CorePaneProject) + " · " + i18n.T(i18n.P2TabIssues)
+		if p.p2.tab == p2TabRoadmap {
+			view = i18n.T(i18n.CorePaneProject) + " · " + i18n.T(i18n.P2TabRoadmap)
+		} else {
+			view += " · " + p2Display(p.p2.display)
+		}
 	}
 	right := lipgloss.NewStyle().Foreground(t.TextDim).Render(view + " ")
 	if p.buf.note.HadFrontmatter && !p.buf.note.UpdatedAt.IsZero() && w > 60 {
@@ -227,6 +234,8 @@ func (m Model) renderPane(p *notePane, w, h int, origin bool) []string {
 		return fitBlock(append([]string{header}, m.renderCal(p.cal, w, bodyH, focused)...), w, h)
 	case p.proj != nil:
 		return fitBlock(append([]string{header}, m.renderProj(p.proj, w, bodyH)...), w, h)
+	case p.p2 != nil:
+		return fitBlock(append([]string{header}, m.renderP2(p.p2, w, bodyH)...), w, h)
 	}
 	switch p.view {
 	case viewReader:

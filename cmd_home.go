@@ -60,6 +60,15 @@ func installHomeServices(mgr *feed.Manager) {
 			}
 			return res, err
 		},
+		ProjectOp: func(bookID, root, op string, args map[string]any) (any, string, error) {
+			res, cs, err := homeProjectOp(bookID, root, op, args)
+			if err == nil && cs != "" && mgr != nil {
+				go mgr.LocalEdit(homeBookID(bookID, root))
+			}
+			return res, cs, err
+		},
+		ProjectsInfo: homeProjectsInfo,
+		Undo:         homeUndo,
 		AddTask: func(root, date, text string) error {
 			err := homeAddTask(root, date, text)
 			if err == nil && mgr != nil {
@@ -274,4 +283,77 @@ func homeDaily(root string) (string, error) {
 		return "", err
 	}
 	return filepath.Join(root, filepath.FromSlash(rel)), nil
+}
+
+// homeBookID is the registered book's id for an id or a folder ("" none).
+func homeBookID(bookID, root string) string {
+	if bookID != "" {
+		return bookID
+	}
+	if st, err := books.Open(); err == nil {
+		if b := st.Registry.ByPath(root); b != nil {
+			return b.ID
+		}
+	}
+	return ""
+}
+
+// homeProjectOp runs one op of the projects v2 screen: the executor for a
+// bound book, the planners for a local one; the result and the changeset
+// the write made.
+func homeProjectOp(bookID, root, op string, args map[string]any) (any, string, error) {
+	t, err := itemTarget(bookID, root, "", "")
+	if err != nil {
+		return nil, "", err
+	}
+	res, resp, cerr := runOp(op, args, t)
+	if cerr != nil {
+		return nil, "", cerr
+	}
+	cs := ""
+	if resp != nil {
+		cs = resp.ChangesetID
+	}
+	var plain any
+	if reJSON(res, &plain) == nil {
+		return plain, cs, nil
+	}
+	return res, cs, nil
+}
+
+// homeProjectsInfo is the book's projects.model and registries.
+func homeProjectsInfo(bookID, root string) (int, []ops.IssueStatus, []ops.IssueType) {
+	t, err := itemTarget(bookID, root, "", "")
+	if err != nil {
+		return 1, nil, nil
+	}
+	model := bookProjectsModel(t)
+	if model != 2 {
+		return model, nil, nil
+	}
+	if !t.remote() {
+		s := localProjectsSettings(t.root)
+		return model, s.Statuses, s.Types
+	}
+	if s := remoteProjectsSettings(t); s != nil {
+		return model, s.Statuses, s.Types
+	}
+	return model, nil, nil
+}
+
+// homeUndo reverts a changeset of the screen and answers the id that
+// redoes it.
+func homeUndo(bookID, root, id string) (string, error) {
+	ref := bookID
+	if ref == "" {
+		ref = root
+	}
+	resp, cerr := undoChangeset(id, ref, "", nil)
+	if cerr != nil {
+		return "", cerr
+	}
+	if resp != nil {
+		return resp.ChangesetID, nil
+	}
+	return "", nil
 }

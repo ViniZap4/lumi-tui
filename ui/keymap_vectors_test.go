@@ -18,6 +18,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime/debug"
 	"sort"
 	"strconv"
 	"strings"
@@ -144,13 +145,14 @@ func TestKeymapVectors(t *testing.T) {
 func runKmCase(t *testing.T, c kmCase) (ok bool, why string) {
 	defer func() {
 		if r := recover(); r != nil {
-			ok, why = false, fmt.Sprintf("panic: %v", r)
+			ok, why = false, fmt.Sprintf("panic: %v %s", r, debug.Stack())
 		}
 	}()
 	fx := kmSetup(t, c.Context, c.State)
 	if fx.skip != "" {
 		return false, "no fixture: " + fx.skip
 	}
+	defer kmWaitFor(c)()
 	m := kmPrep(t, c, fx.m)
 	_ = m.View() // the reader / preview documents are built on render
 	m.observeNav()
@@ -170,7 +172,7 @@ func runKmCase(t *testing.T, c kmCase) (ok bool, why string) {
 			return false, "no TUI key for " + k
 		}
 		next, cmd := m.Update(msg)
-		kmQuitSeen = quits(cmd)
+		kmQuitSeen = kmQuits(m, cmd)
 		m = kmSettle(next.(Model), cmd)
 	}
 	return kmCheck(c, fx, before, m)
@@ -356,6 +358,16 @@ func kmSetup(t *testing.T, ctx string, state map[string]any) kmFix {
 				}
 			}
 		}
+	case "projects2":
+		m = kmSetupP2(t, m, a)
+		for i := 0; i < 20 && len(m.items) < 9; i++ {
+			m = kmSettle(m, m.loadItems)
+		}
+		open("Zproj")
+		m = kmFinishP2(m, state)
+		if m.ws == nil || m.ws.focus == nil || m.ws.focus.p2 == nil {
+			fx.skip = fmt.Sprintf("the project note did not open the v2 screen (items=%d dir=%s ctx=%s)", len(m.items), filepath.Base(m.currentDir), kmContextOf(m))
+		}
 	case "settings":
 		// the first sections' rows: General/Open notes in (an enum, not
 		// the language, so no case changes the UI language), rows above
@@ -432,6 +444,8 @@ func kmContextOf(m Model) string {
 	}
 	p := m.ws.focus
 	switch {
+	case p.p2 != nil:
+		return "projects2"
 	case p.cal != nil:
 		return "calendar"
 	case p.proj != nil:
@@ -516,6 +530,7 @@ type kmSnap struct {
 	setLine                   int
 	setVal                    string
 	navCur, navLen            int
+	p2                        kmP2Snap
 }
 
 func kmSnapshot(m Model) kmSnap {
@@ -574,6 +589,9 @@ func kmSnapshot(m Model) kmSnap {
 		if cv := p.cal; cv != nil {
 			s.cal, s.calMode, s.calAnchor, s.calSel, s.calAg, s.calHour, s.calAll, s.calFull = cv, cv.mode, cv.anchor, cv.sel, cv.agCur, cv.hour, cv.allBooks, cv.fullDay
 		}
+		if p.p2 != nil {
+			s.p2 = kmSnapshotP2(p.p2)
+		}
 		if pv := p.proj; pv != nil {
 			s.proj, s.projTab, s.projCur, s.projCol, s.projVisual, s.projZoom = pv, pv.tab, pv.cur[pv.tab], pv.col, pv.visual, pv.zoom == 1
 			s.projSort, s.projDesc, s.projGroup, s.projChart, s.projTable, s.projPlan = pv.sortCol, pv.sortDesc, pv.groupCol, pv.chart, pv.table, pv.plan
@@ -600,6 +618,9 @@ func kmPendingText(m Model) string {
 		p := m.ws.focus
 		if p.proj != nil && p.proj.prefix != "" {
 			return p.proj.count + p.proj.prefix
+		}
+		if p.p2 != nil && p.p2.prefix != "" {
+			return p.p2.count + p.p2.prefix
 		}
 		if p.view == viewBoard && p.bpending != "" {
 			return p.bpending
@@ -639,6 +660,14 @@ func kmCheck(c kmCase, fx kmFix, b kmSnap, a Model) (bool, string) {
 		return true, ""
 	}
 	cmd := *e.Command
+	if b.ctx == "projects2" {
+		if chk, ok := kmP2Checks[cmd]; ok {
+			if why := chk(c, fx, b, as, a); why != "" {
+				return false, why
+			}
+			return true, ""
+		}
+	}
 	if cmd == "pending" {
 		if got := kmPendingText(a); got != e.Pending {
 			return false, fmt.Sprintf("pending %q, want %q", got, e.Pending)
@@ -1225,6 +1254,8 @@ func kmLine(s kmSnap) int {
 		return s.bcard
 	case "project":
 		return s.projCur
+	case "projects2":
+		return s.p2.idx
 	case "calendar":
 		return s.calAg
 	}
@@ -1283,6 +1314,9 @@ func kmSettle(m Model, cmd tea.Cmd) Model {
 	return m
 }
 
+// kmDrainWait is how long a command may take before it counts as a timer.
+var kmDrainWait = 25 * time.Millisecond
+
 func kmDrain(cmd tea.Cmd) []tea.Msg {
 	if cmd == nil {
 		return nil
@@ -1292,7 +1326,7 @@ func kmDrain(cmd tea.Cmd) []tea.Msg {
 	var msg tea.Msg
 	select {
 	case msg = <-ch:
-	case <-time.After(25 * time.Millisecond):
+	case <-time.After(kmDrainWait):
 		return nil
 	}
 	switch v := msg.(type) {
@@ -1317,11 +1351,20 @@ func kmDrain(cmd tea.Cmd) []tea.Msg {
 // lumi (checked by app.quit).
 var kmQuitSeen bool
 
+// kmQuits is quits(cmd) except on the projects v2 screen, whose commands
+// are writes: running one to look for a quit would apply it twice.
+func kmQuits(m Model, cmd tea.Cmd) bool {
+	if kmP2(m) != nil {
+		return false
+	}
+	return quits(cmd)
+}
+
 // kmKeys is keys() with kmSettle.
 func kmKeys(m Model, ks ...string) Model {
 	for _, k := range ks {
 		next, cmd := m.Update(keyMsg(k))
-		kmQuitSeen = quits(cmd)
+		kmQuitSeen = kmQuits(m, cmd)
 		m = kmSettle(next.(Model), cmd)
 	}
 	return m
@@ -1339,6 +1382,9 @@ func kmPrep(t *testing.T, c kmCase, m Model) Model {
 	_ = m.View()
 	up := (strings.HasPrefix(cmd, "scroll.") && argN(args, 1) < 0) || cmd == "cursor.up" || cmd == "cursor.top" ||
 		cmd == "heading.prev" || cmd == "palette.prev" || (cmd == "canvas.cycle" && args["dir"] == float64(-1))
+	if ctx == "projects2" {
+		m = kmPrepP2(m, cmd, args)
+	}
 	if strings.Contains(strings.Join(c.Keys, " "), "K") && ctx == "project" {
 		up = up || cmd == "cursor.up"
 	}

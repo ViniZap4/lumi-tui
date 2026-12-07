@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ViniZap4/lumi-spec/go/ops"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/vinizap/lumi/tui-client/books"
 	"github.com/vinizap/lumi/tui-client/filesystem"
@@ -84,6 +85,16 @@ type HomeServices struct {
 	// the planners for local ones. note is the note a note-scope op
 	// edits ("" for multi-note ops, which name their notes in args).
 	BookOp func(bookID, root, note, op string, args map[string]any) (any, error)
+	// ProjectOp runs one op of the projects v2 screen (issue.list,
+	// issue.move, issue.set, issue.create, project.list, roadmap.read) on
+	// a book and returns the result and the changeset id it made ("" for
+	// reads). Nil turns the v2 screen off.
+	ProjectOp func(bookID, root, op string, args map[string]any) (any, string, error)
+	// ProjectsInfo is the book's projects.model (1 or 2) and its issue
+	// status and type registries (nil: the defaults).
+	ProjectsInfo func(bookID, root string) (int, []ops.IssueStatus, []ops.IssueType)
+	// Undo reverts a changeset and returns the id that redoes it.
+	Undo func(bookID, root, changeset string) (string, error)
 }
 
 // Services is set once by main before the program starts.

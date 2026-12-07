@@ -28,3 +28,4 @@
 "␣da ␣dc ␣dh ␣nd"
 "␣da"
 "␣dh :hoje"
+"árvore"

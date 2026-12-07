@@ -293,6 +293,9 @@ func newProjView(proj string) *projView {
 
 // attachProject gives a pane showing a project note its view.
 func (m *Model) attachProject(p *notePane) {
+	if m.attachProjectV2(p) {
+		return
+	}
 	if p == nil || p.proj != nil || p.projOff || p.view != viewReader || !isProjectNote(p.buf.path) {
 		return
 	}

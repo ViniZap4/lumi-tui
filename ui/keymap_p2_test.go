@@ -1,0 +1,289 @@
+package ui
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// The keymap vectors' projects2 context (SPEC-KEYMAP §4.9–§4.10) over a
+// model 2 book served by the real go/ops planners (p2Fake).
+
+type kmP2Snap struct {
+	tab, display, idx, rows        int
+	lens, status, query            string
+	group                          int
+	visual, drawer, confirm, hints bool
+	undo, redo, rcur, zoom, folded int
+	prefix                         string
+}
+
+func kmSnapshotP2(v *p2View) kmP2Snap {
+	s := kmP2Snap{tab: v.tab, display: v.display, lens: v.lens, group: v.group, query: v.query, visual: v.visual, drawer: v.drawer,
+		confirm: v.confirm, hints: v.hints.on, undo: len(v.undo), redo: len(v.redo), rcur: v.rcur, zoom: v.zoom, folded: len(v.folded),
+		prefix: v.prefix, rows: len(v.rows)}
+	if v.tab == p2TabRoadmap {
+		s.idx = v.rcur
+	}
+	if r, ok := v.cur(); ok && v.tab != p2TabRoadmap {
+		s.status = r.Status
+		l := v.layout()
+		for i, k := range l.order {
+			if v.shown()[k].Path == r.Path {
+				s.idx = i
+			}
+		}
+	}
+	return s
+}
+
+func kmSetupP2(t *testing.T, m Model, root string) Model {
+	t.Helper()
+	mustWrite(t, filepath.Join(root, "Zproj.md"), "---\nlumi: project\ntitle: Zproj\n---\n# Zproj\n")
+	mustWrite(t, filepath.Join(root, "Zvisao.md"), "---\nlumi: project\ntitle: Zvisao\nscope: all\n---\n# Zvisao\n")
+	os.MkdirAll(filepath.Join(root, "Issues"), 0o755)
+	st := []string{"backlog", "backlog", "todo", "todo", "doing", "todo"}
+	for i := 1; i <= 24; i++ {
+		s := st[i%len(st)]
+		parent := ""
+		if i%5 == 0 {
+			parent = "\nparent: \"[[WEB-1 Item 1]]\""
+		}
+		typ := "task"
+		if i == 1 {
+			typ = "epic" // the parent of every fifth issue
+		}
+		dates := ""
+		if i%4 == 0 {
+			dates = "\nstart: 2026-12-0" + fmt.Sprint(1+i%5) + "\ndue: 2026-12-1" + fmt.Sprint(i%9)
+		}
+		mustWrite(t, filepath.Join(root, "Issues", fmt.Sprintf("WEB-%d Item %d.md", i, i)),
+			fmt.Sprintf("---\nlumi: issue\nkey: WEB-%d\ntitle: Item %d\nstatus: %s\ntype: %s\nprojects:\n  - \"[[Zproj]]\"\nrank: %s%s%s\n---\n# Item %d\n", i, i, s, typ, rankOf(i), parent, dates, i))
+	}
+	p2NewFake(t, root)
+	oldToday := opsToday
+	opsToday = func() string { return "2026-12-06" }
+	t.Cleanup(func() { opsToday = oldToday })
+	return m
+}
+
+// kmFinishP2 loads the screen the book's project note opened and
+// applies the case's tab.
+func kmFinishP2(m Model, state map[string]any) Model {
+	old := kmDrainWait
+	kmDrainWait = 400 * time.Millisecond
+	defer func() { kmDrainWait = old }()
+	if v := kmP2(m); v != nil {
+		m = kmSettle(m, m.loadP2(v))
+		for _, k := range tabKeys(state) {
+			m = kmKeys(m, k)
+			m = kmSettle(m, nil)
+		}
+	}
+	return m
+}
+
+func tabKeys(state map[string]any) []string {
+	switch state["tab"] {
+	case "list":
+		return []string{"1"}
+	case "board":
+		return []string{"2"}
+	case "tree":
+		return []string{"3"}
+	case "roadmap":
+		return []string{"4"}
+	}
+	return nil
+}
+
+func kmP2(m Model) *p2View {
+	if m.ws != nil && m.ws.focus != nil {
+		return m.ws.focus.p2
+	}
+	return nil
+}
+
+var kmP2Tabs = map[string][2]int{"list": {p2TabIssues, p2List}, "board": {p2TabIssues, p2Board}, "tree": {p2TabIssues, p2Tree}, "roadmap": {p2TabRoadmap, -1}}
+
+var kmP2Checks = map[string]kmCheckFn{
+	"project.tab": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		w := kmP2Tabs[argS(c.expect.Args, "view")]
+		if a.p2.tab != w[0] || (w[1] >= 0 && a.p2.display != w[1]) {
+			return fmt.Sprintf("tab/display %d/%d, want %v", a.p2.tab, a.p2.display, w)
+		}
+		return ""
+	},
+	"project.tab.next": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		return want(a.p2.tab != b.p2.tab || a.p2.display != b.p2.display, "the view did not change")
+	},
+	"project.tab.prev": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		return want(a.p2.tab != b.p2.tab || a.p2.display != b.p2.display, "the view did not change")
+	},
+	"project.display": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		return want(a.p2.display != b.p2.display, "display %d → %d", b.p2.display, a.p2.display)
+	},
+	"project.lens": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		return want(a.p2.lens == argS(c.expect.Args, "lens"), "lens %q", a.p2.lens)
+	},
+	"project.group": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		return want(a.p2.group != b.p2.group, "group unchanged")
+	},
+	"project.fold": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		return want(a.p2.folded != b.p2.folded || argS(c.expect.Args, "op") == "open", "fold unchanged")
+	},
+	"project.select":  func(c kmCase, fx kmFix, b, a kmSnap, m Model) string { return want(a.p2.visual, "not visual") },
+	"project.reports": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string { return want(a.p2.drawer, "no drawer") },
+	"explorer.filter": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		return want(a.input && a.inputMode == "p2filter", "no filter prompt")
+	},
+	"cmdline.open": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		return want((a.palette && strings.HasPrefix(a.paletteQuery, ":")) || (a.input && a.inputMode == "p2cmd"), "command line not open")
+	},
+	"project.item.add": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		return want(a.input && strings.HasPrefix(a.inputMode, "p2add"), "no capture prompt")
+	},
+	"project.item.edit": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		return want(a.input && a.inputMode == "p2edit", "no title prompt")
+	},
+	"project.item.delete": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string { return want(a.p2.confirm, "no confirm") },
+	"project.item.yank": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		return want(strings.Contains(m.statusMsg, "[WEB-") || strings.Contains(m.statusMsg, "[["), "no link copied (%q)", m.statusMsg)
+	},
+	"project.item.toggle": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		return want(a.p2.undo == b.p2.undo+1, "no issue.move")
+	},
+	"board.card.move": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		switch argS(c.expect.Args, "dir") {
+		case "left", "right":
+			return want(a.p2.status != b.p2.status, "status %q → %q", b.p2.status, a.p2.status)
+		}
+		return want(a.p2.undo == b.p2.undo+1, "no issue.move")
+	},
+	"task.status.pick": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string { return want(a.popup, "no picker") },
+	"issue.type":       func(c kmCase, fx kmFix, b, a kmSnap, m Model) string { return want(a.popup, "no picker") },
+	"issue.projects":   kmP2Prompt("p2set:projects"),
+	"issue.cycle":      kmP2Prompt("p2set:cycle"),
+	"issue.release":    kmP2Prompt("p2set:release"),
+	"issue.parent": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		if argS(c.expect.Args, "action") == "clear" {
+			return want(a.p2.undo == b.p2.undo+1, "parent not cleared")
+		}
+		return want(a.input && a.inputMode == "p2set:parent", "no parent prompt")
+	},
+	"history.undo": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		return want(m.statusMsg != b.status, "undo said nothing")
+	},
+	"history.redo": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		return want(m.statusMsg != b.status, "redo said nothing")
+	},
+	"hints.start": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string { return want(a.p2.hints, "hint mode off") },
+	"explorer.match.next": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		return want(a.p2.idx != b.p2.idx, "cursor did not move")
+	},
+	"explorer.match.prev": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		return want(a.p2.idx != b.p2.idx, "cursor did not move")
+	},
+	"cursor.left": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		return want(a.p2.status != b.p2.status || a.p2.folded != b.p2.folded || a.p2.display == p2List, "no movement")
+	},
+	"cursor.right": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		return want(a.p2.status != b.p2.status || a.p2.folded != b.p2.folded || a.p2.display == p2List, "no movement")
+	},
+	"project.item.open": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		if argS(c.expect.Args, "split") == "vertical" {
+			return want(a.panes == b.panes+1, "not beside")
+		}
+		return want(a.note != b.note, "no issue note opened")
+	},
+	"project.open": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		v := kmP2(m)
+		if v == nil {
+			return want(a.popup || m.statusMsg != "", "no project screen")
+		}
+		if w := argS(c.expect.Args, "view"); w != "" {
+			t := kmP2Tabs[w]
+			if v.tab != t[0] || (t[1] >= 0 && v.display != t[1]) {
+				return fmt.Sprintf("view %d/%d, want %v", v.tab, v.display, t)
+			}
+		}
+		if l := argS(c.expect.Args, "lens"); l != "" && v.lens != l {
+			return "lens " + v.lens
+		}
+		if argS(c.expect.Args, "split") == "vertical" && a.panes != b.panes+1 {
+			return "not beside"
+		}
+		return ""
+	},
+	"project.today": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string { return want(m.statusMsg != "", "no today") },
+	"project.zoom": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		return want(a.p2.zoom != b.p2.zoom || m.statusMsg != b.status, "zoom unchanged")
+	},
+	"project.date.shift": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		return want(a.p2.undo > b.p2.undo || m.statusMsg != b.status, "dates unchanged")
+	},
+}
+
+func kmP2Prompt(mode string) kmCheckFn {
+	return func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		return want(a.input && a.inputMode == mode, "no %s prompt (%q)", mode, a.inputMode)
+	}
+}
+
+// kmPrepP2 puts the screen where the command can show: a row with room
+// above / below, a parent to clear, a parent to fold.
+func kmPrepP2(m Model, cmd string, args map[string]any) Model {
+	v := kmP2(m)
+	if v == nil {
+		return m
+	}
+	switch {
+	case cmd == "cursor.up" || cmd == "cursor.top" || (cmd == "scroll.half" && argN(args, 1) < 0):
+		m = kmKeys(m, "j", "j")
+	case cmd == "board.card.move":
+		// the second / first row of the "todo" group (room above, below
+		// and a status before and after)
+		n := 0
+		for _, r := range v.shown() {
+			if r.Status == "todo" {
+				v.focus = r.Path
+				if n++; n == 1+btoi(argS(args, "dir") == "up") {
+					break
+				}
+			}
+		}
+	case cmd == "issue.parent" && argS(args, "action") == "clear", cmd == "project.fold":
+		for _, r := range v.shown() {
+			if (cmd == "project.fold" && r.Rollup != nil) || (cmd != "project.fold" && r.Parent != "") {
+				v.focus = r.Path
+				break
+			}
+		}
+	}
+	return m
+}
+
+func btoi(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// kmWaitFor lets a command that writes finish before the check; the
+// others (timers) answer after the usual short wait.
+func kmWaitFor(c kmCase) func() {
+	if c.Context != "projects2" || c.expect.Command == nil {
+		return func() {}
+	}
+	switch *c.expect.Command {
+	case "board.card.move", "project.item.toggle", "issue.parent", "history.undo", "history.redo", "project.date.shift", "project.item.yank":
+		old := kmDrainWait
+		kmDrainWait = 400 * time.Millisecond
+		return func() { kmDrainWait = old }
+	}
+	return func() {}
+}

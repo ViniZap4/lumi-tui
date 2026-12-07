@@ -59,7 +59,6 @@ func (m *Model) locOf(p *notePane) (histEntry, bool) {
 		e.extra = p.p2.histExtra()
 		e.id = "project2:" + p.buf.path + ":" + p.p2.histID()
 		e.title = filepath.Base(p.buf.path)
-		e.cursor = p.p2.cur
 		return e, true
 	case p.buf != nil:
 		e.kind, e.path, e.id = "note", p.buf.path, "note:"+p.buf.path

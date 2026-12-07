@@ -24,6 +24,8 @@ import (
 // projectLeaderViews maps `Space P x` to a project view.
 var projectLeaderViews = map[string]string{
 	"p": "home", "b": "backlog", "l": "plan", "s": "sprint", "r": "roadmap", "i": "issues", "g": "reports",
+	// projects v2 (SPEC-PROJECTS-V2 §6.1): k Quadro, t Árvore, v the overview
+	"k": "board", "t": "tree", "v": "overview",
 }
 
 // leaderSequences are the `Space …` sequences the palette runs at once.
@@ -117,6 +119,13 @@ func (m Model) runLeaderCommand(id string) (tea.Model, tea.Cmd, bool) {
 		return tm, cmd, true
 	case strings.HasPrefix(id, "proj:") || strings.HasPrefix(id, "projv:"):
 		pre, view, _ := strings.Cut(id, ":")
+		if m.projectsModel() == 2 {
+			tm, cmd := m.openProject2(p2LeaderView(view), pre == "projv")
+			return tm, cmd, true
+		}
+		if view == "board" || view == "tree" || view == "overview" {
+			return m, nil, true // v2 only
+		}
 		plan := view == "plan"
 		if plan {
 			view = "backlog"
@@ -193,4 +202,17 @@ func safeFolder(s string) string {
 		out = i18n.T(i18n.CoreDefaultProject)
 	}
 	return out
+}
+
+// p2LeaderView maps a `Space P x` view to the v2 screen's.
+func p2LeaderView(view string) string {
+	switch view {
+	case "home":
+		return "pick"
+	case "plan":
+		return "list"
+	case "backlog", "board", "tree", "roadmap", "overview":
+		return view
+	}
+	return "list"
 }

@@ -47,6 +47,9 @@ func (m Model) updateNote(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if p.proj != nil {
 		return m.updateProjPane(msg)
 	}
+	if p.p2 != nil {
+		return m.updateP2Pane(msg)
+	}
 	switch p.view {
 	case viewSource, viewSplit:
 		if p.view == viewSplit && p.previewFocus {
@@ -194,8 +197,8 @@ func (m *Model) setView(p *notePane, v paneView) {
 	}
 	p.view = v
 	p.previewFocus = false
-	if v != viewReader && p.proj != nil {
-		p.proj, p.projOff = nil, true
+	if v != viewReader && (p.proj != nil || p.p2 != nil) {
+		p.proj, p.p2, p.projOff = nil, nil, true
 	}
 	p.cal = nil
 	m.statusMsg = i18n.T(i18n.CoreViewIs, p.modeLabel())
