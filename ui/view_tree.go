@@ -385,8 +385,14 @@ func (m Model) renderCenterRow(item Item, innerWidth int, selected, dup bool) st
 		mark = ">"
 	}
 	glyph := "▸"
+	if iconsExplicit() {
+		glyph = iconGlyph("folder")
+	}
 	if !item.IsFolder {
 		glyph = itemKind(item).glyph()
+		if id := rowIconID(item.Path); id != "" && iconsExplicit() {
+			glyph = iconGlyph(id)
+		}
 	}
 	prefix := " " + mark + glyph + " "
 

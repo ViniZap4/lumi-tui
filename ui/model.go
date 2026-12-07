@@ -327,6 +327,7 @@ func newBaseModel(rootDir string) Model {
 	theme.Resolve(cfg.ThemeMode, cfg.DarkTheme, cfg.LightTheme)
 	SetBackgroundMode(cfg.Background)
 	ApplyTheme()
+	setIcons(cfg.Icons)
 
 	renderer, _ := glamour.NewTermRenderer(
 		glamour.WithStylePath(glamourStyle()),

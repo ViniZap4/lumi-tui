@@ -56,6 +56,9 @@ var asciiOnly = sync.OnceValue(func() bool {
 })
 
 func (k noteKind) glyph() string {
+	if iconsExplicit() {
+		return iconGlyph(kindIconID(k))
+	}
 	if asciiOnly() {
 		return asciiGlyphs[k]
 	}

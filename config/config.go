@@ -71,7 +71,22 @@ type Config struct {
 	// "auto" (default: pt-BR when the locale starts with pt, else
 	// English), "pt-BR" or "en".
 	Language string
+	// Icons is the explorer/row icon set (SPEC-NAVEGACAO §6): "auto"
+	// (Nerd Font glyphs only when LUMI_NERD_FONT=1, else the built-in
+	// glyphs), "nerd" or "ascii". Each icon takes 2 cells in every mode.
+	Icons string
+	// ProjectDisplay remembers the Issues display (list | board | tree) of
+	// each project on this device (`project_display: book/project=board …`,
+	// SPEC-NAVEGACAO §2); a view preference, never in the project note.
+	ProjectDisplay map[string]string
 }
+
+// Icon sets (config `icons`).
+const (
+	IconsAuto  = "auto"
+	IconsNerd  = "nerd"
+	IconsASCII = "ascii"
+)
 
 // Who paints the screen background (config `background`).
 const (
@@ -146,6 +161,8 @@ func Defaults() *Config {
 		OnLaunch:        OnLaunchHome,
 		OnBookOpen:      OnBookOpenRoot,
 		Language:        LanguageAuto,
+		Icons:           IconsAuto,
+		ProjectDisplay:  map[string]string{},
 	}
 	applyRegistryDefaults(c)
 	return c
@@ -315,6 +332,13 @@ func parseLegacy(cfg *Config, data string) map[string]string {
 			}
 		case "web_origins":
 			cfg.addWebOrigins(value)
+		case "icons":
+			switch strings.ToLower(value) {
+			case IconsAuto, IconsNerd, IconsASCII:
+				cfg.Icons = strings.ToLower(value)
+			}
+		case "project_display":
+			cfg.ProjectDisplay = parseProjectDisplay(value)
 		}
 	}
 	return raw
@@ -408,11 +432,17 @@ on_book_open: %s
 
 # Interface language: auto (pt-BR when the system locale is pt, else English), pt-BR or en
 language: %s
+
+# Icons: auto (Nerd Font glyphs only with LUMI_NERD_FONT=1), nerd or ascii
+icons: %s
+
+# The Issues display each project opens in: list, board or tree
+project_display: %s
 `, editorCmd, c.ThemeMode, c.DarkTheme, c.LightTheme, orDefault(c.Background, BackgroundAuto), showLn, c.CursorStyle, c.PreviewLines, c.SearchType,
 		b(c.ShowPreview), b(c.ShowLegend), b(c.PaneNav), b(c.Mouse), b(c.ShowHidden), b(c.Zen),
 		orDefault(c.DefaultEditor, "internal"), orDefault(c.OpenIn, "reader"), strings.Join(c.EscapeSequences, ","),
 		c.EscapeTimeoutMs, b(c.Vimrc), b(c.Autosave), c.AutosaveMs, b(c.ClipboardSync), b(c.ReduceMotion), c.webOrigins(),
-		orDefault(c.BooksDir, "~/lumi"), orDefault(c.LinkFormat, LinkFormatMarkdown), orDefault(c.OnLaunch, OnLaunchHome), orDefault(c.OnBookOpen, OnBookOpenRoot), orDefault(c.Language, LanguageAuto))
+		orDefault(c.BooksDir, "~/lumi"), orDefault(c.LinkFormat, LinkFormatMarkdown), orDefault(c.OnLaunch, OnLaunchHome), orDefault(c.OnBookOpen, OnBookOpenRoot), orDefault(c.Language, LanguageAuto), orDefault(c.Icons, IconsAuto), c.projectDisplay())
 
 	return os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte(content), 0644)
 }
@@ -430,6 +460,43 @@ func (c *Config) addWebOrigins(value string) {
 			c.WebOrigins[strings.TrimRight(k, "/")] = strings.TrimRight(v, "/")
 		}
 	}
+}
+
+// projectDisplay is project_display as "key=display …" (sorted); keys
+// are "<book>/<project>" with spaces turned into "%20".
+func (c *Config) projectDisplay() string {
+	keys := make([]string, 0, len(c.ProjectDisplay))
+	for k := range c.ProjectDisplay {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	var parts []string
+	for _, k := range keys {
+		parts = append(parts, strings.ReplaceAll(k, " ", "%20")+"="+c.ProjectDisplay[k])
+	}
+	return strings.Join(parts, " ")
+}
+
+func parseProjectDisplay(v string) map[string]string {
+	out := map[string]string{}
+	for _, f := range strings.Fields(v) {
+		k, d, ok := strings.Cut(f, "=")
+		if ok && (d == "list" || d == "board" || d == "tree") {
+			out[strings.ReplaceAll(k, "%20", " ")] = d
+		}
+	}
+	return out
+}
+
+// ProjectDisplayFor is the remembered Issues display of key ("" none).
+func (c *Config) ProjectDisplayFor(key string) string { return c.ProjectDisplay[key] }
+
+// SetProjectDisplay remembers key's Issues display on this device.
+func (c *Config) SetProjectDisplay(key, display string) {
+	if c.ProjectDisplay == nil {
+		c.ProjectDisplay = map[string]string{}
+	}
+	c.ProjectDisplay[key] = display
 }
 
 func (c *Config) webOrigins() string {
