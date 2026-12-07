@@ -18,8 +18,8 @@ func TestCalendarHints(t *testing.T) {
 		t.Fatal("f starts hint mode")
 	}
 	v := stripAnsi(h.View())
-	// the month grid: Ligar (untimed first) a, Pagar conta s, Entrega d
-	for _, want := range []string{"a ☐ Ligar", "s ☐ Pagar", "d ☐ Entrega"} {
+	// the month grid: Ligar (untimed first) s, Pagar conta a, Entrega d
+	for _, want := range []string{"s ☐ Ligar", "a ☐ Pagar", "d ☐ Entrega"} {
 		if !strings.Contains(v, want) {
 			t.Fatalf("labels missing %q:\n%s", want, v)
 		}
@@ -37,20 +37,20 @@ func TestCalendarHints(t *testing.T) {
 		t.Fatal("Esc leaves hint mode, the calendar stays")
 	}
 	// a: Ligar opens its note here
-	o := keys(t, m, "f", "a")
+	o := keys(t, m, "f", "s")
 	if o.ws.focus.cal != nil || o.ws.focus.buf.note.Title != "Two" {
-		t.Fatalf("f a did not open the item")
+		t.Fatalf("f s did not open the item")
 	}
 	// F a: beside (the calendar stays in its pane)
 	m2, _, _ := calModel(t)
-	s := keys(t, m2, "F", "a")
+	s := keys(t, m2, "F", "s")
 	if len(s.ws.leaves()) != 2 {
-		t.Fatalf("F a: %d panes", len(s.ws.leaves()))
+		t.Fatalf("F s: %d panes", len(s.ws.leaves()))
 	}
 	// the agenda list labels its rows too
 	m3, _, _ := calModel(t)
 	ag := keys(t, m3, " ", "d", "a", "f")
-	if av := stripAnsi(ag.View()); !strings.Contains(av, "a ☐") || !ag.ws.focus.cal.hints.on {
+	if av := stripAnsi(ag.View()); !strings.Contains(av, "s ☐") || !ag.ws.focus.cal.hints.on {
 		t.Fatalf("agenda labels:\n%s", av)
 	}
 }

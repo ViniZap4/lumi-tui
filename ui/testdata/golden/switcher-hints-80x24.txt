@@ -1,20 +1,20 @@
-a◫ Diário  este aparelho ▫ ▴
+s◫ Diário  este aparelho ▫ ▴
 ╭───────────────────────────────────────────────────╮──────────────────────────╮
 │ ⌕ / filtrar                              5 livros │                          │
 │───────────────────────────────────────────────────│──────────────────────────│
 │ Este aparelho                                     │                          │
-│ s ▫ Diário               aberto                g1 │                          │
+│ a ▫ Diário               aberto                g1 │                          │
 │ ana@lumi.a.dev ◌ precisa entrar                   │                          │
 │ d ● Trabalho             sem pasta             g2 │                          │
 │ f ● Projetos             sem pasta             g4 │                          │
 │ bia@notes.b.org ◌ precisa entrar                  │                          │
-│ g ● Família              sem pasta             g3 │                          │
+│ j ● Família              sem pasta             g3 │                          │
 │ ana@notes.b.org ◌ precisa entrar                  │                          │
-│ h ● Receitas             sem pasta             g5 │                          │
+│ k ● Receitas             sem pasta             g5 │                          │
 │───────────────────────────────────────────────────│                          │
-│ j + Novo livro                                    │                          │
-│ k ⇄ Ligar livro de um servidor                    │                          │
-│ l ⌂ Contas e servidores                           │                          │
+│ l + Novo livro                                    │                          │
+│ e ⇄ Ligar livro de um servidor                    │                          │
+│ w ⌂ Contas e servidores                           │                          │
 ╰───────────────────────────────────────────────────╯                          │
 │                                       │                                      │
 │                                       │                                      │

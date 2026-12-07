@@ -17,21 +17,33 @@ import (
 	"github.com/vinizap/lumi/tui-client/theme"
 )
 
-// hintAlphabet labels hint targets (home row first).
-const hintAlphabet = "asdfghjklqwertyuiopzxcvbnm"
+// hintAlphabet labels hint targets (SPEC-NAVEGACAO §3.4: 14 letters, home
+// row first, none a navigation key a person would type by mistake).
+const hintAlphabet = "sadfjklewcmpgh"
 
-// hintLabels returns n labels: single letters, two letters past 26.
+// hintMax is the most targets one hint layer labels (14 + 13·14).
+const hintMax = 196
+
+// hintLabels returns n prefix-free labels as short as possible (the
+// algorithm of SPEC-NAVEGACAO §3.4, vectors in spec/vectors/hints): up to
+// 14 targets get single letters; past that the last p letters of the
+// alphabet become two-letter prefixes and the first 14-p stay single.
 func hintLabels(n int) []string {
 	a := []rune(hintAlphabet)
-	out := make([]string, 0, n)
+	n = min(n, hintMax)
+	out := make([]string, 0, max(n, 0))
 	if n <= len(a) {
 		for i := 0; i < n; i++ {
 			out = append(out, string(a[i]))
 		}
 		return out
 	}
-	for i := 0; len(out) < n && i < len(a); i++ {
-		for j := 0; len(out) < n && j < len(a); j++ {
+	p := (n - len(a) + len(a) - 2) / (len(a) - 1) // ceil((n-14)/13)
+	for i := 0; i < len(a)-p; i++ {
+		out = append(out, string(a[i]))
+	}
+	for i := len(a) - p; i < len(a) && len(out) < n; i++ {
+		for j := 0; j < len(a) && len(out) < n; j++ {
 			out = append(out, string(a[i])+string(a[j]))
 		}
 	}

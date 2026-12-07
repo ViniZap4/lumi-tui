@@ -217,11 +217,11 @@ func TestCalendarEnterOpensItemAndDay(t *testing.T) {
 }
 
 func TestHintLabels(t *testing.T) {
-	if got := hintLabels(3); fmt.Sprint(got) != "[a s d]" {
+	if got := hintLabels(3); fmt.Sprint(got) != "[s a d]" {
 		t.Fatalf("3 → %v", got)
 	}
 	got := hintLabels(30)
-	if len(got) != 30 || got[0] != "aa" || got[29] != "sf" {
+	if len(got) != 30 || got[0] != "s" || got[29] != "hf" {
 		t.Fatalf("30 → %v", got)
 	}
 	if d, ok := dateWord("25/12", time.Date(2026, 12, 2, 0, 0, 0, 0, time.Local)); !ok || d != "2026-12-25" {

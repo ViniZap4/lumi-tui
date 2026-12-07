@@ -243,7 +243,7 @@ func TestSwitcherHints(t *testing.T) {
 	}
 	v := stripAnsi(m.View())
 	// the chip takes the first label, the books the next ones
-	if !strings.HasPrefix(v, "a") || !strings.Contains(v, " s ") || !strings.Contains(v, " d ") {
+	if !strings.HasPrefix(v, "s") || !strings.Contains(v, " a ") || !strings.Contains(v, " d ") {
 		t.Fatalf("labels:\n%s", v)
 	}
 	// d is the second book (Trabalho, no folder)
@@ -252,7 +252,7 @@ func TestSwitcherHints(t *testing.T) {
 		t.Fatal("a label opens its row")
 	}
 	m = newShelfModel(t)
-	m = keys(t, m, "g", "b", "tab", "f", "a")
+	m = keys(t, m, "g", "b", "tab", "f", "s")
 	if m.bk != nil {
 		t.Fatal("the chip's label closes the switcher")
 	}
