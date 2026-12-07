@@ -96,10 +96,42 @@ type Store struct {
 	Registry *Registry
 	// Migrated is true when this load created books.yaml from vaults.yaml.
 	Migrated bool
+
+	// base is the registry as last loaded or saved; Save diffs against it.
+	base *Registry
 }
 
-// Save writes the registry back to Store.Path.
-func (s *Store) Save() error { return s.Registry.Save(s.Path) }
+// Save persists this process's changes (relative to what it loaded or
+// last saved) as a read-modify-write under the shared books.yaml lock: a
+// book another process (Lumi.app, a second TUI) added in the meantime
+// survives. Registry is updated in place with the merged result.
+func (s *Store) Save() error {
+	if s.Registry.ReadOnly {
+		return ErrReadOnly
+	}
+	base := s.base
+	if base == nil {
+		base = &Registry{}
+	}
+	mem := s.Registry
+	merged, err := Update(s.Path, func(disk *Registry) error {
+		applyDiff(disk, base, mem)
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	alts := map[string][]Alternate{}
+	for _, b := range mem.Books {
+		alts[b.ID] = b.Alternates
+	}
+	for i := range merged.Books {
+		merged.Books[i].Alternates = alts[merged.Books[i].ID]
+	}
+	*s.Registry = *merged
+	s.base = merged.Clone()
+	return nil
+}
 
 // LoadOrMigrate loads books.yaml at booksPath. When it does not exist and
 // vaultsPath has rows, it imports them once (§2.5) and writes books.yaml.
@@ -110,7 +142,7 @@ func LoadOrMigrate(booksPath, vaultsPath string) (*Store, error) {
 		return nil, err
 	}
 	if reg != nil {
-		return &Store{Path: booksPath, Registry: reg}, nil
+		return &Store{Path: booksPath, Registry: reg, base: reg.Clone()}, nil
 	}
 	st := &Store{Path: booksPath, Registry: &Registry{Version: FormatVersion}}
 	if vaultsPath == "" {

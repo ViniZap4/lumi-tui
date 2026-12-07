@@ -68,3 +68,9 @@ func writeFileAtomic(path string, data []byte) error {
 	}
 	return nil
 }
+
+// WithLock is withLock for sibling packages (books.yaml shares the scheme).
+func WithLock(lockPath string, fn func() error) error { return withLock(lockPath, fn) }
+
+// WriteFileAtomic is writeFileAtomic for sibling packages.
+func WriteFileAtomic(path string, data []byte) error { return writeFileAtomic(path, data) }

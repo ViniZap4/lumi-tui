@@ -413,40 +413,115 @@ func stamp(t time.Time) string {
 }
 
 // Save writes the registry atomically (tmpfile + rename) at 0600, creating
-// the parent directory at 0700. Refuses when ReadOnly.
+// the parent directory at 0700. Refuses when ReadOnly. It is a raw write of
+// this in-memory registry: concurrent writers must go through Update or
+// Store.Save, which hold the shared lock and merge with the file on disk.
 func (r *Registry) Save(path string) error {
 	if r.ReadOnly {
 		return ErrReadOnly
 	}
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return fmt.Errorf("mkdir %s: %w", dir, err)
+	return account.WriteFileAtomic(path, r.Marshal())
+}
+
+// LockPath is the advisory lock file shared with Lumi.app for books.yaml.
+func LockPath(path string) string { return path + ".lock" }
+
+// Update is the read-modify-write of books.yaml (SPEC-LIVROS §8.3): take
+// the shared lock, re-read the file, apply fn to what is on disk, write
+// atomically, release. A missing file starts from an empty registry. fn
+// returning an error aborts without writing. The merged registry is
+// returned.
+func Update(path string, fn func(*Registry) error) (*Registry, error) {
+	var out *Registry
+	err := account.WithLock(LockPath(path), func() error {
+		reg, err := Load(path)
+		if err != nil {
+			return err
+		}
+		if reg == nil {
+			reg = &Registry{Version: FormatVersion}
+		}
+		if reg.ReadOnly {
+			return ErrReadOnly
+		}
+		if err := fn(reg); err != nil {
+			return err
+		}
+		if err := reg.Save(path); err != nil {
+			return err
+		}
+		out = reg
+		return nil
+	})
+	return out, err
+}
+
+// Clone deep-copies the registry (Alternates are shared slices' copies).
+func (r *Registry) Clone() *Registry {
+	c := *r
+	c.Books = make([]Book, len(r.Books))
+	for i, b := range r.Books {
+		if b.Disclosure != nil {
+			d := *b.Disclosure
+			b.Disclosure = &d
+		}
+		b.Alternates = append([]Alternate(nil), b.Alternates...)
+		c.Books[i] = b
 	}
-	tmp, err := os.CreateTemp(dir, ".books-*.yaml")
-	if err != nil {
-		return fmt.Errorf("create tmp: %w", err)
+	c.Problems = append([]string(nil), r.Problems...)
+	return &c
+}
+
+func sameBook(a, b Book) bool {
+	if a.ID != b.ID || a.Name != b.Name || a.Kind != b.Kind || a.ServerURL != b.ServerURL ||
+		a.Account != b.Account || a.VaultID != b.VaultID || a.Path != b.Path || a.Sort != b.Sort ||
+		!a.AddedAt.Equal(b.AddedAt) || !a.LastOpenedAt.Equal(b.LastOpenedAt) || a.Placement != b.Placement {
+		return false
 	}
-	tmpPath := tmp.Name()
-	defer os.Remove(tmpPath) // no-op after a successful rename
-	if err := tmp.Chmod(0o600); err != nil {
-		tmp.Close()
-		return fmt.Errorf("chmod tmp: %w", err)
+	if (a.Disclosure == nil) != (b.Disclosure == nil) {
+		return false
 	}
-	if _, err := tmp.Write(r.Marshal()); err != nil {
-		tmp.Close()
-		return fmt.Errorf("write tmp: %w", err)
+	if a.Disclosure != nil {
+		x, y := *a.Disclosure, *b.Disclosure
+		return x.Server == y.Server && x.At.Equal(y.At) && x.Files == y.Files && x.Bytes == y.Bytes
 	}
-	if err := tmp.Sync(); err != nil {
-		tmp.Close()
-		return fmt.Errorf("sync tmp: %w", err)
+	return true
+}
+
+// applyDiff replays on disk only what changed between base (as loaded or
+// last saved) and mem (the caller's registry): books added, removed or
+// edited by id, and the active pointer.
+func applyDiff(disk, base, mem *Registry) {
+	baseBy := map[string]Book{}
+	for _, b := range base.Books {
+		baseBy[b.ID] = b
 	}
-	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("close tmp: %w", err)
+	memBy := map[string]bool{}
+	for _, m := range mem.Books {
+		memBy[m.ID] = true
+		old, had := baseBy[m.ID]
+		if had && sameBook(old, m) {
+			continue
+		}
+		m.Alternates = nil
+		if d := disk.Get(m.ID); d != nil {
+			*d = m
+		} else {
+			disk.Books = append(disk.Books, m)
+		}
 	}
-	if err := os.Rename(tmpPath, path); err != nil {
-		return fmt.Errorf("rename to %s: %w", path, err)
+	for id := range baseBy {
+		if !memBy[id] {
+			disk.Remove(id)
+		}
 	}
-	return os.Chmod(path, 0o600)
+	if mem.Active != base.Active {
+		disk.Active = mem.Active
+	}
+	if disk.Active != "" && disk.Get(disk.Active) == nil {
+		disk.Active = ""
+	}
+	disk.sortBooks()
 }
 
 // --- queries & mutations --------------------------------------------
