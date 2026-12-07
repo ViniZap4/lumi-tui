@@ -30,7 +30,7 @@ import (
 var opToday = func() string { return time.Now().Format("2006-01-02") }
 
 // opNow is the wall clock templates render {{time}} with (tests pin it).
-var opNow = func() string { return time.Now().Format("2006-01-02T15:04:05") }
+var opNow = func() string { return time.Now().Format(time.RFC3339) }
 
 // templateOps read the book's templates folder and folder rules
 // (SPEC-TEMPLATES); a broken .lumi/book.yaml fails them loudly.

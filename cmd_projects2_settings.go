@@ -65,7 +65,12 @@ type yamlProjects struct {
 	Issues struct {
 		Prefix string `yaml:"prefix"`
 		Seq    int    `yaml:"seq"`
+		Labels []struct {
+			ID    string `yaml:"id"`
+			Color string `yaml:"color"`
+		} `yaml:"labels"`
 	} `yaml:"issues"`
+	Timezone      string            `yaml:"timezone"`
 	IssueStatuses []yamlIssueStatus `yaml:"issue_statuses"`
 	IssueTypes    []yamlIssueType   `yaml:"issue_types"`
 }
@@ -75,6 +80,10 @@ type projectsSettings struct {
 	Cfg      ops.ProjectsConfig
 	Statuses []ops.IssueStatus
 	Types    []ops.IssueType
+	// Labels is the optional tag registry (issues.labels, §4.3) and TZ the
+	// book timezone (shard folders, relocate).
+	Labels []ops.IssueLabel
+	TZ     string
 }
 
 func bookYAMLPath(root string) string { return filepath.Join(root, ".lumi", "book.yaml") }
@@ -94,6 +103,16 @@ func localProjectsSettings(root string) projectsSettings {
 	var y yamlProjects
 	if yaml.Unmarshal(b, &y) != nil {
 		return out
+	}
+	out.TZ = y.Timezone
+	if len(y.Issues.Labels) > 0 {
+		ll := make([]ops.IssueLabel, len(y.Issues.Labels))
+		for i, l := range y.Issues.Labels {
+			ll[i] = ops.IssueLabel{ID: l.ID, Color: l.Color}
+		}
+		if ops.ValidateIssueLabels(ll) == "" {
+			out.Labels = ll
+		}
 	}
 	out.Cfg = ops.ProjectsConfig{Model: y.Projects.Model, Overview: y.Projects.Overview, Prefix: y.Issues.Prefix, Seq: y.Issues.Seq}
 	if f := y.Projects.Folders; f.Projects != "" || f.Issues != "" || f.Cycles != "" || f.Releases != "" {
@@ -135,6 +154,7 @@ func fillProjectsCtx(root string, ctx *ops.Ctx) {
 	// kept for model 1 too: the migration reads prefix, seq and folders
 	ctx.Projects = &cfg
 	ctx.IssueStatuses, ctx.IssueTypes = s.Statuses, s.Types
+	ctx.IssueLabels, ctx.TZ = s.Labels, s.TZ
 }
 
 // bookProjectsModel is the projects.model of a target's book: 1 or 2. A

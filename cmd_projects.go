@@ -164,6 +164,8 @@ func runProjectCmd(args []string, stdout, stderr io.Writer) int {
 			return runProjectStatus2(args[1:], stdout, stderr)
 		case "create":
 			return runProjectCreate2(args[1:], stdout, stderr)
+		case "rules", "regras":
+			return runProjectRules(args[1:], stdout, stderr)
 		}
 	}
 	switch args[0] {

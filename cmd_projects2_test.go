@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -43,6 +44,9 @@ func projects2Env(t *testing.T) string {
 	seedOpEnv(t, "")
 	pinDatesNow(t, time.Date(2026, 12, 6, 10, 0, 0, 0, time.Local))
 	opToday = func() string { return "2026-12-06" }
+	oldNow := opNow
+	opNow = func() string { return "2026-12-06T10:00:00-03:00" }
+	t.Cleanup(func() { opNow = oldNow })
 	root := filepath.Join(t.TempDir(), "livro")
 	copyTree(t, "testdata/projetos-exemplo", root)
 	return root
@@ -97,7 +101,7 @@ func TestProjectsV2MigrateAndVerbsLocal(t *testing.T) {
 	if code != 0 || !strings.Contains(out, "LUMI-17") {
 		t.Fatalf("issue create: %d %s %s", code, out, errOut)
 	}
-	file := pmRead(t, root, "Issues/LUMI-17 Crash ao abrir canvas.md")
+	file := pmRead(t, root, issueRel(t, root, "LUMI-17"))
 	for _, want := range []string{"lumi: issue", "type: bug", "assignee: ana", "priority: p1", `- "[[Lumi App]]"`, `parent: "[[Onboarding]]"`, "est: 3", "rank: "} {
 		if !strings.Contains(file, want) {
 			t.Fatalf("issue file lacks %q:\n%s", want, file)
@@ -108,7 +112,7 @@ func TestProjectsV2MigrateAndVerbsLocal(t *testing.T) {
 			t.Fatalf("%v: %d %s %s", c, code, out, errOut)
 		}
 	}
-	file = pmRead(t, root, "Issues/LUMI-17 Crash ao abrir canvas.md")
+	file = pmRead(t, root, issueRel(t, root, "LUMI-17"))
 	for _, want := range []string{"type: feature", "due: 2026-12-09", "status: doing", "  - x"} {
 		if !strings.Contains(file, want) {
 			t.Fatalf("after set/move lacks %q:\n%s", want, file)
@@ -157,7 +161,7 @@ func TestProjectsV2MigrateAndVerbsLocal(t *testing.T) {
 	if code, out, errOut = runDates(t, cycleCmd, append([]string{"plan", "Sprint 2 · Sync", "LUMI-17"}, b...)...); code != 0 {
 		t.Fatalf("cycle plan: %d %s %s", code, out, errOut)
 	}
-	if !strings.Contains(pmRead(t, root, "Issues/LUMI-17 Crash ao abrir canvas.md"), "cycle:") {
+	if !strings.Contains(pmRead(t, root, issueRel(t, root, "LUMI-17")), "cycle:") {
 		t.Fatal("cycle plan did not set the cycle")
 	}
 	if code, out, errOut = runDates(t, releaseCmd, append([]string{"create", "v0.9", "--due", "2026-12-31"}, b...)...); code != 0 {
@@ -217,6 +221,7 @@ func TestCaptureVectors(t *testing.T) {
 			Name   string
 			Line   string
 			Types  []ops.IssueType
+			Labels []ops.IssueLabel `json:"labels_registry"`
 			Expect ops.Capture
 		}
 	}
@@ -224,7 +229,7 @@ func TestCaptureVectors(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, c := range d.Cases {
-		got, _ := json.Marshal(ops.ParseCapture(c.Line, c.Types))
+		got, _ := json.Marshal(ops.ParseCaptureLabels(c.Line, c.Types, c.Labels))
 		want, _ := json.Marshal(c.Expect)
 		if string(got) != string(want) {
 			t.Errorf("%s: %s, want %s", c.Name, got, want)
@@ -342,5 +347,105 @@ func TestProjectsV2TextEnglish(t *testing.T) {
 	code, out, _ = runDates(t, runRoadmapCmd, append([]string{"--width", "24"}, b...)...)
 	if code != 0 || !strings.Contains(out, "Roadmap of") || !strings.Contains(out, "Dated issues") {
 		t.Fatalf("en roadmap: %d\n%s", code, out)
+	}
+}
+
+// issueRel finds an issue note by its key wherever the shard put it.
+func issueRel(t *testing.T, root, key string) string {
+	t.Helper()
+	m, _ := filepath.Glob(filepath.Join(root, "Issues", "*", "*", key+" *.md"))
+	if len(m) == 0 {
+		m, _ = filepath.Glob(filepath.Join(root, "Issues", key+" *.md"))
+	}
+	if len(m) != 1 {
+		t.Fatalf("issue %s: %v", key, m)
+	}
+	rel, _ := filepath.Rel(root, m[0])
+	return filepath.ToSlash(rel)
+}
+
+// adopt, tag, release, relocate and rules on a local model 2 book.
+func TestProjectsV2LayoutVerbsLocal(t *testing.T) {
+	root := projects2Env(t)
+	b := []string{"--book", root}
+	for _, a := range [][]string{{"migrate"}, {"migrate", "--finish"}} {
+		if code, out, errOut := runDates(t, runProjectCmd, append(a, b...)...); code != 0 {
+			t.Fatalf("%v: %d %s %s", a, code, out, errOut)
+		}
+	}
+	// new issues land in the month shard of the book clock
+	code, out, errOut := runDates(t, runIssueCmd, append([]string{"create", "Primeira #sync +\"Lumi App\""}, b...)...)
+	if code != 0 {
+		t.Fatalf("create: %d %s %s", code, out, errOut)
+	}
+	if !strings.Contains(out, "Issues/2026/12/") {
+		t.Fatalf("shard missing: %s", out)
+	}
+	// tags
+	key := regexp.MustCompile(`[A-Z]+-\d+`).FindString(out)
+	if code, out, errOut = runDates(t, runIssueCmd, append([]string{"tag", key, "+a", "+b", "-sync"}, b...)...); code != 0 {
+		t.Fatalf("tag: %d %s %s", code, out, errOut)
+	}
+	body := pmRead(t, root, issueRel(t, root, key))
+	if !strings.Contains(body, "- a") || !strings.Contains(body, "- b") || strings.Contains(body, "sync") {
+		t.Fatalf("tags:\n%s", body)
+	}
+	if code, out, errOut = runDates(t, runIssueCmd, append([]string{"list", "#a,zzz"}, b...)...); code != 0 || !strings.Contains(out, key) {
+		t.Fatalf("list #tag: %d %s %s", code, out, errOut)
+	}
+	if code, out, _ = runDates(t, runIssueCmd, append([]string{"list", "-#a"}, b...)...); code != 0 || strings.Contains(out, key) {
+		t.Fatalf("list -#tag: %d %s", code, out)
+	}
+	// rules
+	if code, out, errOut = runDates(t, runProjectCmd, append([]string{"rules", "Lumi App", "--folder", "Apps/{{project}}/{{date:YYYY}}", "--default", "type=bug", "--default", "labels=x,y"}, b...)...); code != 0 {
+		t.Fatalf("rules: %d %s %s", code, out, errOut)
+	}
+	if !strings.Contains(pmRead(t, root, "Projetos/Lumi App.md"), "Apps/{{project}}/{{date:YYYY}}") {
+		t.Fatal("rules not written")
+	}
+	if code, out, errOut = runDates(t, runProjectCmd, append([]string{"rules", "Lumi App", "--clear"}, b...)...); code != 0 {
+		t.Fatalf("rules clear: %d %s %s", code, out, errOut)
+	}
+	// adopt a plain note: preview, refuse, then yes
+	writeFiles(t, root, map[string]string{"Soltas/ideia.md": "---\ncreated_at: 2026-11-03T09:00:00-03:00\nstatus: draft\n---\ncorpo\n"})
+	old := aiStdin
+	defer func() { aiStdin = old }()
+	aiStdin = strings.NewReader("n\n")
+	if code, out, _ = runDates(t, runIssueCmd, append([]string{"adopt", "Soltas/ideia", "--project", "Lumi App"}, b...)...); code == 0 || !strings.Contains(out, "status") || strings.Contains(pmRead(t, root, "Soltas/ideia.md"), "lumi: issue") {
+		t.Fatalf("adopt refused: %d %s", code, out)
+	}
+	if code, out, errOut = runDates(t, runIssueCmd, append([]string{"adopt", "Soltas/ideia", "--project", "Lumi App", "--relocate", "--yes"}, b...)...); code != 0 {
+		t.Fatalf("adopt: %d %s %s", code, out, errOut)
+	}
+	if !strings.Contains(pmRead(t, root, "Issues/2026/11/ideia.md"), "lumi: issue") {
+		t.Fatalf("adopt relocate: %s", out)
+	}
+	// release it again
+	if code, out, errOut = runDates(t, runIssueCmd, append([]string{"release", "Issues/2026/11/ideia", "--yes"}, b...)...); code != 0 {
+		t.Fatalf("release: %d %s %s", code, out, errOut)
+	}
+	if strings.Contains(pmRead(t, root, "Issues/2026/11/ideia.md"), "lumi: issue") {
+		t.Fatal("release kept lumi: issue")
+	}
+	// relocate: a flat issue goes to its creation month, links follow
+	writeFiles(t, root, map[string]string{
+		"Issues/LUMI-90 Antiga.md": "---\nlumi: issue\nkey: LUMI-90\ntype: task\nstatus: backlog\nprojects:\n  - \"[[Lumi App]]\"\nrank: \"zz\"\ncreated_at: 2026-11-03T09:00:00-03:00\n---\n# Antiga\n",
+		"Ref.md":                   "veja [[LUMI-90 Antiga]]\n",
+	})
+	if code, out, _ = runDates(t, runIssueCmd, append([]string{"relocate", "--dry-run"}, b...)...); code != 0 || !strings.Contains(out, "Issues/2026/11") {
+		t.Fatalf("relocate dry: %d %s", code, out)
+	}
+	if _, err := os.Stat(filepath.Join(root, "Issues", "LUMI-90 Antiga.md")); err != nil {
+		t.Fatal("dry run moved the file")
+	}
+	if code, out, errOut = runDates(t, runIssueCmd, append([]string{"relocate", "--yes"}, b...)...); code != 0 {
+		t.Fatalf("relocate: %d %s %s", code, out, errOut)
+	}
+	if _, err := os.Stat(filepath.Join(root, "Issues", "2026", "11", "LUMI-90 Antiga.md")); err != nil {
+		t.Fatalf("not moved: %s", out)
+	}
+	// idempotent
+	if code, out, _ = runDates(t, runIssueCmd, append([]string{"relocate", "--yes"}, b...)...); code != 0 || !strings.Contains(out, "nenhuma") {
+		t.Fatalf("relocate again: %d %s", code, out)
 	}
 }

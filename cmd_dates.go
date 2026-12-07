@@ -72,11 +72,17 @@ func localDaily(root string) *ops.DailyConfig {
 
 // runOp executes one registry op against a target and returns its result.
 func runOp(name string, args map[string]any, tgt *opTarget) (any, *opResponse, *cliErr) {
+	return runOpMode(name, args, tgt, false)
+}
+
+// runOpMode is runOp with an optional dry run: the planner (local) or the
+// executor (bound) answers the result without writing anything.
+func runOpMode(name string, args map[string]any, tgt *opTarget, dry bool) (any, *opResponse, *cliErr) {
 	o, ok := opsreg.Load().Op(name)
 	if !ok {
 		return nil, nil, newCliErr("unknown_op", name, nil)
 	}
-	inv := &opInvocation{op: o, args: args}
+	inv := &opInvocation{op: o, args: args, dryRun: dry}
 	if err := opsreg.Load().Validate(o, args); err != nil {
 		return nil, nil, newCliErr("invalid_args", err.Error(), map[string]any{"op": name})
 	}

@@ -43,13 +43,13 @@ import (
 var unionIssueFlags = []string{"book", "est", "assignee", "due", "start", "target", "priority", "label", "epic",
 	"milestone", "sprint", "board", "lane", "index", "status", "template", "body", "card", "project", "type",
 	"parent", "before", "after", "cycle", "release", "limit", "velocity", "width", "owner", "color", "title", "map",
-	"prefix", "end", "goal", "capacity", "carry"}
+	"prefix", "end", "goal", "capacity", "carry", "folder", "default"}
 
 // v2Book finds the first positional of a verb's arguments, resolves its
 // book and reports whether it is on projects.model 2. A scan or target
 // failure answers false: the v1 handler then reports the error itself.
 func v2Book(args []string) (*opTarget, bool) {
-	f, cerr := parseCmdFlags(args, unionIssueFlags, []string{"open", "closed", "no-card", "tree", "all", "dry-run", "finish", "revert", "no-promote-cards", "remove"})
+	f, cerr := parseCmdFlags(args, unionIssueFlags, []string{"open", "closed", "no-card", "tree", "all", "dry-run", "finish", "revert", "no-promote-cards", "remove", "relocate", "keep-structure", "yes", "clear", "orphan"})
 	if cerr != nil || (len(f.pos) == 0 && f.get("book") == "") {
 		return nil, false
 	}
@@ -179,10 +179,12 @@ func runIssueCreate2(args []string, stdout, stderr io.Writer) int {
 		return emit(stdout, stderr, f.json, nil, cerr, nil)
 	}
 	var types []ops.IssueType
+	var labelReg []ops.IssueLabel
 	if !t.remote() {
-		types = localProjectsSettings(t.root).Types
+		st := localProjectsSettings(t.root)
+		types, labelReg = st.Types, st.Labels
 	}
-	cap := ops.ParseCapture(strings.Join(words, " "), types)
+	cap := ops.ParseCaptureLabels(strings.Join(words, " "), types, labelReg)
 	a := map[string]any{"title": cap.Title}
 	var warns []string
 	warns = append(warns, cap.Warnings...)
@@ -607,6 +609,14 @@ func runIssueCmd2(args []string, stdout, stderr io.Writer) (int, bool) {
 		return runIssueList2(args[1:], stdout, stderr, true), true
 	case "rerank", "relink", "remap":
 		return runIssueMaint2(args[0], args[1:], stdout, stderr), true
+	case "adopt", "adotar":
+		return runIssueAdopt(args[1:], stdout, stderr), true
+	case "release", "liberar":
+		return runIssueRelease(args[1:], stdout, stderr), true
+	case "relocate", "realocar":
+		return runIssueRelocate(args[1:], stdout, stderr), true
+	case "tag":
+		return runIssueTag(args[1:], stdout, stderr), true
 	}
 	return 0, false
 }
