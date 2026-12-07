@@ -453,6 +453,7 @@ planners and written atomically. Tokens come from tokens.yaml, never argv.
 
 Uso:
   lumi open [<livro>[/<caminho-da-nota>]] [--web] [--print]
+  lumi open <caminho> | --path <caminho> [--print]
 
   <livro> é o nome, id, número do seletor (1-9) ou pasta do livro; sem ele,
   abre o livro da pasta atual (ou o livro ativo). <caminho-da-nota> é
@@ -462,8 +463,14 @@ Uso:
   nenhum app atende lumi://. Linux e Windows abrem o cliente web no
   navegador padrão.
 
+  Um argumento que começa com /, ./, ../ ou ~/ (ou um arquivo .md/.markdown/.txt
+  que existe) é um caminho, não um livro: no macOS abre o arquivo ou a pasta
+  no app Lumi (open -a Lumi <caminho>, arquivo solto, sem registrar livro);
+  nos outros sistemas abre o arquivo ou a pasta aqui no terminal. Caminho
+  que não existe: erro, código 2. --book força o sentido de livro/nota.
+
   --web     sempre abre o cliente web
-  --print   mostra a URL em vez de abrir
+  --print   mostra a URL (ou o comando) em vez de abrir
 
   O endereço web vem dos Ajustes (web_origins no config.yaml) ou é
   derivado do servidor: https://lumi-api.<host> → https://lumi.<host>.
@@ -471,6 +478,7 @@ Uso:
 
 Usage:
   lumi open [<book>[/<note-path>]] [--web] [--print]
+  lumi open <path> | --path <path> [--print]
 
   <book> is a book name, id, picker number (1-9) or folder; without it,
   the book of the current folder (or the active book) opens. <note-path>
@@ -480,8 +488,14 @@ Usage:
   web client when no app handles lumi://. Linux and Windows open the web
   client in the default browser.
 
+  An argument starting with /, ./, ../ or ~/ (or an existing .md / .markdown
+  / .txt file) is a path, not a book: on macOS it opens the file or folder
+  in the Lumi app (open -a Lumi <path>, a loose file, no book registered);
+  elsewhere it opens the file or folder here in the terminal. A missing
+  path is an error, exit 2. --book forces the book/note meaning.
+
   --web     always open the web client
-  --print   print the URL instead of opening it
+  --print   print the URL (or the command) instead of opening it
 
   The web address comes from Settings (web_origins in config.yaml) or is
   derived from the server: https://lumi-api.<host> → https://lumi.<host>.

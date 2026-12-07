@@ -28,15 +28,109 @@ var (
 	openGOOS = runtime.GOOS
 )
 
+// openFallThrough is runOpenCmd's answer when the TUI itself should open
+// openTUIPath (a path argument off macOS): main starts the interface.
+const openFallThrough = -1
+
+// openTUIPath is the path main hands to the TUI after openFallThrough.
+var openTUIPath string
+
+// openedPathExts are the files `lumi open <path>` takes (SPEC-NAVEGACAO
+// §7.1: the Mac app opens these as loose files).
+var openedPathExts = map[string]bool{".md": true, ".markdown": true, ".mdown": true, ".txt": true}
+
+// isOpenPathArg: the argument is a path, not a book reference
+// (SPEC-NAVEGACAO §7.2): it starts with /, ./, ../ or ~/, or it exists on
+// disk and ends in .md/.markdown/.txt.
+func isOpenPathArg(a string) bool {
+	if a == "~" || strings.HasPrefix(a, "/") || strings.HasPrefix(a, "./") || strings.HasPrefix(a, "../") || strings.HasPrefix(a, "~/") {
+		return true
+	}
+	switch strings.ToLower(filepath.Ext(a)) {
+	case ".md", ".markdown", ".txt":
+		_, err := os.Stat(a)
+		return err == nil
+	}
+	return false
+}
+
+// absOpenPath expands ~ and makes p absolute.
+func absOpenPath(p string) (string, error) {
+	if p == "~" || strings.HasPrefix(p, "~/") {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", err
+		}
+		p = filepath.Join(home, strings.TrimPrefix(p, "~"))
+	}
+	return filepath.Abs(p)
+}
+
+// runOpenPath is `lumi open <path>`: on macOS the document-open route
+// (`open -a Lumi <abs path>`, never a URL, so a web page cannot trigger
+// it); elsewhere the TUI opens the file or folder. Exit 2 for a missing
+// path or a file type the app does not take.
+func runOpenPath(arg string, printOnly bool, stdout, stderr io.Writer) int {
+	abs, err := absOpenPath(arg)
+	if err != nil {
+		fmt.Fprintf(stderr, i18n.T(i18n.CliErrorV), err)
+		return 2
+	}
+	if real, err := filepath.EvalSymlinks(abs); err == nil {
+		abs = real
+	}
+	info, err := os.Stat(abs)
+	if err != nil {
+		fmt.Fprintf(stderr, i18n.T(i18n.CliOpenPathMissing), arg)
+		return 2
+	}
+	if !info.IsDir() && !openedPathExts[strings.ToLower(filepath.Ext(abs))] {
+		fmt.Fprintf(stderr, i18n.T(i18n.CliOpenPathType), arg)
+		return 2
+	}
+	if openGOOS != "darwin" {
+		if !info.IsDir() && strings.ToLower(filepath.Ext(abs)) != ".md" {
+			fmt.Fprintf(stderr, i18n.T(i18n.CliOpenPathType), arg)
+			return 2
+		}
+		if printOnly {
+			fmt.Fprintln(stdout, abs)
+			return 0
+		}
+		openTUIPath = abs
+		return openFallThrough
+	}
+	if printOnly {
+		fmt.Fprintf(stdout, "open -a Lumi %s\n", abs)
+		return 0
+	}
+	if err := openRunner("open", "-a", "Lumi", abs); err != nil {
+		fmt.Fprintf(stderr, i18n.T(i18n.CliErrorV), err)
+		return 1
+	}
+	fmt.Fprintf(stdout, i18n.T(i18n.CliOpenOpened), abs)
+	return 0
+}
+
 func runOpenCmd(args []string, stdout, stderr io.Writer) int {
-	var ref string
-	forceWeb, printOnly := false, false
-	for _, a := range args {
+	var ref, pathArg string
+	forceWeb, printOnly, forceBook := false, false, false
+	for i := 0; i < len(args); i++ {
+		a := args[i]
 		switch a {
 		case "--web":
 			forceWeb = true
 		case "--print":
 			printOnly = true
+		case "--book":
+			forceBook = true
+		case "--path":
+			if i+1 >= len(args) {
+				fmt.Fprintf(stderr, i18n.T(i18n.CliErrUnexpectedArgUsage), a, openUsage())
+				return 64
+			}
+			i++
+			pathArg = args[i]
 		case "-h", "--help":
 			fmt.Fprint(stdout, openUsage())
 			return 0
@@ -47,6 +141,23 @@ func runOpenCmd(args []string, stdout, stderr io.Writer) int {
 			}
 			ref = a
 		}
+	}
+	if pathArg == "" && ref != "" && !forceBook && isOpenPathArg(ref) {
+		pathArg = ref
+	}
+	if pathArg != "" {
+		// a path inside a registered book opens in that book (path match
+		// against books.yaml); anything else is a loose file or folder
+		if abs, err := absOpenPath(pathArg); err == nil {
+			if st, err := books.Open(); err == nil {
+				if _, _, rerr := resolveOpenRef(st.Registry, abs); rerr == nil {
+					ref, pathArg = abs, ""
+				}
+			}
+		}
+	}
+	if pathArg != "" {
+		return runOpenPath(pathArg, printOnly, stdout, stderr)
 	}
 	st, err := books.Open()
 	if err != nil {

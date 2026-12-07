@@ -157,3 +157,75 @@ func TestOpenAbsoluteNotePath(t *testing.T) {
 		t.Fatalf("local: %q", out.String())
 	}
 }
+
+// `lumi open <path>` (SPEC-NAVEGACAO §7.2): a path hands the file or folder
+// to the Mac app with `open -a Lumi`, never a URL and never from a test
+// (the runner is a stub); elsewhere the TUI opens it; a missing path is
+// exit 2.
+func TestOpenPathMacOS(t *testing.T) {
+	calls := withOpenHooks(t, "darwin")
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	f := filepath.Join(home, "ideia.md")
+	os.WriteFile(f, []byte("# x\n"), 0o644)
+	os.MkdirAll(filepath.Join(home, "pasta"), 0o755)
+	// /private on macOS temp dirs: compare resolved paths
+	real := func(p string) string { r, _ := filepath.EvalSymlinks(p); return r }
+	for _, arg := range []string{f, "~/ideia.md"} {
+		var out, errb bytes.Buffer
+		*calls = nil
+		if code := runOpenCmd([]string{arg}, &out, &errb); code != 0 {
+			t.Fatalf("%s: exit %d %s", arg, code, errb.String())
+		}
+		if len(*calls) != 1 || strings.Join((*calls)[0][:3], " ") != "open -a Lumi" || (*calls)[0][3] != real(f) {
+			t.Fatalf("%s: calls %v", arg, *calls)
+		}
+	}
+	// a folder, and --path forcing a relative name
+	*calls = nil
+	var out, errb bytes.Buffer
+	if code := runOpenCmd([]string{"--path", filepath.Join(home, "pasta")}, &out, &errb); code != 0 || len(*calls) != 1 {
+		t.Fatalf("folder: %d %v %s", code, *calls, errb.String())
+	}
+	// --print shows the command and runs nothing
+	*calls = nil
+	out.Reset()
+	if code := runOpenCmd([]string{"--print", f}, &out, &errb); code != 0 || len(*calls) != 0 || !strings.HasPrefix(out.String(), "open -a Lumi ") {
+		t.Fatalf("print: %d %v %q", code, *calls, out.String())
+	}
+	// missing path and a file type the app refuses: exit 2, nothing runs
+	for _, arg := range []string{filepath.Join(home, "nada.md"), "./nada"} {
+		errb.Reset()
+		if code := runOpenCmd([]string{arg}, &out, &errb); code != 2 || len(*calls) != 0 || errb.Len() == 0 {
+			t.Fatalf("%s: exit %d calls %v", arg, code, *calls)
+		}
+	}
+	png := filepath.Join(home, "x.png")
+	os.WriteFile(png, []byte("x"), 0o644)
+	if code := runOpenCmd([]string{png}, &out, &errb); code != 2 {
+		t.Fatalf("png: exit %d", code)
+	}
+}
+
+func TestOpenPathElsewhereFallsThroughToTheTUI(t *testing.T) {
+	calls := withOpenHooks(t, "linux")
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	f := filepath.Join(home, "ideia.md")
+	os.WriteFile(f, []byte("# x\n"), 0o644)
+	openTUIPath = ""
+	var out, errb bytes.Buffer
+	if code := runOpenCmd([]string{f}, &out, &errb); code != openFallThrough || openTUIPath == "" || len(*calls) != 0 {
+		t.Fatalf("exit %d path %q calls %v", code, openTUIPath, *calls)
+	}
+}
+
+// --book keeps the old meaning for an argument that looks like a path.
+func TestOpenBookFlagKeepsBookMeaning(t *testing.T) {
+	withOpenHooks(t, "darwin")
+	seedOpenBooks(t)
+	var out, errb bytes.Buffer
+	if code := runOpenCmd([]string{"--book", "--print", "Notas"}, &out, &errb); code != 0 || !strings.Contains(out.String(), "lumi://") {
+		t.Fatalf("exit %d %q %q", code, out.String(), errb.String())
+	}
+}

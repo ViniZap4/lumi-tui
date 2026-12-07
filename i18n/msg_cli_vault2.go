@@ -58,6 +58,8 @@ const (
 	CliOpenNoFolder          Key = "cli.open.no_folder"
 	CliOpenNoteNotFound      Key = "cli.open.note_not_found"
 	CliOpenNoID              Key = "cli.open.no_id"
+	CliOpenPathMissing       Key = "cli.open.path_missing"
+	CliOpenPathType          Key = "cli.open.path_type"
 	CliErrFlagNeedsValuePT   Key = "cli.err_flag_needs_value_pt"
 	CliErrLineNumber         Key = "cli.err_line_number"
 	CliErrUnknownOptS        Key = "cli.err_unknown_opt_s"
@@ -221,6 +223,8 @@ to ~/.config/lumi/config.yaml.`},
 		CliOpenOutside:         {"o caminho %q fica fora do livro", "note path %q is outside the book"},
 		CliOpenNoFolder:        {"%q não tem pasta neste aparelho; não dá para achar %q", "%q has no folder on this device; cannot resolve %q"},
 		CliOpenNoteNotFound:    {"nota %q não encontrada em %s", "note %q not found in %s"},
+		CliOpenPathMissing:     {"Erro: caminho não encontrado: %s\n", "Error: path not found: %s\n"},
+		CliOpenPathType:        {"Erro: só .md, .markdown, .mdown e .txt (ou uma pasta) abrem como arquivo solto: %s\n", "Error: only .md, .markdown, .mdown and .txt files (or a folder) open as a loose file: %s\n"},
 		CliOpenNoID:            {"a nota %q ainda não tem id (sincronize o livro antes)", "note %q has no id yet (sync the book first)"},
 		CliErrFlagNeedsValuePT: {"%s precisa de um valor", "%s requires a value"},
 		CliErrLineNumber:       {"--line é um número de linha (1, 2, …)", "--line is a line number (1, 2, …)"},

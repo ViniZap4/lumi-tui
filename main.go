@@ -48,7 +48,11 @@ func main() {
 		case "vault":
 			os.Exit(runVaultCmd(os.Args[2:], os.Stdout, os.Stderr))
 		case "open":
-			os.Exit(runOpenCmd(os.Args[2:], os.Stdout, os.Stderr))
+			if code := runOpenCmd(os.Args[2:], os.Stdout, os.Stderr); code != openFallThrough {
+				os.Exit(code)
+			}
+			// `lumi open <path>` off macOS: the TUI opens the file or folder
+			os.Args = []string{os.Args[0], openTUIPath}
 		case "op":
 			os.Exit(runOpCmd(os.Args[2:], os.Stdout, os.Stderr))
 		case "changes":
