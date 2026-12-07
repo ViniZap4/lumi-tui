@@ -331,6 +331,8 @@ func (m Model) updateConfig(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.openPalette("")
 		case ";":
 			m.openPalette(":")
+		case "[", "]":
+			return m.navMove(map[string]int{"[": -1, "]": 1}[key])
 		}
 		return m, nil
 	case m.set.stepper:

@@ -247,6 +247,8 @@ type Model struct {
 	empty *emptyBookGuard
 	// trans caches note transclusions' link resolutions and renders.
 	trans *transCache
+	// nav is the history observer's state (nav.go), shared by Model copies.
+	nav *navState
 
 	// --- Part 2: notes workspace (splits, built-in editor, views) ---
 

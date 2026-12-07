@@ -99,6 +99,9 @@ type notePane struct {
 	cal     *calView
 	proj    *projView
 	projOff bool
+	// p2 is the projects v2 screen of a `lumi: project` note on a model 2
+	// book (p2_view.go).
+	p2 *p2View
 }
 
 type layoutNode struct {
@@ -106,6 +109,9 @@ type layoutNode struct {
 	pane   *notePane
 	kids   []*layoutNode
 	parent *layoutNode
+	// hist is the pane's back/forward history (nav.go); it stays with the
+	// node when the pane object is replaced.
+	hist *paneHist
 }
 
 type workspace struct {

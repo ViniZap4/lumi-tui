@@ -38,6 +38,9 @@ func (m Model) updateNote(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m.windowCmd(key)
 	}
 	p := m.ws.focus
+	if mm, cmd, ok := m.navKey(key); ok {
+		return mm, cmd
+	}
 	if p.cal != nil {
 		return m.updateCalPane(msg)
 	}

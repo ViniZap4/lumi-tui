@@ -34,6 +34,7 @@ var leaderSequences = func() map[string]string {
 		"np": "new:project", "ns": "new:sprint", "nm": "new:milestone", "ne": "new:epic", "ni": "new:issue",
 		// SPEC-TEMPLATES §6.2: Nova nota a partir de modelo, Inserir modelo,
 		// Transformar tarefa em nota; Space t t toggles the task on the line
+		"[": "nav:back", "]": "nav:forward",
 		"nt": "template:new", "it": "template:insert", "tn": "task:promote", "tt": "task:toggle",
 	}
 	for k, v := range projectLeaderViews {
@@ -102,6 +103,9 @@ func (m Model) runLeaderCommand(id string) (tea.Model, tea.Cmd, bool) {
 		return mm, cmd, true
 	}
 	switch {
+	case id == "nav:back" || id == "nav:forward":
+		mm, cmd := m.navMove(map[string]int{"nav:back": -1, "nav:forward": 1}[id])
+		return mm, cmd, true
 	case id == "agenda" || id == "calendar":
 		mm, cmd := m.openCalendar(id, false)
 		return mm, cmd, true

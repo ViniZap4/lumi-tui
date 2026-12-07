@@ -53,6 +53,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 // afterUpdate runs after every message: remembers the focused note and
 // tells the motion whether a card waits on work (the spinner).
 func (m *Model) afterUpdate() {
+	m.observeNav()
 	m.noteRemembered()
 	m.warmCanvasFiles()
 	if m.mo == nil {
@@ -276,6 +277,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.updateFloatExplorer(msg)
 		}
 
+		if msg.String() == "ctrl+o" && (m.viewMode == ViewStart || m.viewMode == ViewConfig) && !m.set.filtering && !m.set.stepper && m.set.confirm == nil {
+			return m.navMove(-1)
+		}
 		switch m.viewMode {
 		case ViewHome:
 			return m.updateHome(msg)

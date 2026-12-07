@@ -153,6 +153,7 @@ func runKmCase(t *testing.T, c kmCase) (ok bool, why string) {
 	}
 	m := kmPrep(t, c, fx.m)
 	_ = m.View() // the reader / preview documents are built on render
+	m.observeNav()
 	before := kmSnapshot(m)
 	clock := time.Date(2026, 12, 2, 9, 30, 0, 0, time.Local)
 	oldNow := nowFn
@@ -192,7 +193,7 @@ func kmKey(k string) (tea.KeyMsg, bool) {
 			'a': tea.KeyCtrlA, 'b': tea.KeyCtrlB, 'c': tea.KeyCtrlC, 'd': tea.KeyCtrlD, 'e': tea.KeyCtrlE, 'f': tea.KeyCtrlF,
 			'g': tea.KeyCtrlG, 'h': tea.KeyCtrlH, 'j': tea.KeyCtrlJ, 'k': tea.KeyCtrlK, 'l': tea.KeyCtrlL,
 			'n': tea.KeyCtrlN, 'o': tea.KeyCtrlO, 'p': tea.KeyCtrlP, 'r': tea.KeyCtrlR, 's': tea.KeyCtrlS, 't': tea.KeyCtrlT,
-			'u': tea.KeyCtrlU, 'v': tea.KeyCtrlV, 'w': tea.KeyCtrlW, 'x': tea.KeyCtrlX, 'y': tea.KeyCtrlY,
+			'i': tea.KeyTab, 'u': tea.KeyCtrlU, 'v': tea.KeyCtrlV, 'w': tea.KeyCtrlW, 'x': tea.KeyCtrlX, 'y': tea.KeyCtrlY,
 		}
 		if t, ok := ctrl[k[3]]; ok {
 			return tea.KeyMsg{Type: t}, true
@@ -514,6 +515,7 @@ type kmSnap struct {
 	setFilter                 bool
 	setLine                   int
 	setVal                    string
+	navCur, navLen            int
 }
 
 func kmSnapshot(m Model) kmSnap {
@@ -523,6 +525,9 @@ func kmSnapshot(m Model) kmSnap {
 		histFwd: len(m.histFwd), filter: m.filter, filterTyping: m.filterTyping, hidden: m.showHidden,
 		previewHidden: m.previewHidden, yanked: m.yanked != nil, popup: m.popup != nil, hover: m.hover != nil,
 		status: m.statusMsg, paletteCursor: m.paletteCursor, acct: m.acct != nil, solo: m.solo != nil}
+	if m.nav != nil && m.nav.win != nil && (m.viewMode == ViewStart || m.viewMode == ViewConfig) {
+		s.navCur, s.navLen = m.nav.win.cur, len(m.nav.win.entries)
+	}
 	if m.viewMode == ViewConfig {
 		s.setSec, s.setStep, s.setAsk, s.setFilter = m.set.secFocus, m.set.stepper, m.set.confirm != nil, m.set.filtering
 		s.setLine = m.configCursor
@@ -562,6 +567,9 @@ func kmSnapshot(m Model) kmSnap {
 		}
 		if p.pv != nil {
 			s.pvLine = p.pv.eng.Cursor().Line
+		}
+		if n := m.ws.nodeOf(p); n != nil && n.hist != nil && m.viewMode == ViewFullNote {
+			s.navCur, s.navLen = n.hist.cur, len(n.hist.entries)
 		}
 		if cv := p.cal; cv != nil {
 			s.cal, s.calMode, s.calAnchor, s.calSel, s.calAg, s.calHour, s.calAll, s.calFull = cv, cv.mode, cv.anchor, cv.sel, cv.agCur, cv.hour, cv.allBooks, cv.fullDay
@@ -1028,6 +1036,12 @@ var kmChecks = map[string]kmCheckFn{
 	"project.tab.prev": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
 		return want(a.projTab == (b.projTab-1+tabCount)%tabCount, "tab %d", a.projTab)
 	},
+	"nav.back": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		return want(a.navCur == b.navCur-1 && b.navLen > 1, "history %d/%d → %d", b.navCur, b.navLen, a.navCur)
+	},
+	"nav.forward": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		return want(a.navCur == b.navCur+1 && b.navLen > 1, "history %d/%d → %d", b.navCur, b.navLen, a.navCur)
+	},
 	"project.item.open": kmItemOpen,
 	"project.item.toggle": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
 		return want(a.projUndo == b.projUndo+1 || m.statusMsg != b.status, "no toggle")
@@ -1413,6 +1427,43 @@ func kmPrep(t *testing.T, c kmCase, m Model) Model {
 		if pv := m.ws.focus.proj; pv != nil && pv.tab == tabIssues {
 			m = kmKeys(m, "l")
 		}
+	case "nav.back", "nav.forward":
+		m = kmSeedHistory(t, m, cmd == "nav.back")
+	}
+	return m
+}
+
+// kmSeedHistory gives the focused pane a place to go: another note behind
+// it (back) or ahead of it (forward).
+func kmSeedHistory(t *testing.T, m Model, back bool) Model {
+	if m.viewMode == ViewStart || m.viewMode == ViewConfig {
+		m.observeNav()
+		other := map[ViewMode]string{ViewStart: "settings", ViewConfig: "home"}[m.viewMode]
+		e := histEntry{id: other, kind: other, title: other}
+		h := m.nav.win
+		if back {
+			h.entries = append([]histEntry{e}, h.entries...)
+			h.cur++
+		} else {
+			h.entries = append(h.entries, e)
+		}
+		return m
+	}
+	if m.ws == nil || m.ws.focus == nil || m.viewMode != ViewFullNote {
+		return m
+	}
+	m.observeNav()
+	n := m.ws.nodeOf(m.ws.focus)
+	if n == nil || n.hist == nil {
+		return m
+	}
+	two := filepath.Join(m.rootDir, "two.md")
+	e := histEntry{id: "note:" + two, kind: "note", path: two, title: "two.md", mode: "0"}
+	if back {
+		n.hist.entries = append([]histEntry{e}, n.hist.entries...)
+		n.hist.cur++
+	} else {
+		n.hist.entries = append(n.hist.entries, e)
 	}
 	return m
 }

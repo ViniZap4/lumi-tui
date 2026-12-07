@@ -114,6 +114,12 @@ func (m Model) updateMouseBody(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		wheel = -1
 	}
 	press := msg.Action == tea.MouseActionPress && msg.Button == tea.MouseButtonLeft
+	// mouse buttons 4 / 5 are back / forward where the terminal sends them
+	// (SPEC-NAVEGACAO §1.4): the pane under the pointer first
+	if msg.Action == tea.MouseActionPress && (msg.Button == tea.MouseButtonBackward || msg.Button == tea.MouseButtonForward) &&
+		!m.showPalette && !m.showHelp && m.popup == nil && m.bk == nil && m.acct == nil {
+		return m.navMove(map[tea.MouseButton]int{tea.MouseButtonBackward: -1, tea.MouseButtonForward: 1}[msg.Button])
+	}
 
 	switch {
 	case m.showPalette:
