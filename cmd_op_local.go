@@ -346,7 +346,8 @@ func loadBookNotes(root string) (ops.MultiIn, error) {
 			in.Paths = append(in.Paths, rel)
 			return nil
 		}
-		if info, ierr := d.Info(); ierr == nil && info.Size() > maxLocalNote {
+		info, ierr := d.Info()
+		if ierr == nil && info.Size() > maxLocalNote {
 			in.Paths = append(in.Paths, rel)
 			return nil
 		}
@@ -354,7 +355,12 @@ func loadBookNotes(root string) (ops.MultiIn, error) {
 		if rerr != nil {
 			return nil
 		}
-		in.Notes[rel] = ops.NoteIn{Text: string(data), Kind: kindOf(rel, string(data))}
+		n := ops.NoteIn{Text: string(data), Kind: kindOf(rel, string(data))}
+		if ierr == nil {
+			// issue.relocate / issue.adopt {relocate}: the fallback of created_at
+			n.MTime = fileInstant(info).Format(time.RFC3339)
+		}
+		in.Notes[rel] = n
 		return nil
 	})
 	return in, err
