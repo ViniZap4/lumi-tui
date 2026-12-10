@@ -50,6 +50,9 @@ const (
 	LinkKeepServer    Key = "cli.link.keep_server"
 	LinkKeepBothMoved Key = "cli.link.keep_both_moved"
 	LinkSeedMissed    Key = "cli.link.seed_missed"
+	LinkSettingsSent  Key = "cli.link.settings_sent"
+	LinkSettingsFail  Key = "cli.link.settings_fail"
+	LinkSettingsKept  Key = "cli.link.settings_kept"
 
 	LinkRepTitleDone Key = "cli.link.rep_title_done"
 	LinkRepTitleInc  Key = "cli.link.rep_title_inc"
@@ -121,6 +124,9 @@ func init() {
 		LinkKeepBothMoved: {"  mantidas as duas versões: o seu %s agora é %s (o do servidor ocupa o caminho original)\n", "  kept both versions: your %s is now %s (the server's takes the original path)\n"},
 		LinkKeepServer:    {"  mantida a versão do servidor em %s (a sua foi guardada em %s)\n", "  kept the server version of %s (yours was saved at %s)\n"},
 		LinkSeedMissed:    {"  %d nota(s) sem base de sync; o primeiro 'lumi vault sync' a recria.\n", "  %d note(s) without a sync base; the first 'lumi vault sync' recreates it.\n"},
+		LinkSettingsSent:  {"  Configurações do livro enviadas (.lumi/book.yaml): %s.\n", "  Book settings sent (.lumi/book.yaml): %s.\n"},
+		LinkSettingsFail:  {"  Configurações do livro não enviadas (.lumi/book.yaml): %v\n", "  Book settings not sent (.lumi/book.yaml): %v\n"},
+		LinkSettingsKept:  {"  Configurações do livro não enviadas: o livro do servidor mantém as dele (.lumi/book.yaml fica na pasta).\n", "  Book settings not sent: the server book keeps its own (.lumi/book.yaml stays in the folder).\n"},
 
 		LinkRepTitleDone: {"Livro %q ligado a %s@%s (livro %s).\n", "Book %q linked to %s@%s (vault %s).\n"},
 		LinkRepTitleInc:  {"Subida incompleta: o livro %q está ligado a %s@%s (livro %s), mas há arquivos pendentes ou com erro.\n", "Incomplete upload: book %q is bound to %s@%s (vault %s), but some files are pending or failed.\n"},

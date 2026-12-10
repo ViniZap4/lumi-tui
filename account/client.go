@@ -163,7 +163,17 @@ func (c *Client) do(ctx context.Context, method, path string, body any, requireT
 		pathPart = path[:idx]
 		queryPart = path[idx+1:]
 	}
-	u.Path = singleJoinPath(u.Path, pathPart)
+	// Callers escape their segments (url.PathEscape on note ids, file
+	// paths): pathPart is already the wire form. Assigning it to u.Path
+	// alone made String() escape every '%' again, so a non-ASCII id like
+	// "documentação-briefs" went out as "documenta%25C3%25A7…" and got 404
+	// (LUMI-254). Keep the escaped form in RawPath, its decoding in Path.
+	raw := singleJoinPath(u.EscapedPath(), pathPart)
+	if dec, err := url.PathUnescape(raw); err == nil {
+		u.Path, u.RawPath = dec, raw
+	} else {
+		u.Path, u.RawPath = singleJoinPath(u.Path, pathPart), ""
+	}
 	if queryPart != "" {
 		u.RawQuery = queryPart
 	}

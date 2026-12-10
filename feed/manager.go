@@ -588,6 +588,9 @@ func (m *Manager) runCatchUp(a account.Account, b books.Book) {
 		for _, e := range append(res.Stats.Errors, fr.errs...) {
 			bi.errs = append(bi.errs, i18n.T(i18n.CliFeedPushErr, m.Now().Format("15:04:05"), e))
 		}
+		for _, e := range res.Stats.Refused {
+			bi.errs = append(bi.errs, i18n.T(i18n.CliFeedPullErr, m.Now().Format("15:04:05"), e))
+		}
 		switch {
 		case err == nil:
 			bi.catchUp.Phase, bi.catchUp.Failures, bi.catchUp.Reason = books.CatchUpIdle, 0, ""

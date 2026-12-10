@@ -159,3 +159,31 @@ func TestCurrentUserSendsTokenHeader(t *testing.T) {
 		t.Errorf("username: got %q", u.Username)
 	}
 }
+
+// LUMI-254: an escaped note id must reach the wire escaped once.
+func TestDoSendsEscapedIDOnce(t *testing.T) {
+	var got string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.RequestURI
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"x","text":""}`))
+	}))
+	defer srv.Close()
+	for _, base := range []string{srv.URL, srv.URL + "/lumi/"} {
+		c, err := NewClient(base)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.SetToken("t")
+		if _, err := c.GetNoteSnapshot(context.Background(), "v", "documentação-briefs"); err != nil {
+			t.Fatal(err)
+		}
+		want := "/api/vaults/v/notes/documenta%C3%A7%C3%A3o-briefs/snapshot"
+		if strings.HasSuffix(base, "/lumi/") {
+			want = "/lumi" + want
+		}
+		if got != want {
+			t.Fatalf("wire path %q, want %q", got, want)
+		}
+	}
+}

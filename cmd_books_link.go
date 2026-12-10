@@ -605,6 +605,7 @@ func (r *linkRun) finish(job *booklink.Job, name string) int {
 	if missed > 0 {
 		fmt.Fprintf(r.say, i18n.T(i18n.LinkSeedMissed), missed)
 	}
+	r.sendSettings(job, vault)
 
 	rep := booklink.BuildReport(job)
 	if r.o.JSON {
@@ -622,6 +623,31 @@ func (r *linkRun) finish(job *booklink.Job, name string) int {
 		return 2
 	}
 	return 0
+}
+
+// sendSettings carries the folder's .lumi/book.yaml to the vault
+// (LUMI-248): `.lumi/` is never part of the upload manifest, so without
+// this a linked book lost its templates, folder rules, task statuses,
+// projects model, issue registries and folder styles. Only a create job
+// sends them; a merge into an existing vault keeps that book's settings.
+// Best effort: a failure is reported, the link itself stands.
+func (r *linkRun) sendSettings(job *booklink.Job, vault string) {
+	body, keys, err := booklink.SettingsPatch(r.abs)
+	if err == nil && body == nil {
+		return
+	}
+	switch {
+	case err != nil:
+		fmt.Fprintf(r.say, i18n.T(i18n.LinkSettingsFail), err)
+	case job.Mode != booklink.ModeCreate:
+		fmt.Fprint(r.say, i18n.T(i18n.LinkSettingsKept))
+	default:
+		if err := r.client.PatchBookSettings(r.ctx, vault, body); err != nil {
+			fmt.Fprintf(r.say, i18n.T(i18n.LinkSettingsFail), err)
+			return
+		}
+		fmt.Fprintf(r.say, i18n.T(i18n.LinkSettingsSent), strings.Join(keys, ", "))
+	}
 }
 
 // settleKeepBoth makes the folder match what keep_both left on the server

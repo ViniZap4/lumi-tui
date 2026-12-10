@@ -40,6 +40,7 @@ type MirrorStats struct {
 	Dirty                   []string // relative paths left alone
 	Conflicts               []Conflict
 	Errors                  []string // per-note push failures (note left dirty)
+	Refused                 []string // notes the server refused to serve (kept in BookCache.Stuck)
 }
 
 // Conflict is a note whose local version had to be set aside.

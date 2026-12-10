@@ -75,6 +75,31 @@ func (s *Syncer) CatchUp(ctx context.Context, api ChangesAPI) (CatchUpResult, er
 	// A book this client has never mirrored gets every note (with its
 	// frontmatter) from the first pass: nothing to heal.
 	fresh := cache.Cursor == 0 && len(cache.Notes) == 0
+	apply := func(n account.RemoteNote) error {
+		err := m.ApplyNote(ctx, n, &res.Stats)
+		if err == nil {
+			delete(cache.Stuck, n.ID)
+			return nil
+		}
+		if !noteRefused(err) {
+			return err
+		}
+		// The server refused this one note: record it, retry it on the
+		// next pass, and keep mirroring the rest (LUMI-254).
+		if cache.Stuck == nil {
+			cache.Stuck = map[string]StuckNote{}
+		}
+		cache.Stuck[n.ID] = StuckNote{Path: n.Path, Title: n.Title, Kind: n.Kind, Err: err.Error()}
+		res.Stats.Refused = append(res.Stats.Refused, n.Path+": "+err.Error())
+		return nil
+	}
+	if m != nil {
+		for id, sn := range cache.Stuck {
+			if err := apply(account.RemoteNote{ID: id, Path: sn.Path, Title: sn.Title, Kind: sn.Kind}); err != nil {
+				return res, err
+			}
+		}
+	}
 	resyncs := 0
 	for {
 		page, err := api.Changes(ctx, vaultID, cache.Cursor, ChangesPageSize)
@@ -93,8 +118,13 @@ func (s *Syncer) CatchUp(ctx context.Context, api ChangesAPI) (CatchUpResult, er
 				live := map[string]bool{}
 				for _, n := range notes {
 					live[n.ID] = true
-					if err := m.ApplyNote(ctx, n, &res.Stats); err != nil {
+					if err := apply(n); err != nil {
 						return res, err
+					}
+				}
+				for id := range cache.Stuck {
+					if !live[id] {
+						delete(cache.Stuck, id)
 					}
 				}
 				for id := range cache.Notes {
@@ -115,11 +145,12 @@ func (s *Syncer) CatchUp(ctx context.Context, api ChangesAPI) (CatchUpResult, er
 		}
 		if m != nil {
 			for _, n := range page.Notes {
-				if err := m.ApplyNote(ctx, n.RemoteNote, &res.Stats); err != nil {
+				if err := apply(n.RemoteNote); err != nil {
 					return res, err
 				}
 			}
 			for _, d := range page.Deleted {
+				delete(cache.Stuck, d.ID)
 				if err := m.ApplyDelete(d.ID, &res.Stats); err != nil {
 					return res, err
 				}
@@ -147,6 +178,22 @@ func (s *Syncer) CatchUp(ctx context.Context, api ChangesAPI) (CatchUpResult, er
 			return res, nil
 		}
 	}
+}
+
+// noteRefused reports a per-note refusal by the server (a 4xx other than
+// 401, 408, 410 and 429): retrying the whole page cannot fix it, so the
+// catch-up records the note as stuck instead of stopping. Network errors,
+// 5xx and auth failures still stop the pass and keep the cursor.
+func noteRefused(err error) bool {
+	var ae *account.APIError
+	if !errors.As(err, &ae) || errors.Is(err, account.ErrUnauthorized) {
+		return false
+	}
+	switch ae.Status {
+	case 401, 408, 410, 429:
+		return false
+	}
+	return ae.Status >= 400 && ae.Status < 500
 }
 
 // MirrorFormat is the mirror's on-disk format version (BookCache.MirrorFormat):

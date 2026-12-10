@@ -156,3 +156,61 @@ func (c *Client) GetBookSettings(ctx context.Context, vaultID string) (string, [
 	}
 	return v.Templates.Folder, v.Rules, nil
 }
+
+// FolderStyleEntry is one `explorer.folders` entry of the book settings
+// (docs/SPEC-CORES-TIPOS.md §7.1). Inherit nil means true.
+type FolderStyleEntry struct {
+	Path    string `json:"path"`
+	Tone    string `json:"tone,omitempty"`
+	Icon    string `json:"icon,omitempty"`
+	Inherit *bool  `json:"inherit,omitempty"`
+}
+
+// GetFolderStyles calls `GET /api/vaults/:vault/settings` and returns
+// `explorer.folders` (needs note.read).
+func (c *Client) GetFolderStyles(ctx context.Context, vaultID string) ([]FolderStyleEntry, error) {
+	if vaultID == "" {
+		return nil, fmt.Errorf("GetFolderStyles: vaultID is required")
+	}
+	var v struct {
+		Explorer struct {
+			Folders []FolderStyleEntry `json:"folders"`
+		} `json:"explorer"`
+	}
+	if err := c.do(ctx, "GET", "/api/vaults/"+url.PathEscape(vaultID)+"/settings", nil, true, &v); err != nil {
+		return nil, err
+	}
+	return v.Explorer.Folders, nil
+}
+
+// SetFolderStyles calls `PATCH /api/vaults/:vault/settings` with the whole
+// `explorer.folders` list (needs vault.manage; 403 otherwise) and returns
+// the list the server stored.
+func (c *Client) SetFolderStyles(ctx context.Context, vaultID string, folders []FolderStyleEntry) ([]FolderStyleEntry, error) {
+	if vaultID == "" {
+		return nil, fmt.Errorf("SetFolderStyles: vaultID is required")
+	}
+	if folders == nil {
+		folders = []FolderStyleEntry{}
+	}
+	body := map[string]any{"explorer": map[string]any{"folders": folders}}
+	var v struct {
+		Explorer struct {
+			Folders []FolderStyleEntry `json:"folders"`
+		} `json:"explorer"`
+	}
+	if err := c.do(ctx, "PATCH", "/api/vaults/"+url.PathEscape(vaultID)+"/settings", body, true, &v); err != nil {
+		return nil, err
+	}
+	return v.Explorer.Folders, nil
+}
+
+// PatchBookSettings calls `PATCH /api/vaults/:vault/settings` with a raw
+// patch body (needs vault.manage). Used by `lumi books link` to carry a
+// folder's .lumi/book.yaml to a new vault (LUMI-248).
+func (c *Client) PatchBookSettings(ctx context.Context, vaultID string, body map[string]any) error {
+	if vaultID == "" {
+		return fmt.Errorf("PatchBookSettings: vaultID is required")
+	}
+	return c.do(ctx, "PATCH", "/api/vaults/"+url.PathEscape(vaultID)+"/settings", body, true, nil)
+}

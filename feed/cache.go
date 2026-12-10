@@ -28,6 +28,19 @@ type BookCache struct {
 	// MirrorFormat is the on-disk format the folder was last brought to
 	// (see MirrorFormat); older mirrors are healed once.
 	MirrorFormat int `json:"mirror_format,omitempty"`
+	// Stuck holds notes the server listed but refused to serve (a 4xx on
+	// snapshot/content, e.g. the 404 of LUMI-256). The cursor moves past
+	// them so one bad note never freezes the whole mirror (LUMI-254);
+	// every later catch-up retries them first.
+	Stuck map[string]StuckNote `json:"stuck,omitempty"`
+}
+
+// StuckNote is a note a catch-up could not apply, kept for retry.
+type StuckNote struct {
+	Path  string `json:"path"`
+	Title string `json:"title,omitempty"`
+	Kind  string `json:"kind,omitempty"`
+	Err   string `json:"error"`
 }
 
 // NoteEntry records what the mirror last wrote for a note.

@@ -19,6 +19,7 @@ type fakeAPI struct {
 	texts   map[string]string
 	calls   []int64
 	failFor string
+	refuse  map[string]bool // ids answered with 404 (LUMI-254)
 }
 
 func (f *fakeAPI) Changes(_ context.Context, _ string, after int64, _ int) (*account.ChangesPage, error) {
@@ -37,6 +38,9 @@ func (f *fakeAPI) ListAllNotes(context.Context, string) ([]account.RemoteNote, e
 func (f *fakeAPI) GetNoteSnapshot(_ context.Context, _, id string) (*account.NoteSnapshot, error) {
 	if id == f.failFor {
 		return nil, errors.New("HTTP 500")
+	}
+	if f.refuse[id] {
+		return nil, &account.APIError{Status: 404, Code: "not_found"}
 	}
 	return &account.NoteSnapshot{ID: id, Text: f.texts[id]}, nil
 }
@@ -216,5 +220,69 @@ func TestCatchUpAdvancesOverFileEntries(t *testing.T) {
 	}
 	if c.Cursor != 3 || len(api.calls) != 2 || api.calls[1] != 2 {
 		t.Fatalf("cursor %d calls %v", c.Cursor, api.calls)
+	}
+}
+
+// LUMI-254: one note the server will not serve (a 404 on its snapshot,
+// e.g. the accented ids of LUMI-256) used to abort every catch-up at the
+// same page, so the cursor never moved and no later note reached the
+// folder. It is now recorded as stuck, the rest is mirrored, and the
+// next pass retries it.
+func TestCatchUpSkipsRefusedNoteAndRetriesIt(t *testing.T) {
+	root := t.TempDir()
+	api := &fakeAPI{
+		pages: map[int64]*account.ChangesPage{
+			0: {Notes: []account.ChangedNote{rn("a", "a.md", 1), rn("bad", "Documentação/b.md", 2), rn("c", "c.md", 3)}, Head: 3},
+		},
+		texts:  map[string]string{"a": "alpha\n", "bad": "beta\n", "c": "gamma\n"},
+		refuse: map[string]bool{"bad": true},
+	}
+	c := newCache()
+	res, err := CatchUp(context.Background(), api, "v", root, c)
+	if err != nil {
+		t.Fatalf("a refused note must not stop the catch-up: %v", err)
+	}
+	if c.Cursor != 3 {
+		t.Fatalf("cursor = %d, want 3", c.Cursor)
+	}
+	if _, err := os.Stat(filepath.Join(root, "c.md")); err != nil {
+		t.Fatalf("note after the refused one not mirrored: %v", err)
+	}
+	if _, ok := c.Stuck["bad"]; !ok || len(res.Stats.Refused) != 1 {
+		t.Fatalf("refused note not recorded: stuck=%v refused=%v", c.Stuck, res.Stats.Refused)
+	}
+	// Server fixed: the next pass (no new changes) pulls it.
+	api.refuse = nil
+	if _, err := CatchUp(context.Background(), api, "v", root, c); err != nil {
+		t.Fatal(err)
+	}
+	if len(c.Stuck) != 0 {
+		t.Fatalf("stuck note not retried: %v", c.Stuck)
+	}
+	b, err := os.ReadFile(filepath.Join(root, "Documentação", "b.md"))
+	if err != nil || !strings.Contains(string(b), "beta") {
+		t.Fatalf("retried note not written: %q %v", b, err)
+	}
+}
+
+// A tombstone for a stuck note drops it from the retry list.
+func TestCatchUpTombstoneClearsStuck(t *testing.T) {
+	api := &fakeAPI{
+		pages: map[int64]*account.ChangesPage{
+			0: {Notes: []account.ChangedNote{rn("bad", "b.md", 1)}, Head: 1},
+			1: {Deleted: []account.DeletedNote{{ID: "bad", Seq: 2}}, Head: 2},
+		},
+		refuse: map[string]bool{"bad": true},
+	}
+	c := newCache()
+	root := t.TempDir()
+	if _, err := CatchUp(context.Background(), api, "v", root, c); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := CatchUp(context.Background(), api, "v", root, c); err != nil {
+		t.Fatal(err)
+	}
+	if len(c.Stuck) != 0 || c.Cursor != 2 {
+		t.Fatalf("stuck=%v cursor=%d", c.Stuck, c.Cursor)
 	}
 }
