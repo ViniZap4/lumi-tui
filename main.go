@@ -85,6 +85,12 @@ func main() {
 			os.Exit(runCycleCmd(os.Args[1], os.Args[2:], os.Stdout, os.Stderr))
 		case "roadmap":
 			os.Exit(runRoadmapCmd(os.Args[2:], os.Stdout, os.Stderr))
+		case "book":
+			// SPEC-CORES-TIPOS §7.5: lumi book folder-style (primary form)
+			os.Exit(runBookCmd(os.Args[2:], os.Stdout, os.Stderr))
+		case "folder":
+			// alias: lumi folder style
+			os.Exit(runFolderCmd(os.Args[2:], os.Stdout, os.Stderr))
 		case "task":
 			if len(os.Args) >= 3 && os.Args[2] == "status" {
 				os.Exit(runTaskStatusCmd(os.Args[3:], os.Stdout, os.Stderr))

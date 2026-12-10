@@ -1,9 +1,9 @@
  ◫ 001  este aparelho ▫ ▾
- ≡ notas  ▤ App                                                           projeto · Issues · Quadro
+ ≡ notas  P App                                                           projeto · Issues · Quadro
  App · 4 abertas
  Issues  Roadmap   Lista·Quadro·Árvore
-Backlog (2)             │A fazer (2)             │Fazendo (0)             │Revisão (0)
-○ WEB-1                 │○ WEB-3                 │                        │
+○ Backlog (2)           │○ A fazer (2)           │◐ Fazendo (0)           │◐ Revisão (0)
+○ WEB-1                 │○ WEB-3                 │  vazio                 │  vazio
   Tarefa 1              │  Tarefa 3              │                        │
 ○ WEB-2                 │○ WEB-4                 │                        │
   Tarefa 2              │  Tarefa 4              │                        │
@@ -26,5 +26,5 @@ Backlog (2)             │A fazer (2)             │Fazendo (0)             �
                         │                        │                        │
                         │                        │                        │
                         │                        │                        │
- h l coluna   j k mover   ⏎ o abrir   v exibição   / filtrar   a capturar   x concluir   …
- PROJETO  ▤ ~/App.md · Issues · Quadro                                                        local
+ h l coluna   j k mover   ⏎ o abrir   v exibição   / filtrar   a capturar   x avançar tarefa   …
+ PROJETO  P ~/App.md · Issues · Quadro                                                        local

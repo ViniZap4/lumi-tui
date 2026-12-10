@@ -3,23 +3,23 @@
 ────────────────────────────────────────────────────────────────────────────────────────────────────
   General             │ Appearance
 ▌ Appearance          │
-  Editor              │ ▸ Theme mode             ‹ automatic ›  default
+  Editor              │ ▸ Theme mode               ‹ automatic ›  default
   Keyboard            │     Dark, light or automatic.
-  Books               │   Dark theme             tokyo-night  default
+  Books               │   Dark theme               tokyo-night  default
   Accounts & servers  │     Theme used in dark mode.
-  AI                  │   Light theme            tokyo-day  default
+  AI                  │   Light theme              tokyo-day  default
   Sync                │     Theme used in light mode.
-  About               │   Background             automatic  default
+  About               │   Background               automatic  default
                       │     Whether to fill the terminal background.
-                      │   Reduce motion          full  default
+                      │   Reduce motion            full  default
                       │     Turn animations off.
-                      │   Zen mode               ○ off  default
+                      │   Zen mode                 ○ off  default
                       │     Hide interface chrome.
-                      │   Reading mode           focus
-                      │     Focus, RSVP, Voice or Pacer.
-                      │   Words per minute       250
-                      │     Base speed of assisted reading.
-                      │   Words at a time        1
+                      │   Colours by kind          ● on  default
+                      │     Note, issue and folder icons take their kind's colour.
+                      │   Icons on internal links  ● on  default
+                      │     Show the target's kind before the link.
+                      │   Reading mode             focus
                       │
                       │ ────────────────────────────────────────────────────────────────────────────
                       │ Automatic follows the terminal background: dark uses the dark theme, light

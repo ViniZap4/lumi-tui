@@ -6,19 +6,19 @@
      P2 @VI               │  vazio                  │
                           │                         │  ☒ Cancelado por escopo
    • Quadro legível em 80 │                         │
-   ╭────────────────────────────────────────────────────────────────────────╮
-   │ Tema escuro                                                            │
-   │ Feito · concluído                                                      │
-   │ ────────────────────────────────────────────────────────────────────── │
-   │ sem descrição                                                          │
-   │ x conclui · i edita · Esc fecha                                        │
-   ╰────────────────────────────────────────────────────────────────────────╯
+     colunas              │                         │
+                          │                         │
+   ! Bug urgente do       │                         │
+     servidor             │                         │
+     P1                   │                         │
                           │                         │
                           │                         │
                           │                         │
                           │                         │
                           │                         │
                           │                         │
- leitura · ⏎ K detalhes · H L J move · x conclui · i edita
- x concluir   i editar   ⏎ o abrir o link   j k rolar   Esc q fechar
- CARTÃO  ▥ ~/sprint.md                                                    local
+                          │                         │
+                          │                         │
+ leitura · ⏎ detalhes · H L J K move · x avança · Tab painel · i edita
+ h l coluna   j k cartão   ⏎ gh detalhes / link   H L J K mover cartão   …
+ LEITURA  ▥ ~/sprint.md                                                   local

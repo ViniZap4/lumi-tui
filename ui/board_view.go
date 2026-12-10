@@ -45,6 +45,8 @@ type boardState struct {
 	// blocks caches drawn cards by what shapes them (dropped with the
 	// parse)
 	blocks map[string][]string
+	// fl is the lumi-flow layout and its keys' state (board_flow.go)
+	fl boardFlowState
 }
 
 // boardHit is a mouse target in body coordinates (row 0 = first body
@@ -68,6 +70,7 @@ func (p *notePane) board() *kanban.Board {
 	bs.board = kanban.Parse(p.buf.eng.Text(), p.buf.meta)
 	bs.buf, bs.gen, bs.today = p.buf, g, today
 	bs.blocks = nil
+	bs.fl.done = false
 	return bs.board
 }
 
@@ -196,6 +199,20 @@ func (m Model) renderBoard(p *notePane, w, h int) []string {
 		return out
 	}
 	p.bcol = clamp(p.bcol, 0, len(b.Columns)-1)
+	if p.bv.fl.panel.open {
+		pw := panelWidth(w)
+		left := m.renderBoardBody(p, b, max(laneMinW, w-pw-1), h)
+		return sideBySide(left, m.renderBoardPanel(p, b, pw, h), max(laneMinW, w-pw-1))
+	}
+	return m.renderBoardBody(p, b, w, h)
+}
+
+// renderBoardBody is the lanes (or the flow's steps) and the footer.
+func (m Model) renderBoardBody(p *notePane, b *kanban.Board, w, h int) []string {
+	t := theme.Current
+	if l := p.flow(b); l != nil && len(l.steps) > 0 {
+		return m.renderFlowBoard(p, b, l, w, h)
+	}
 	bodyH := max(3, h-1)
 	avail := max(laneCollapsedW, w-2)
 	start, end, widths := p.laneWindow(b, avail)
@@ -625,6 +642,11 @@ func (m Model) boardFooter(p *notePane, b *kanban.Board, w, start, end int) stri
 		return padVisual(left, w)
 	case p.bconfirm:
 		left = lipgloss.NewStyle().Foreground(t.Warning).Bold(true).Render(i18n.T(i18n.BoardConfirmDelete))
+	case p.bv.fl.confirm != nil:
+		c := p.bv.fl.confirm
+		if c.lane < len(b.Columns) && c.to < len(b.Columns) {
+			left = lipgloss.NewStyle().Foreground(t.Warning).Bold(true).Render(" " + i18n.T(i18n.QvConfirmMove, b.Columns[c.lane].Title, b.Columns[c.to].Title))
+		}
 	case p.bfilter != "":
 		left = lipgloss.NewStyle().Foreground(t.Accent).Render(i18n.T(i18n.BoardFilterOn, p.bfilter))
 	case p.bv.drag != nil:
@@ -640,12 +662,19 @@ func (m Model) boardFooter(p *notePane, b *kanban.Board, w, start, end int) stri
 		if len(vis) > 0 {
 			right = append(right, fmt.Sprintf("%d/%d", min(p.bcard+1, len(vis)), len(vis)))
 		}
-		if end-start < len(b.Columns) {
-			right = append(right, i18n.T(i18n.BoardLanesOf, start+1, end, len(b.Columns)))
+		total := len(b.Columns)
+		if l := p.flow(b); l != nil {
+			total = len(l.steps)
+		}
+		if end-start < total {
+			right = append(right, i18n.T(i18n.BoardLanesOf, start+1, end, total))
 		}
 	}
 	if b.Archived > 0 {
 		right = append(right, i18n.T(i18n.BoardArchived, b.Archived))
+	}
+	if warn := p.flowWarn(b); warn != "" {
+		left = toned("warning", " "+pick(asciiOnly(), "!", "⚠")+" "+warn) + " " + left
 	}
 	r := dim.Render(strings.Join(right, " · ") + " ")
 	gap := w - lipgloss.Width(left) - lipgloss.Width(r)

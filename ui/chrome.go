@@ -82,6 +82,8 @@ func (m Model) legendContext() LegendContext {
 		return CtxClone
 	case m.bk != nil:
 		return CtxBooks
+	case m.fsPick != nil:
+		return CtxFolderStyle
 	case m.filterTyping,
 		!m.floatExp && m.viewMode == ViewStart && m.start != nil && m.start.typing:
 		return CtxFilter
@@ -356,7 +358,7 @@ func (m Model) renderStatusLine() string {
 		if m.ws != nil && m.ws.focus != nil {
 			p := m.ws.focus
 			e := p.buf.eng
-			left = append(left, dim.Render(kindOf(p.buf.path).glyph()+" "+m.displayRel(p.buf.path)))
+			left = append(left, dim.Render(iconFor(styleOfPath(p.buf.path, false))+" "+m.displayRel(p.buf.path)))
 			switch {
 			case p.cal != nil || p.proj != nil || p.p2 != nil:
 			case p.view == viewSource || p.view == viewSplit:

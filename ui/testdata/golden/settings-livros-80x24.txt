@@ -3,17 +3,17 @@
 ────────────────────────────────────────────────────────────────────────────────
   Geral               │ Livros
   Aparência           │
-  Editor              │   Formato de link         Markdown — caminho explícito
+  Editor              │   Formato de link             Markdown — caminho expl…
   Teclado             │     Formato dos links inseridos.
-▌ Livros              │   Mostrar ocultos         ○ desligado  padrão
+▌ Livros              │   Mostrar ocultos             ○ desligado  padrão
   Contas e servidores │     Mostra arquivos ocultos.
-  IA                  │   Prévia no explorador    ● ligado  padrão
+  IA                  │   Prévia no explorador        ● ligado  padrão
   Sincronização       │     Coluna de prévia no explorador.
-  Sobre               │   Linhas da prévia        10  padrão
+  Sobre               │   Linhas da prévia            10  padrão
                       │     Linhas mostradas na prévia.
-                      │   Busca padrão            nome do arquivo  padrão
+                      │   Busca padrão                nome do arquivo  padrão
                       │     Busca por nome ou conteúdo.
-                      │   Fuso horário
+                      │   Mostrar pastas de projetos  ○ desligado  padrão
                       │
                       │ ────────────────────────────────────────────────────────
                       │

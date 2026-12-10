@@ -61,6 +61,8 @@ const (
 	// note view (SPEC-KEYMAP §4.4, §4.5).
 	CtxCalendar LegendContext = "calendar"
 	CtxProject  LegendContext = "project"
+	// CtxFolderStyle: the folder style picker (SPEC-CORES-TIPOS §7.5).
+	CtxFolderStyle LegendContext = "folderstyle"
 )
 
 var legendNoteG = []LegendItem{
@@ -119,6 +121,8 @@ func legendFor(ctx LegendContext, pending string) []LegendItem {
 		}
 	}
 	switch ctx {
+	case CtxFolderStyle:
+		return folderPickLegend
 	case CtxWindow:
 		return legendWindow
 	case CtxEditor:
@@ -134,14 +138,14 @@ func legendFor(ctx LegendContext, pending string) []LegendItem {
 	case CtxBoard:
 		return []LegendItem{
 			{"h l", i18n.LgLane}, {"j k", i18n.LgCard}, {"H L", i18n.LgMoveLR}, {"J K", i18n.LgMoveUD}, {"a o O", i18n.LgNewCard},
-			{"⏎ i", i18n.LgEditCard}, {"x", i18n.LgDone}, {"dd", i18n.LgDelete}, {"A", i18n.LgNewLane}, {"r", i18n.LgRenameLane},
+			{"⏎ i", i18n.LgEditCard}, {"x", i18n.QvLgAdvance}, {"dd", i18n.LgDelete}, {"A", i18n.LgNewLane}, {"r", i18n.LgRenameLane},
 			{"< >", i18n.LgMoveLane}, {"gh", i18n.LgDetails}, {"za", i18n.LgFoldLane}, {"/", i18n.LgFilter}, {"u ⌃r", i18n.LgUndoRedo},
 			{"Esc q", i18n.LgReading}, {"zv", i18n.LgSource}, {"-", i18n.LgExplorer}, {"⌃w", i18n.LgPanes},
 		}
 	case CtxBoardRead:
 		return []LegendItem{
-			{"h l", i18n.LgLane}, {"j k Tab", i18n.LgCard}, {"⏎ K", i18n.LgDetailsLink}, {"H L J", i18n.LgMoveCard},
-			{"x", i18n.LgDone}, {"i e", i18n.LgEditBoard}, {"za", i18n.LgFoldLane}, {"/", i18n.LgFilter}, {"zv", i18n.LgEditSource},
+			{"h l", i18n.LgLane}, {"j k", i18n.LgCard}, {"⏎ gh", i18n.LgDetailsLink}, {"H L J K", i18n.LgMoveCard},
+			{"x", i18n.QvLgAdvance}, {"X", i18n.QvLgCancelTask}, {"Tab", i18n.QvLgPanel}, {"u ⌃r", i18n.LgUndoRedo}, {"i e", i18n.LgEditBoard}, {"za", i18n.LgFoldLane}, {"/", i18n.LgFilter}, {"zv", i18n.LgEditSource},
 			{"-", i18n.LgExplorer}, {"⌃w", i18n.LgPanes}, {"q", i18n.LgClose},
 		}
 	case CtxCanvas:
@@ -206,7 +210,7 @@ func legendFor(ctx LegendContext, pending string) []LegendItem {
 	case CtxConfirm:
 		return []LegendItem{{"y ⏎", i18n.LgConfirm}, {"n Esc", i18n.LgCancel}}
 	case CtxPalette:
-		return []LegendItem{{"↑ ↓ ⌃n ⌃p", i18n.LgSelect}, {"⏎", i18n.LgRun}, {"Esc", i18n.LgClose}, {":", i18n.LgCommandsOnly}, {"Tab", i18n.LgNext}}
+		return []LegendItem{{"↑ ↓ ⌃n ⌃p", i18n.LgSelect}, {"⏎", i18n.LgRun}, {"Esc", i18n.LgClose}, {`: / "`, i18n.LgBarPrefixes}, {"Tab", i18n.LgBarComplete}, {"⌫", i18n.LgBarLeave}}
 	case CtxBooks:
 		// the book switcher (switcher.go), pt-BR like the web's
 		return []LegendItem{

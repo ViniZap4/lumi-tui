@@ -137,6 +137,10 @@ func execLocalNote(inv *opInvocation, t *opTarget, raw json.RawMessage, ctx ops.
 	if inv.op.Name == "template.insert" {
 		ctx.Template = localTemplate(t.root, inv.args, ctx)
 	}
+	// SPEC-QUADRO-VIVO §8.1, §10.2: the issue's follow rule (its project's
+	// override over the book's) and the local comment author.
+	ctx.Follow = localIssueFollow(t.root, t.rel, text, ctx.Follow)
+	ctx.Author = localCommentAuthor()
 	out, oerr := opsRun(inv.op.Name, text, raw, ctx)
 	if oerr != nil {
 		return fromOpError(oerr)

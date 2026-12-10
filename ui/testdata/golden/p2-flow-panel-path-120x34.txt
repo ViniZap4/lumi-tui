@@ -1,0 +1,34 @@
+ ◫ 001  este aparelho ▫ ▾
+ ≡ notas  P Fluxo                                                                             projeto · Issues · Quadro
+ Fluxo · 4 abertas
+ Issues  Roadmap   Lista·Quadro·Árvore
+◐ Fazendo (1)          │◐ Revisão (1)          │● Feito (0)             ╭──────────────────────────────────────────────╮
+◐ WEB-2                │◐ WEB-3                │  vazio                 │ WEB-3  ◐ Revisão                             │
+  Cadastro             │  Sessão               │                        │ Sessão                                       │
+                       │  ↺1 ❝2                │                        │                                              │
+                       │├─ ◐ Reprovado (1) ↓ ─…│                        │ caminho                                      │
+                       │◐ WEB-4                │                        │ A fazer → Fazendo → Revisão → Reprovado →    │
+                       │  Token                │                        │ ↺Fazendo → Revisão                           │
+                       │                       │                        │                                              │
+                       │                       │                        │ daqui vai para                               │
+                       │                       │                        │ L Feito                                      │
+                       │                       │                        │ J Reprovado                                  │
+                       │                       │                        │ H reabrir (volta para onde veio)             │
+                       │                       │                        │                                              │
+                       │                       │                        │ comentários                                  │
+                       │                       │                        │ @ana · ontem                                 │
+                       │                       │                        │   Movi para Revisão.                         │
+                       │                       │                        │   @bia · ontem                               │
+                       │                       │                        │     Vi, obrigado.                            │
+                       │                       │                        │                                              │
+                       │                       │                        │ propriedades                                 │
+                       │                       │                        │ status     Revisão                           │
+                       │                       │                        │ tipo       task                              │
+                       │                       │                        │ prio                                         │
+                       │                       │                        │ pessoa                                       │
+                       │                       │                        │ projetos   Fluxo                             │
+                       │                       │                        │ ciclo                                        │
+                       │                       │                        │ release                                      │
+ ↺ volta · Reprovado → Fazendo                                          ╰──────────────────────────────────────────────╯
+ j k linha   x status / resolver   X cancelar tarefa   r responder   ⏎ abrir conversa   C comentar   Tab quadro   …
+ PROJETO  P ~/Fluxo.md                                                                                            local

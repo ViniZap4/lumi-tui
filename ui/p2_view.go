@@ -25,12 +25,12 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"sort"
 	"strings"
 
 	"github.com/ViniZap4/lumi-spec/go/ops"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/vinizap/lumi/tui-client/i18n"
+	"github.com/vinizap/lumi/tui-client/kindstyle"
 )
 
 // The displays of Issues, and the two tabs.
@@ -133,6 +133,18 @@ type p2View struct {
 	last          string // the verb `.` does not repeat here; the last write's name
 	pending       []string
 	projects      []p2Project // the book's projects (picker), loaded with the rows
+
+	// Quadro vivo (SPEC-QUADRO-VIVO): the book's flow policy, the empty
+	// stage the board cursor is on ("" = a card), each column's last stop,
+	// the per-issue details read from the files (progress, trail,
+	// comments), a move waiting for the inline confirm, a counted H/L.
+	policy      string
+	slot        string
+	colMem      map[string]string
+	details     map[string]*p2Detail
+	confirmMove *p2Pending
+	repeat      repeatMove
+	panel       p2Panel
 }
 
 // p2Project is one entry of project.list.
@@ -302,6 +314,8 @@ type p2LoadedMsg struct {
 	statuses []ops.IssueStatus
 	types    []ops.IssueType
 	projects []p2Project
+	policy   string
+	details  map[string]*p2Detail
 	err      error
 }
 
@@ -354,6 +368,9 @@ func (m *Model) loadP2(v *p2View) tea.Cmd {
 		if info != nil {
 			_, out.statuses, out.types = info(bookID, root)
 		}
+		if fp := Services.FlowPolicy; fp != nil {
+			out.policy = fp(bookID, root)
+		}
 		if res, _, err := op(bookID, root, "project.list", map[string]any{}); err == nil {
 			var l struct {
 				Projects []p2Project `json:"projects"`
@@ -393,6 +410,7 @@ func (m *Model) loadP2(v *p2View) tea.Cmd {
 			}
 			cursor = next
 		}
+		out.details = readP2Details(root, out.rows, out.statuses)
 		return out
 	}
 }
@@ -418,6 +436,10 @@ func (m Model) onP2Loaded(msg p2LoadedMsg) (tea.Model, tea.Cmd) {
 	if msg.projects != nil {
 		v.projects = msg.projects
 	}
+	v.policy = msg.policy
+	if msg.details != nil {
+		v.details = msg.details
+	}
 	if v.tab == p2TabRoadmap {
 		v.roadmap = msg.roadmap
 		return m, nil
@@ -429,6 +451,11 @@ func (m Model) onP2Loaded(msg p2LoadedMsg) (tea.Model, tea.Cmd) {
 	}
 	v.total = msg.total
 	v.fixFocus()
+	if rp := v.repeat; rp.n > 0 {
+		// a counted H / L continues while each step resolves to one target
+		v.repeat = repeatMove{}
+		return m.p2FlowKey(v, rp.key, rp.n)
+	}
 	return m, nil
 }
 
@@ -438,7 +465,12 @@ func (m Model) onP2Done(msg p2DoneMsg) (tea.Model, tea.Cmd) {
 	if v == nil {
 		return m, nil
 	}
+	if n, ok := msg.err.(*p2Note); ok {
+		// a write that succeeded with something to say (a follow rule)
+		msg.err, msg.note = nil, n.text
+	}
 	if msg.err != nil {
+		v.repeat = repeatMove{}
 		return m, m.showToast(msg.err.Error(), ToastError, 4*1e9)
 	}
 	if msg.changeset != "" {
@@ -488,6 +520,7 @@ type p2Line struct {
 type p2Col struct {
 	id, name string
 	rows     []int
+	stages   []p2Stage // the step's stacked stages (SPEC-QUADRO-VIVO §2.1)
 }
 
 // p2Layout is the display's arrangement of the shown rows.
@@ -527,22 +560,7 @@ func (v *p2View) layout() p2Layout {
 			}
 		}
 	case p2Board:
-		byStatus := map[string][]int{}
-		for i, r := range rows {
-			byStatus[r.Status] = append(byStatus[r.Status], i)
-		}
-		for _, s := range v.statuses {
-			l.cols = append(l.cols, p2Col{id: s.ID, name: s.Name, rows: byStatus[s.ID]})
-			delete(byStatus, s.ID)
-		}
-		var other []int
-		for _, idx := range byStatus {
-			other = append(other, idx...)
-		}
-		sort.Ints(other)
-		if len(other) > 0 {
-			l.cols = append(l.cols, p2Col{id: "", name: i18n.T(i18n.P2Others), rows: other})
-		}
+		l.cols = v.boardCols(rows)
 		for _, c := range l.cols {
 			l.order = append(l.order, c.rows...)
 		}
@@ -648,7 +666,14 @@ func (v *p2View) rowOf() int {
 // fixFocus keeps the focus on a selectable row (the first one when the
 // focused issue is gone).
 func (v *p2View) fixFocus() {
-	if v.rowOf() >= 0 {
+	if v.slot != "" && v.display == p2Board {
+		l := v.layout()
+		if c, _ := v.boardPos(l); c >= 0 {
+			return
+		}
+		v.slot = ""
+	}
+	if v.rowOf() >= 0 && (v.display != p2Board || v.onBoard()) {
 		return
 	}
 	l := v.layout()
@@ -661,6 +686,9 @@ func (v *p2View) fixFocus() {
 
 // cur is the focused row.
 func (v *p2View) cur() (p2Row, bool) {
+	if v.display == p2Board && v.slot != "" && v.tab == p2TabIssues {
+		return p2Row{}, false // an empty stage
+	}
 	if i := v.rowOf(); i >= 0 {
 		return v.shown()[i], true
 	}
@@ -712,17 +740,7 @@ func (v *p2View) moveBy(n int) {
 		return -1
 	}
 	if v.display == p2Board {
-		for _, c := range l.cols {
-			if k := pos(c.rows); k >= 0 {
-				k = clamp(k+n, 0, len(c.rows)-1)
-				v.focus = rows[c.rows[k]].Path
-				return
-			}
-		}
-		// the focus is in no column yet: the first card
-		if len(l.order) > 0 {
-			v.focus = rows[l.order[0]].Path
-		}
+		v.boardMove(n)
 		return
 	}
 	if len(l.order) == 0 {
@@ -737,18 +755,13 @@ func (v *p2View) moveBy(n int) {
 
 // focusEnd is gg / G.
 func (v *p2View) focusEnd(last bool) {
+	if v.display == p2Board {
+		v.boardEnd(last)
+		return
+	}
 	l := v.layout()
 	rows := v.shown()
 	order := l.order
-	if v.display == p2Board {
-		for _, c := range l.cols {
-			for _, i := range c.rows {
-				if rows[i].Path == v.focus {
-					order = c.rows
-				}
-			}
-		}
-	}
 	if len(order) == 0 {
 		return
 	}
@@ -762,6 +775,10 @@ func (v *p2View) focusEnd(last bool) {
 // moveCol is h / l on the board: the neighbouring column's card at the
 // same height (clamped), skipping empty columns.
 func (v *p2View) moveCol(d int) {
+	if len(v.statuses) > 0 {
+		v.boardCol(d)
+		return
+	}
 	l := v.layout()
 	rows := v.shown()
 	ci, ri := -1, 0
@@ -785,6 +802,9 @@ func (v *p2View) moveCol(d int) {
 
 // focusColumn is the board column holding the focus (-1 none).
 func (v *p2View) focusColumn(l p2Layout) (col, idx int) {
+	if c, k := v.boardPos(l); c >= 0 {
+		return c, k
+	}
 	rows := v.shown()
 	for c, cl := range l.cols {
 		for k, i := range cl.rows {
@@ -821,13 +841,17 @@ func reJSONInto(src any, v any) bool {
 	return json.Unmarshal(b, v) == nil
 }
 
-// typeIconID is the registry icon of an issue type id.
-func typeIconID(t string) string {
-	switch t {
-	case "epic", "feature", "task", "bug", "chore":
-		return "issue." + t
+// typeStyle is the kind style of an issue type id in the view's registry
+// (SPEC-CORES-TIPOS §5: icon and tone, unregistered types dashed/muted).
+func (v *p2View) typeStyle(t string) kindstyle.Style {
+	reg := make([]kindstyle.IssueType, len(v.types))
+	for i, x := range v.types {
+		reg[i] = kindstyle.IssueType(x)
 	}
-	return "issue.unknown"
+	if len(reg) == 0 {
+		reg = nil
+	}
+	return kindstyle.IssueStyle(t, reg)
 }
 
 // loadNewP2 starts the first read of every project screen that has none

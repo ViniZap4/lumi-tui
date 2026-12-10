@@ -81,6 +81,7 @@ var bindings = []binding{
 	bi("books.explorer.preview-lines", func(c *Config) *int { return &c.PreviewLines }),
 	bs("books.explorer.search-type", func(c *Config) *string { return &c.SearchType }),
 	bb("books.explorer.show-hidden", func(c *Config) *bool { return &c.ShowHidden }),
+	bb("books.explorer.show-project-folders", func(c *Config) *bool { return &c.ShowProjectFolders }),
 	bb("books.explorer.show-preview", func(c *Config) *bool { return &c.ShowPreview }),
 	bs("books.link-format", func(c *Config) *string { return &c.LinkFormat }),
 	bi("editor.autosave-ms", func(c *Config) *int { return &c.AutosaveMs }),
@@ -141,6 +142,8 @@ var bindings = []binding{
 			c.addWebOrigins(s)
 		}
 	}},
+	bb("appearance.kind-tones", func(c *Config) *bool { return &c.KindTones }),
+	bb("appearance.link-kind-icons", func(c *Config) *bool { return &c.LinkKindIcons }),
 	bb("keyboard.legend", func(c *Config) *bool { return &c.ShowLegend }),
 	bb("keyboard.pane-nav", func(c *Config) *bool { return &c.PaneNav }),
 }

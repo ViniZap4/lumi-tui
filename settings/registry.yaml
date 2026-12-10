@@ -1,6 +1,6 @@
 # lumi settings registry (docs/SPEC-SETTINGS.md). Generated once, now hand-edited.
 registry: lumi-settings/1
-version: 2
+version: 4
 sections: [general, appearance, editor, keyboard, books, accounts, ai, sync, privacy, about]
 settings:
   - id: "general.language"
@@ -281,6 +281,32 @@ settings:
     restart: false
     legacy: {"tui": "zen", "apple": "zen_mode", "web": "lumi.v2.zen"}
     legacy_map: {"web": {"1": true, "0": false}}
+  - id: "appearance.kind-tones"
+    section: "appearance"
+    type: "bool"
+    default: true
+    values: null
+    scopes: ["account", "device"]
+    platforms: ["web", "apple", "tui"]
+    label: {"pt-BR": "Cores por tipo", "en": "Colours by kind"}
+    help: {"pt-BR": "Ícones de notas, issues e pastas com a cor do tipo.", "en": "Note, issue and folder icons take their kind's colour."}
+    since: 4
+    deprecated: null
+    restart: false
+    legacy: {}
+  - id: "appearance.link-kind-icons"
+    section: "appearance"
+    type: "bool"
+    default: true
+    values: null
+    scopes: ["account", "device"]
+    platforms: ["web", "apple", "tui"]
+    label: {"pt-BR": "Ícones nos links internos", "en": "Icons on internal links"}
+    help: {"pt-BR": "Mostra o tipo do destino antes do link.", "en": "Show the target's kind before the link."}
+    since: 4
+    deprecated: null
+    restart: false
+    legacy: {}
   - id: "appearance.reading.enabled"
     section: "appearance"
     type: "bool"
@@ -1076,6 +1102,19 @@ settings:
     deprecated: null
     restart: false
     legacy: {"tui": "default_search_type"}
+  - id: "books.explorer.show-project-folders"
+    section: "books"
+    type: "bool"
+    default: false
+    values: null
+    scopes: ["device"]
+    platforms: ["web", "apple", "tui"]
+    label: {"pt-BR": "Mostrar pastas de projetos", "en": "Show project folders"}
+    help: {"pt-BR": "Mostra Issues, Ciclos e Releases no explorador (ocultas por padrão).", "en": "Shows Issues, Ciclos and Releases in the explorer (hidden by default)."}
+    since: 3
+    deprecated: null
+    restart: false
+    legacy: {}
   - id: "books.timezone"
     section: "books"
     type: "string"

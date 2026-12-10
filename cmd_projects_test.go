@@ -52,7 +52,7 @@ func TestProjectCommandsLocal(t *testing.T) {
 		t.Fatalf("backlog: %s", pmRead(t, local, "proj/app/backlog.md"))
 	}
 	issue := pmRead(t, local, "proj/app/notas/APP-1 Login.md")
-	for _, want := range []string{"lumi: issue", "est: 3", `epic: "[Auth](../epicos/Auth.md)"`, "assignee: ana", "  - auth"} {
+	for _, want := range []string{"lumi: issue", "est: 3", `epic: "proj/app/epicos/Auth.md"`, "assignee: ana", "  - auth"} {
 		if !strings.Contains(issue, want) {
 			t.Fatalf("issue file lacks %q:\n%s", want, issue)
 		}

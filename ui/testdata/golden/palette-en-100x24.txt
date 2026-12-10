@@ -1,10 +1,9 @@
  ◫ 001  this device ▫ ▾
- ≡ notes  ▤ One                                                                             reading
-      o╭────────────────────────────────────────────────────────────────────────────────────╮
-      ━│ › ▏                                                                                │━
-       │ ────────────────────────────────────────────────────────────────────────────────   │
-      S│ cmd   Home                                                           ␣gh :inicio   │
-       │ cmd   Agenda                                                         ␣da :agenda   │
+ ≡ note╭────────────────────────────────────────────────────────────────────────────────────╮eading
+      o│ › ▏                                                                                │
+      ━│ ────────────────────────────────────────────────────────────────────────────────   │━
+       │ cmd   Home                                                           ␣gh :inicio   │
+      S│ cmd   Agenda                                                         ␣da :agenda   │
        │ cmd   Calendar                                                   ␣dc :calendario   │
        │ cmd   Today's note                                                     ␣dh :hoje   │
        │ cmd   Project                                                       ␣Pp :projeto   │
@@ -17,8 +16,9 @@
        │ cmd   New project                                                            ␣np   │
        │ cmd   New sprint                                                             ␣ns   │
        │ cmd   New milestone                                                          ␣nm   │
+       │ ────────────────────────────────────────────────────────────────────────────────   │
+       │ : scopes   / paths   " text   ↵ open   Esc close                       80 of 111   │
        ╰────────────────────────────────────────────────────────────────────────────────────╯
 
-
- ↑ ↓ ⌃n ⌃p select   ⏎ run   Esc close   : commands only   Tab next
+ ↑ ↓ ⌃n ⌃p select   ⏎ run   Esc close   : / " scopes / paths / text   Tab complete   ⌫ leave scope
  PALETTE  ▤ ~/one.md · Ln 4 Col 5 · 100%                                                      local

@@ -30,6 +30,7 @@ func (m Model) updateConfirm(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "y", "enter":
 		if m.pendingDeleteFolder != "" {
 			if err := filesystem.DeleteFolder(m.pendingDeleteFolder); err == nil {
+				m.followFolderLocal(m.pendingDeleteFolder, nil)
 				m.showConfirm = false
 				m.pendingDeleteFolder = ""
 				m.confirmMsg = ""
@@ -178,10 +179,12 @@ func (m Model) submitInput(mode, value string) (tea.Model, tea.Cmd) {
 		case planNone:
 			return m, nil
 		}
+		from := it.Path
 		to, err := m.applyFolderRename(p)
 		if err != nil {
 			return m.inputErr(err.Error())
 		}
+		m.followFolderLocal(from, &to)
 		if dir := filepath.Dir(to); dir != m.currentDir {
 			m.clearFilter()
 			cmd := m.navigateTo(dir, 0)

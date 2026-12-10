@@ -43,6 +43,9 @@ type Server struct {
 	epochSeq int
 	writes   int
 
+	// Settings is the last PATCH .../settings body (nil = never patched).
+	Settings map[string]any
+
 	// FailImport makes the next import calls answer these statuses first.
 	FailImport []int
 	// Unauthorized makes every call answer 401 when set.
@@ -233,6 +236,17 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, 200, map[string]any{"id": n.ID, "path": n.Path, "body": n.Body, "frontmatter": map[string]any{"id": n.ID}})
+	case parts[3] == "settings" && r.Method == http.MethodPatch:
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			writeJSON(w, 400, map[string]string{"error": "invalid_body"})
+			return
+		}
+		s.writes++
+		s.Settings = body
+		writeJSON(w, 200, body)
 	case parts[3] == "files":
 		s.fileRoute(w, r, parts)
 	default:

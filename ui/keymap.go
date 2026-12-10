@@ -213,6 +213,9 @@ func (m Model) updateTree(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if m.filterTyping {
 		return m.updateFilter(msg)
 	}
+	if m.fsPick != nil {
+		return m.updateFolderPick(msg.String())
+	}
 	key := msg.String()
 
 	if m.treePrefix != "" && !m.prefixAt.IsZero() && nowFn().Sub(m.prefixAt) >= chordTimeout {
@@ -284,7 +287,8 @@ func (m Model) parentItems() []Item {
 	if m.currentDir == m.rootDir {
 		return nil
 	}
-	return m.vc.list(filepath.Dir(m.currentDir), m.showHidden)
+	dir := filepath.Dir(m.currentDir)
+	return m.withoutProjectFolders(dir, m.vc.list(dir, m.showHidden), m.cachedProjectFolders())
 }
 
 func (m Model) updateParentPane(key string) (Model, tea.Cmd, bool) {
@@ -475,6 +479,9 @@ func (m Model) updateListPane(key string) (tea.Model, tea.Cmd) {
 		}
 	case "d":
 		m.askDelete()
+	case "s":
+		// folder.style (SPEC-CORES-TIPOS §7.5)
+		return m.openFolderStyle()
 	case "y":
 		if it, ok := m.currentItem(); ok {
 			if it.IsFolder {
@@ -612,7 +619,7 @@ type noteRef struct {
 // it first when it is closed.
 var explorerCommands = map[string]bool{
 	"create": true, "rename": true, "delete": true, "filter": true, "refresh": true,
-	"preview": true, "hidden": true, "root": true,
+	"preview": true, "hidden": true, "root": true, "folder-style": true,
 }
 
 // runCommand runs a palette command id.
@@ -636,6 +643,9 @@ func (m Model) runCommand(id string) (tea.Model, tea.Cmd) {
 		return mm, tea.Batch(open, cmd)
 	case "delete":
 		m.askDelete()
+	case "folder-style":
+		mm, cmd := m.openFolderStyle()
+		return mm, tea.Batch(open, cmd)
 	case "edit":
 		if m.viewMode == ViewFullNote && m.ws != nil && m.ws.focus != nil && !m.floatExp {
 			return m.editDefault(m.ws.focus)

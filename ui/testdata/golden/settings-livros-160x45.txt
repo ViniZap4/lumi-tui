@@ -3,16 +3,18 @@
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
   Geral                   │ Livros
   Aparência               │
-  Editor                  │   Formato de link         Markdown — caminho explícito  padrão
+  Editor                  │   Formato de link             Markdown — caminho explícito  padrão
   Teclado                 │     Formato dos links inseridos.
-▌ Livros                  │   Mostrar ocultos         ○ desligado  padrão
+▌ Livros                  │   Mostrar ocultos             ○ desligado  padrão
   Contas e servidores     │     Mostra arquivos ocultos.
-  IA                      │   Prévia no explorador    ● ligado  padrão
+  IA                      │   Prévia no explorador        ● ligado  padrão
   Sincronização           │     Coluna de prévia no explorador.
-  Sobre                   │   Linhas da prévia        10  padrão
+  Sobre                   │   Linhas da prévia            10  padrão
                           │     Linhas mostradas na prévia.
-                          │   Busca padrão            nome do arquivo  padrão
+                          │   Busca padrão                nome do arquivo  padrão
                           │     Busca por nome ou conteúdo.
+                          │   Mostrar pastas de projetos  ○ desligado  padrão
+                          │     Mostra Issues, Ciclos e Releases no explorador (ocultas por padrão).
                           │   Fuso horário
                           │     Fuso horário do livro.
                           │   Pasta das diárias
@@ -21,20 +23,18 @@
                           │     Formato do nome da nota diária.
                           │   Modelo da diária
                           │     Modelo das notas diárias.
-                          │   Pasta de modelos        Modelos
+                          │   Pasta de modelos            Modelos
                           │     Onde ficam os modelos.
-                          │   Regras de pasta         nenhuma
+                          │   Regras de pasta             nenhuma
                           │     Modelo e tipo por pasta.
-                          │   Status de tarefas       16 marcações
+                          │   Status de tarefas           16 marcações
                           │     Registro de status do livro.
-                          │   Este livro              004
+                          │   Este livro                  004
                           │     Aberto agora · pasta local.
-                          │   Editar .lumi/book.yaml  abrir ›
+                          │   Editar .lumi/book.yaml      abrir ›
                           │     As configurações deste livro local (modelos, regras de pasta, marcações) no editor externo.
                           │
                           │ ────────────────────────────────────────────────────────────────────────────────────────────────
-                          │
-                          │
                           │
                           │
                           │

@@ -1,5 +1,5 @@
  ◫ 001  este aparelho ▫ ▾
- ≡ notas  ▤ App                                                           projeto · Issues · Árvore
+ ≡ notas  P App                                                           projeto · Issues · Árvore
  App · 4 abertas
  Issues  Roadmap   Lista·Quadro·Árvore
  > ○ WEB-1     Tarefa 1                                                               task      App
@@ -27,4 +27,4 @@
 
 
  h l z dobrar   j k mover   ⏎ o abrir   v exibição   / filtrar   a capturar   x concluir   …
- PROJETO  ▤ ~/App.md · Issues · Árvore                                                        local
+ PROJETO  P ~/App.md · Issues · Árvore                                                        local

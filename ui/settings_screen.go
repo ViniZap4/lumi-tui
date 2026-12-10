@@ -330,7 +330,7 @@ func (m Model) updateConfig(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		case " ":
 			m.openPalette("")
 		case ";":
-			m.openPalette(":")
+			m.openPalette(";")
 		case "[", "]":
 			return m.navMove(map[string]int{"[": -1, "]": 1}[key])
 		}

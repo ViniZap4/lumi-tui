@@ -67,8 +67,11 @@ func installHomeServices(mgr *feed.Manager) {
 			}
 			return res, cs, err
 		},
-		ProjectsInfo: homeProjectsInfo,
-		Undo:         homeUndo,
+		ProjectsInfo:   homeProjectsInfo,
+		FlowPolicy:     homeFlowPolicy,
+		ProjectFolders: projectFolderNames,
+		CommentAuthor:  localCommentAuthor,
+		Undo:           homeUndo,
 		AddTask: func(root, date, text string) error {
 			err := homeAddTask(root, date, text)
 			if err == nil && mgr != nil {
@@ -301,8 +304,21 @@ func homeBookID(bookID, root string) string {
 // homeProjectOp runs one op of the projects v2 screen: the executor for a
 // bound book, the planners for a local one; the result and the changeset
 // the write made.
+// A note-scope op (comment.*, task.setStatus on an issue) names its note
+// in args["@note"] (book-relative), which never reaches the op.
 func homeProjectOp(bookID, root, op string, args map[string]any) (any, string, error) {
-	t, err := itemTarget(bookID, root, "", "")
+	rel := ""
+	if n, ok := args[ui.NoteArg].(string); ok {
+		rel = n
+		cp := make(map[string]any, len(args))
+		for k, v := range args {
+			if k != ui.NoteArg {
+				cp[k] = v
+			}
+		}
+		args = cp
+	}
+	t, err := itemTarget(bookID, root, rel, "")
 	if err != nil {
 		return nil, "", err
 	}
@@ -339,6 +355,21 @@ func homeProjectsInfo(bookID, root string) (int, []ops.IssueStatus, []ops.IssueT
 		return model, s.Statuses, s.Types
 	}
 	return model, nil, nil
+}
+
+// homeFlowPolicy is the book's issues.flow_policy ("" = free).
+func homeFlowPolicy(bookID, root string) string {
+	t, err := itemTarget(bookID, root, "", "")
+	if err != nil {
+		return ""
+	}
+	if !t.remote() {
+		return localProjectsSettings(t.root).FlowPolicy
+	}
+	if s := remoteProjectsSettings(t); s != nil {
+		return s.FlowPolicy
+	}
+	return ""
 }
 
 // homeUndo reverts a changeset of the screen and answers the id that

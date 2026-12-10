@@ -102,7 +102,7 @@ func TestProjectsV2MigrateAndVerbsLocal(t *testing.T) {
 		t.Fatalf("issue create: %d %s %s", code, out, errOut)
 	}
 	file := pmRead(t, root, issueRel(t, root, "LUMI-17"))
-	for _, want := range []string{"lumi: issue", "type: bug", "assignee: ana", "priority: p1", `- "[[Lumi App]]"`, `parent: "[[Onboarding]]"`, "est: 3", "rank: "} {
+	for _, want := range []string{"lumi: issue", "type: bug", "assignee: ana", "priority: p1", `- "Projetos/Lumi App.md"`, `parent: "Lumi App/epicos/Onboarding.md"`, "est: 3", "rank: "} {
 		if !strings.Contains(file, want) {
 			t.Fatalf("issue file lacks %q:\n%s", want, file)
 		}

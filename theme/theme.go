@@ -18,6 +18,10 @@ type Theme struct {
 	Border     lipgloss.Color
 	Separator  lipgloss.Color
 	Error      lipgloss.Color
+	// Success is the `success` tone (docs/SPEC-CORES-TIPOS.md §2, C3):
+	// the theme's green, never Primary. Custom themes may leave it
+	// unset: Tone then falls back to ANSI green.
+	Success    lipgloss.Color
 	Warning    lipgloss.Color
 	Info       lipgloss.Color
 	LogoColors [6]lipgloss.Color

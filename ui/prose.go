@@ -68,21 +68,24 @@ func proseKey(tag string, width int, md string) uint64 {
 }
 
 // render returns the prose rendering of md at width columns.
-func (c *proseCache) render(md string, width int) string {
+func (c *proseCache) render(md string, width int) string { return c.renderL(md, width, nil) }
+
+// renderL is render with internal link kind icons (lk nil: none).
+func (c *proseCache) renderL(md string, width int, lk *linkIconer) string {
 	if width < 8 {
 		width = 8
 	}
 	if c == nil {
-		return renderProse(nil, md, width)
+		return renderProseL(nil, md, width, lk)
 	}
-	key := proseKey("doc", width, md)
+	key := proseKey("doc"+lk.cacheKey(), width, md)
 	c.mu.Lock()
 	s, ok := c.out[key]
 	c.mu.Unlock()
 	if ok {
 		return s
 	}
-	s = renderProse(c, md, width)
+	s = renderProseL(c, md, width, lk)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if _, ok := c.out[key]; !ok {
@@ -399,7 +402,11 @@ func renderFrontmatter(yaml string, width int) string {
 // renderProse renders md for a column of the given width. Segments
 // render in parallel (each through the segment cache) and are joined
 // in order.
-func renderProse(c *proseCache, md string, width int) string {
+func renderProse(c *proseCache, md string, width int) string { return renderProseL(c, md, width, nil) }
+
+// renderProseL is renderProse with internal link kind icons (lk nil: none).
+func renderProseL(c *proseCache, md string, width int, lk *linkIconer) string {
+	lkey := lk.cacheKey()
 	md = strings.ReplaceAll(strings.TrimPrefix(md, "\ufeff"), "\r\n", "\n")
 	front := ""
 	if y, body, ok := splitFrontmatter(md); ok {
@@ -443,19 +450,19 @@ func renderProse(c *proseCache, md string, width int) string {
 			})
 		case sg.callout == "":
 			if strings.TrimSpace(body) != "" {
-				out[i] = c.segment("md", body, width, func() segOut {
-					s, f, l := renderMarkdown(body, width, proseOpts{})
+				out[i] = c.segment("md"+lkey, body, width, func() segOut {
+					s, f, l := renderMarkdown(body, width, proseOpts{links: lk})
 					return segOut{s, f, l}
 				})
 			}
 		default:
 			key := sg.callout + "\x00" + sg.fold + "\x00" + titles[i] + "\x00" + body
-			out[i] = c.segment("callout", key, width, func() segOut {
+			out[i] = c.segment("callout"+lkey, key, width, func() segOut {
 				r := &mdr{pal: palette()}
 				r.gl = r.pal.g()
 				var inner []string
 				if strings.TrimSpace(body) != "" {
-					s, _, _ := renderMarkdown(body, width-2, proseOpts{})
+					s, _, _ := renderMarkdown(body, width-2, proseOpts{links: lk})
 					inner = strings.Split(s, "\n")
 				}
 				b := r.callout(sg.callout, sg.fold, titles[i], inner, width, pstyle{})

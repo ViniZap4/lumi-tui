@@ -25,6 +25,6 @@
                                  │                                │
                                  │                                │
                                  │                                │
- reading · ⏎ K details · H L J move · x done · i edit              1/5 · lanes 1–3 of 4 · archive 2
- h l lane   j k Tab card   ⏎ K details / link   H L J move card   x done   i e edit board   …
+ reading · ⏎ details · H L J K move · x advance · Tab panel · i edit
+ h l lane   j k card   ⏎ gh details / link   H L J K move card   x advance task   Tab panel   …
  READ  ▥ ~/sprint.md                                                                          local

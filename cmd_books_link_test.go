@@ -452,3 +452,46 @@ func TestBooksLinkKeepBothThenSyncMakesNoConflictCopy(t *testing.T) {
 		t.Fatalf("server note changed: %+v", n)
 	}
 }
+
+// LUMI-248: .lumi/ never travels in the upload manifest, so linking used
+// to leave the new vault with default settings. A create now PATCHes the
+// folder's book.yaml (minus issues.seq and keys the server does not take).
+func TestBooksLinkCreateSendsBookSettings(t *testing.T) {
+	home, srv, _ := linkEnv(t)
+	dir := sampleBook(t, home)
+	writeFile(t, dir, ".lumi/book.yaml", "projects:\n  model: 2\n  overview: true\nissues:\n  prefix: LUMI\n  seq: 247\n  labels:\n    - {id: ui}\n"+
+		"issue_types:\n  - {id: bug, name: Bug, level: 2, extra: x}\ntemplates:\n  folder: Modelos\nunknown_section: 1\n")
+	code, out, errs := link(t, dir, "--server", srv.URL, "--create", "--name", "Diário", "--yes")
+	if code != 0 {
+		t.Fatalf("exit %d\nout %s\nerr %s", code, out, errs)
+	}
+	got, _ := json.Marshal(srv.Settings)
+	want := `{"issue_types":[{"id":"bug","level":2,"name":"Bug"}],"issues":{"prefix":"LUMI"},"projects":{"model":2,"overview":true},"templates":{"folder":"Modelos"}}`
+	if string(got) != want {
+		t.Fatalf("settings patch\n got %s\nwant %s", got, want)
+	}
+	if !strings.Contains(out, "Book settings sent") {
+		t.Fatalf("report: %s", out)
+	}
+	if paths := strings.Join(srv.Paths(), ","); strings.Contains(paths, ".lumi") {
+		t.Fatalf(".lumi uploaded as notes: %s", paths)
+	}
+}
+
+// A merge into an existing vault keeps that book's settings.
+func TestBooksLinkMergeKeepsServerSettings(t *testing.T) {
+	home, srv, _ := linkEnv(t)
+	srv.AddVault(mergeVault, "Equipe")
+	dir := sampleBook(t, home)
+	writeFile(t, dir, ".lumi/book.yaml", "templates:\n  folder: Modelos\n")
+	code, out, errs := link(t, dir, "--server", srv.URL, "--into", mergeVault, "--yes")
+	if code != 0 {
+		t.Fatalf("exit %d\nout %s\nerr %s", code, out, errs)
+	}
+	if srv.Settings != nil {
+		t.Fatalf("merge patched settings: %v", srv.Settings)
+	}
+	if !strings.Contains(out, "server book keeps its own") {
+		t.Fatalf("report: %s", out)
+	}
+}

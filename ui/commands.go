@@ -77,7 +77,11 @@ func (m *Model) showToast(msg string, level ToastLevel, d time.Duration) tea.Cmd
 }
 
 func (m Model) loadItems() tea.Msg {
-	return itemsLoadedMsg{items: listDir(m.currentDir, m.showHidden), dir: m.currentDir}
+	items := listDir(m.currentDir, m.showHidden)
+	if !m.showProjectFolders && sameRoot(m.currentDir, m.rootDir) {
+		items = m.withoutProjectFolders(m.currentDir, items, m.projectFoldersFor())
+	}
+	return itemsLoadedMsg{items: items, dir: m.currentDir}
 }
 
 func (m Model) loadNavItems() tea.Msg {

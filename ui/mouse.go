@@ -79,7 +79,7 @@ func (m Model) updateMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	press := msg.Action == tea.MouseActionPress && msg.Button == tea.MouseButtonLeft
 	if msg.Y < top {
 		// the chip row: a click on the chip opens / closes the switcher
-		if press && !m.showPalette && !m.showHelp && m.acct == nil && m.clone == nil && m.popup == nil {
+		if press && !m.showPalette && !m.showHelp && m.acct == nil && m.clone == nil && m.popup == nil && m.recur == nil {
 			if _, _, w := m.chipLayout(); msg.X < w {
 				if m.bk != nil {
 					m.closeSwitcher()
@@ -117,7 +117,7 @@ func (m Model) updateMouseBody(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	// mouse buttons 4 / 5 are back / forward where the terminal sends them
 	// (SPEC-NAVEGACAO §1.4): the pane under the pointer first
 	if msg.Action == tea.MouseActionPress && (msg.Button == tea.MouseButtonBackward || msg.Button == tea.MouseButtonForward) &&
-		!m.showPalette && !m.showHelp && m.popup == nil && m.bk == nil && m.acct == nil {
+		!m.showPalette && !m.showHelp && m.popup == nil && m.recur == nil && m.bk == nil && m.acct == nil {
 		return m.navMove(map[tea.MouseButton]int{tea.MouseButtonBackward: -1, tea.MouseButtonForward: 1}[msg.Button])
 	}
 
@@ -191,6 +191,9 @@ func (m Model) updateMouseBody(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 			nm.lastClick = clickInfo{}
 			if it, ok := nm.currentItem(); ok && !it.IsFolder && it.Note != nil {
 				nm.ctxMenu = &ctxMenu{x: sx, y: sy}
+			} else if ok && it.IsFolder {
+				// a folder: its style picker (SPEC-CORES-TIPOS §7.5)
+				return nm.openFolderStyle()
 			}
 			return nm, nil
 		}

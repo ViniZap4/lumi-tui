@@ -104,9 +104,10 @@ func TestKeymapVectors(t *testing.T) {
 	}
 	var gated, passed, reportOnly, reportPass int
 	var failures []string
+	only := os.Getenv("LUMI_KM_ONLY") // a case id substring (debugging)
 	for _, c := range file.Cases {
 		runs, gating := c.forTUI()
-		if !runs {
+		if !runs || (only != "" && !strings.Contains(c.ID, only)) {
 			continue
 		}
 		if err := json.Unmarshal(c.RawExpect, &c.expect); err != nil {
@@ -296,7 +297,19 @@ func kmSetup(t *testing.T, ctx string, state map[string]any) kmFix {
 		m = kmSettle(m, m.navigateTo(filepath.Join(a, dir), 0))
 	}
 	switch ctx {
-	case "explorer":
+	case "explorer", "folderstyle":
+		if ctx == "folderstyle" || state["folder"] == true {
+			// the cursor on a folder (the book root's "lista")
+			for i, it := range m.items {
+				if it.Name == "lista" {
+					m.cursor = i
+				}
+			}
+			if ctx == "folderstyle" {
+				m = kmKeys(m, "s")
+			}
+			break
+		}
 		into("lista")
 		m = kmKeys(m, "1", "5", "j")
 	case "books":
@@ -368,6 +381,17 @@ func kmSetup(t *testing.T, ctx string, state map[string]any) kmFix {
 		if m.ws == nil || m.ws.focus == nil || m.ws.focus.p2 == nil {
 			fx.skip = fmt.Sprintf("the project note did not open the v2 screen (items=%d dir=%s ctx=%s)", len(m.items), filepath.Base(m.currentDir), kmContextOf(m))
 		}
+	case "panel":
+		m = kmSetupP2(t, m, a)
+		for i := 0; i < 20 && len(m.items) < 9; i++ {
+			m = kmSettle(m, m.loadItems)
+		}
+		open("Zproj")
+		m = kmFinishP2(m, map[string]any{"tab": "board"})
+		m = kmPanelFixture(t, m, state)
+		if kmContextOf(m) != "panel" {
+			fx.skip = "the panel did not open (" + kmContextOf(m) + ")"
+		}
 	case "settings":
 		// the first sections' rows: General/Open notes in (an enum, not
 		// the language, so no case changes the UI language), rows above
@@ -434,6 +458,8 @@ func kmContextOf(m Model) string {
 		return "settings"
 	case m.viewMode == ViewStart:
 		return "home"
+	case m.fsPick != nil:
+		return "folderstyle"
 	case m.floatExp:
 		return "explorer"
 	case m.hover != nil:
@@ -444,6 +470,8 @@ func kmContextOf(m Model) string {
 	}
 	p := m.ws.focus
 	switch {
+	case p.p2 != nil && p.p2.panel.open && p.p2.panel.focus:
+		return "panel"
 	case p.p2 != nil:
 		return "projects2"
 	case p.cal != nil:
@@ -531,6 +559,7 @@ type kmSnap struct {
 	setVal                    string
 	navCur, navLen            int
 	p2                        kmP2Snap
+	fs                        string // the folder style picker: open line tone icon inherit
 }
 
 func kmSnapshot(m Model) kmSnap {
@@ -538,8 +567,11 @@ func kmSnapshot(m Model) kmSnap {
 		paletteQuery: m.paletteQuery, details: m.showBookDetails, input: m.showInput, confirm: m.showConfirm,
 		inputMode: m.inputMode, bk: m.bk != nil, cursor: m.cursor, dir: m.currentDir, histBack: len(m.histBack),
 		histFwd: len(m.histFwd), filter: m.filter, filterTyping: m.filterTyping, hidden: m.showHidden,
-		previewHidden: m.previewHidden, yanked: m.yanked != nil, popup: m.popup != nil, hover: m.hover != nil,
+		previewHidden: m.previewHidden, yanked: m.yanked != nil, popup: m.popup != nil || m.recur != nil, hover: m.hover != nil,
 		status: m.statusMsg, paletteCursor: m.paletteCursor, acct: m.acct != nil, solo: m.solo != nil}
+	if p := m.fsPick; p != nil {
+		s.fs = fmt.Sprint(true, p.line, p.tone, p.icon, p.inherit)
+	}
 	if m.nav != nil && m.nav.win != nil && (m.viewMode == ViewStart || m.viewMode == ViewConfig) {
 		s.navCur, s.navLen = m.nav.win.cur, len(m.nav.win.entries)
 	}
@@ -660,7 +692,15 @@ func kmCheck(c kmCase, fx kmFix, b kmSnap, a Model) (bool, string) {
 		return true, ""
 	}
 	cmd := *e.Command
-	if b.ctx == "projects2" {
+	if b.ctx == "folderstyle" {
+		if chk, ok := kmFsChecks[cmd]; ok {
+			if why := chk(c, fx, b, as, a); why != "" {
+				return false, why
+			}
+			return true, ""
+		}
+	}
+	if b.ctx == "projects2" || b.ctx == "panel" {
 		if chk, ok := kmP2Checks[cmd]; ok {
 			if why := chk(c, fx, b, as, a); why != "" {
 				return false, why
@@ -710,6 +750,9 @@ func want(ok bool, why string, args ...any) string {
 
 // kmChecks maps the vectors' command ids to the TUI's effects.
 var kmChecks = map[string]kmCheckFn{
+	"folder.style": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		return want(a.ctx == "folderstyle", "folder style picker not open")
+	},
 	"help.open": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string { return want(a.help, "help not shown") },
 	"settings.open": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
 		return want(a.viewMode == ViewConfig, "settings not open")
@@ -752,7 +795,7 @@ var kmChecks = map[string]kmCheckFn{
 	},
 	"palette.open": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string { return want(a.palette, "palette not open") },
 	"cmdline.open": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
-		return want((a.palette && strings.HasPrefix(a.paletteQuery, ":")) || (a.input && a.inputMode == "projcmd"), "command line not open")
+		return want((a.palette && strings.HasPrefix(a.paletteQuery, ";")) || (a.input && a.inputMode == "projcmd"), "command line not open")
 	},
 	"palette.next": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
 		return want(a.paletteCursor == b.paletteCursor+1, "palette cursor %d", a.paletteCursor)
@@ -1532,4 +1575,46 @@ func kmTemplatePicker(title string) kmCheckFn {
 	return func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
 		return want(m.popup != nil && m.popup.title == title && len(m.popup.items) > 0, "no %q picker (%q)", title, m.toastMsg)
 	}
+}
+
+// kmFsChecks are the folder style picker's commands (context folderstyle,
+// SPEC-CORES-TIPOS §7.5): the snapshot's fs is "open line tone icon inherit".
+var kmFsChecks = map[string]kmCheckFn{
+	"cursor.left":  kmFsMoved(-1),
+	"cursor.right": kmFsMoved(1),
+	"cursor.down":  kmFsLine,
+	"cursor.up":    kmFsLine,
+	"folder.style.apply": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		return want(m.fsPick == nil, "picker still open")
+	},
+	"folder.style.cancel": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		_, err := os.Stat(filepath.Join(fx.root, ".lumi", "book.yaml"))
+		return want(m.fsPick == nil && os.IsNotExist(err), "picker open or book written")
+	},
+	"folder.style.clear": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		return want(m.fsPick == nil, "picker still open")
+	},
+	"folder.style.inherit": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		return want(a.fs != b.fs && strings.HasSuffix(a.fs, "false"), "inherit not toggled (%s -> %s)", b.fs, a.fs)
+	},
+}
+
+func kmFsMoved(d int) kmCheckFn {
+	return func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		bf, af := strings.Fields(strings.Trim(b.fs, "")), strings.Fields(a.fs)
+		if len(bf) != 5 || len(af) != 5 {
+			return "picker not open"
+		}
+		// line 0 moves the tone, line 1 the icon
+		i := 2
+		if bf[1] == "1" {
+			i = 3
+		}
+		return want(bf[i] != af[i] && bf[1] == af[1], "no step %d on the line (%s -> %s)", d, b.fs, a.fs)
+	}
+}
+
+func kmFsLine(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+	bf, af := strings.Fields(b.fs), strings.Fields(a.fs)
+	return want(len(bf) == 5 && len(af) == 5 && bf[1] != af[1], "line not switched (%s -> %s)", b.fs, a.fs)
 }

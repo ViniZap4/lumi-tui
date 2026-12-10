@@ -1,0 +1,30 @@
+ ◫ 003  este aparelho ▫ ▾
+ ≡ no╭────────────────────────────────────────────────────────────────────────────────────────────────────────────╮lumi
+     │ ›  "  busca▏                                                                                               │
+     │ ────────────────────────────────────────────────────────────────────────────────────────────────────────   │
+     │ Diário:5  hoje falei da Busca com a equip │  Diário  Diario/dia.md                                         │
+     │ Diário:6  busca, busca e busca            │   1 ---                                                        │
+     │ Diário:7  mais uma busca                  │   2 title: Diário                                              │
+     │ Corrigir a b…:2  title: Corrigir a busca  │   3 ---                                                        │
+     │ Corrigir a b…:6  A busca no texto precisa │   4                                                            │
+     │ Lumi:9  O índice de busca fica em memória │ ▶ 5 hoje falei da Busca com a equipe                           │
+     │                                           │   6 busca, busca e busca                                       │
+     │                                           │   7 mais uma busca                                             │
+     │                                           │   8 busca final                                                │
+     │                                           │   9 linha de enchimento                                        │
+     │                                           │  10 linha de enchimento                                        │
+     │                                           │  11 linha de enchimento                                        │
+     │                                           │  12 linha de enchimento                                        │
+     │                                           │  13 linha de enchimento                                        │
+     │                                           │  14 linha de enchimento                                        │
+     │                                           │  15 linha de enchimento                                        │
+     │                                           │  16 linha de enchimento                                        │
+     │                                           │  17 linha de enchimento                                        │
+     │                                           │  18 linha de enchimento                                        │
+     │                                           │  19 linha de enchimento                                        │
+     │ ────────────────────────────────────────────────────────────────────────────────────────────────────────   │
+     │ ↵ abrir na linha   ⌃v ⌃s dividir   ⌃d/u prévia   ⌫ sair                          6 ocorrências · 3 notas   │
+     ╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+ ↑ ↓ ⌃n ⌃p selecionar   ⏎ executar   Esc fechar   : / " escopos / caminhos / texto   Tab completar   ⌫ sair do escopo
+ PALETA                                                                                                           local

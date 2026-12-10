@@ -27,6 +27,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/ViniZap4/lumi-spec/go/ops"
@@ -40,6 +41,9 @@ type yamlIssueStatus struct {
 	Default  bool   `yaml:"default"`
 	Icon     string `yaml:"icon"`
 	Tone     string `yaml:"tone"`
+	// Step and To are the flow keys (SPEC-QUADRO-VIVO §2.1).
+	Step *int      `yaml:"step"`
+	To   *[]string `yaml:"to"`
 }
 
 type yamlIssueType struct {
@@ -69,7 +73,14 @@ type yamlProjects struct {
 			ID    string `yaml:"id"`
 			Color string `yaml:"color"`
 		} `yaml:"labels"`
+		// Quadro vivo (SPEC-QUADRO-VIVO §2.1, §5.2, §8.1).
+		FlowPolicy string `yaml:"flow_policy"`
+		Follow     any    `yaml:"follow"`
+		Trail      *bool  `yaml:"trail"`
 	} `yaml:"issues"`
+	Comments struct {
+		Heading string `yaml:"heading"`
+	} `yaml:"comments"`
 	Timezone      string            `yaml:"timezone"`
 	IssueStatuses []yamlIssueStatus `yaml:"issue_statuses"`
 	IssueTypes    []yamlIssueType   `yaml:"issue_types"`
@@ -84,6 +95,12 @@ type projectsSettings struct {
 	// book timezone (shard folders, relocate).
 	Labels []ops.IssueLabel
 	TZ     string
+	// Quadro vivo: issues.flow_policy, issues.follow (nil = the default
+	// rule), issues.trail and comments.heading.
+	FlowPolicy      string
+	Follow          *ops.FollowRule
+	Trail           *bool
+	CommentsHeading string
 }
 
 func bookYAMLPath(root string) string { return filepath.Join(root, ".lumi", "book.yaml") }
@@ -126,10 +143,27 @@ func localProjectsSettings(root string) projectsSettings {
 		for i, s := range y.IssueStatuses {
 			st[i] = ops.IssueStatus(s)
 		}
-		if ops.ValidateIssueStatuses(st) == "" {
+		switch {
+		case ops.ValidateIssueStatuses(st) == "":
 			out.Statuses = st
+		default:
+			// a flow that fails reads as the registry without step/to,
+			// never as the default registry (SPEC-QUADRO-VIVO §2.1)
+			for i := range st {
+				st[i].Step, st[i].To = nil, nil
+			}
+			if ops.ValidateIssueStatuses(st) == "" {
+				out.Statuses = st
+			}
 		}
 	}
+	switch y.Issues.FlowPolicy {
+	case "free", "confirm", "block":
+		out.FlowPolicy = y.Issues.FlowPolicy
+	}
+	out.Follow = followRuleOf(y.Issues.Follow)
+	out.Trail = y.Issues.Trail
+	out.CommentsHeading = y.Comments.Heading
 	if len(y.IssueTypes) > 0 {
 		ty := make([]ops.IssueType, len(y.IssueTypes))
 		for i, s := range y.IssueTypes {
@@ -155,6 +189,54 @@ func fillProjectsCtx(root string, ctx *ops.Ctx) {
 	ctx.Projects = &cfg
 	ctx.IssueStatuses, ctx.IssueTypes = s.Statuses, s.Types
 	ctx.IssueLabels, ctx.TZ = s.Labels, s.TZ
+	ctx.FlowPolicy, ctx.Follow, ctx.Trail, ctx.CommentsHeading = s.FlowPolicy, s.Follow, s.Trail, s.CommentsHeading
+}
+
+// followRuleOf reads a `follow` value (book issues.follow or a project's
+// rules.follow): the rule object, `false` (off) or nothing (nil).
+func followRuleOf(v any) *ops.FollowRule {
+	if v == nil {
+		return nil
+	}
+	b, err := json.Marshal(v)
+	if err != nil {
+		return nil
+	}
+	var r ops.FollowRule
+	if json.Unmarshal(b, &r) != nil {
+		return nil
+	}
+	return &r
+}
+
+// mergeFollow lays a project's rules.follow over the book rule, key by
+// key (SPEC-QUADRO-VIVO §8.1); `follow: false` turns it off.
+func mergeFollow(book, proj *ops.FollowRule, projRaw map[string]any) *ops.FollowRule {
+	if proj == nil {
+		return book
+	}
+	if proj.Off {
+		return proj
+	}
+	base := ops.DefaultFollowRule()
+	if book != nil {
+		if book.Off {
+			base = &ops.FollowRule{}
+		} else {
+			c := *book
+			base = &c
+		}
+	}
+	for k, dst := range map[string]**string{"started": &base.Started, "all_done": &base.AllDone, "reopened": &base.Reopened} {
+		if v, ok := projRaw[k]; ok {
+			if s, ok := v.(string); ok {
+				*dst = &s
+			} else {
+				*dst = nil
+			}
+		}
+	}
+	return base
 }
 
 // bookProjectsModel is the projects.model of a target's book: 1 or 2. A
@@ -180,6 +262,49 @@ func bookProjectsModel(t *opTarget) int {
 	return st.Cfg.Model
 }
 
+// projectFolderNames are the root folders the explorer hides in a model 2
+// book (projects.folders issues/cycles/releases, defaults Issues, Ciclos,
+// Releases; SPEC-PROJECTS-V2 §3.5); nil for model 1 or an unreachable
+// bound book (nothing hidden until the settings arrive).
+func projectFolderNames(bookID, root string) []string {
+	t, err := itemTarget(bookID, root, "", "")
+	if err != nil {
+		return nil
+	}
+	var cfg ops.ProjectsConfig
+	if !t.remote() {
+		cfg = localProjectsSettings(t.root).Cfg
+	} else {
+		key := "F|" + t.book.ID + "|" + t.book.VaultID
+		if v, ok := modelCache.Load(key); ok {
+			return v.([]string)
+		}
+		st := remoteProjectsSettings(t)
+		if st == nil {
+			return nil
+		}
+		names := projectFolderList(st.Cfg)
+		modelCache.Store(key, names)
+		return names
+	}
+	return projectFolderList(cfg)
+}
+
+func projectFolderList(cfg ops.ProjectsConfig) []string {
+	if cfg.Model != 2 {
+		return []string{}
+	}
+	names := []string{"Issues", "Ciclos", "Releases"}
+	if f := cfg.Folders; f != nil {
+		for i, v := range []string{f.Issues, f.Cycles, f.Releases} {
+			if v = strings.Trim(v, "/"); v != "" {
+				names[i] = v
+			}
+		}
+	}
+	return names
+}
+
 // modelCache keeps a bound book's model for the life of the process.
 var modelCache sync.Map
 
@@ -196,9 +321,15 @@ func remoteProjectsSettings(t *opTarget) *projectsSettings {
 	}
 	var v struct {
 		Projects struct {
-			Model int `json:"model"`
+			Model   int                 `json:"model"`
+			Folders *ops.ProjectFolders `json:"folders"`
 		} `json:"projects"`
-		Flat int `json:"projects.model"`
+		Flat   int `json:"projects.model"`
+		Issues struct {
+			FlowPolicy string `json:"flow_policy"`
+		} `json:"issues"`
+		IssueStatuses []ops.IssueStatus `json:"issue_statuses"`
+		IssueTypes    []ops.IssueType   `json:"issue_types"`
 	}
 	if json.Unmarshal(data, &v) != nil {
 		return nil
@@ -207,10 +338,17 @@ func remoteProjectsSettings(t *opTarget) *projectsSettings {
 	if m == 0 {
 		m = v.Flat
 	}
-	out := &projectsSettings{}
+	out := &projectsSettings{FlowPolicy: v.Issues.FlowPolicy}
 	out.Cfg.Model = 1
 	if m == 2 {
 		out.Cfg.Model = 2
+	}
+	out.Cfg.Folders = v.Projects.Folders
+	if len(v.IssueStatuses) > 0 && ops.ValidateIssueStatuses(v.IssueStatuses) == "" {
+		out.Statuses = v.IssueStatuses
+	}
+	if len(v.IssueTypes) > 0 && ops.ValidateIssueTypes(v.IssueTypes) == "" {
+		out.Types = v.IssueTypes
 	}
 	return out
 }

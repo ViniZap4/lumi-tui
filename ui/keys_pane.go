@@ -447,7 +447,7 @@ func (m Model) runEffect(p *notePane, ef vim.Effect) (Model, tea.Cmd) {
 		case "zen":
 			m.toggleZen()
 		case "cmdline":
-			m.openPalette(":")
+			m.openPalette(";")
 		case "inicio":
 			return m.goStart()
 		default:
@@ -534,7 +534,7 @@ func (m Model) exCommand(p *notePane, ef vim.Effect) (Model, tea.Cmd) {
 		}
 		return m, cmd
 	case "lumi":
-		m.openPalette(":")
+		m.openPalette(";")
 	case "settings", "set":
 		m.enterConfigAt(ef.Args)
 	case "books", "livros":

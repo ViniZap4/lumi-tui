@@ -19,6 +19,6 @@
                           │                         │
                           │                         │
                           │                         │
- leitura · ⏎ K detalhes · H L J move · x conclui · i edita
- h l coluna   j k Tab cartão   ⏎ K detalhes / link   H L J mover cartão   …
+ leitura · ⏎ detalhes · H L J K move · x avança · Tab painel · i edita
+ h l coluna   j k cartão   ⏎ gh detalhes / link   H L J K mover cartão   …
  LEITURA  ▥ ~/sprint.md                                                   local

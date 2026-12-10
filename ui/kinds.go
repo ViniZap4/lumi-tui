@@ -13,6 +13,7 @@ import (
 	"github.com/vinizap/lumi/tui-client/canvas"
 	"github.com/vinizap/lumi/tui-client/i18n"
 	"github.com/vinizap/lumi/tui-client/kanban"
+	"github.com/vinizap/lumi/tui-client/kindstyle"
 	"github.com/vinizap/lumi/tui-client/theme"
 )
 
@@ -71,6 +72,7 @@ type kindEntry struct {
 	mod     time.Time
 	size    int64
 	kind    noteKind
+	meta    kindstyle.Meta // the kind-index frontmatter subset (SPEC-CORES-TIPOS §3.1)
 	checked time.Time
 }
 
@@ -84,8 +86,14 @@ const kindFresh = time.Second
 // kindOf is the kind of the note at path (cached by mtime and size;
 // a board is detected from the frontmatter in the first 4 KB).
 func kindOf(path string) noteKind {
+	k, _ := kindAndMeta(path)
+	return k
+}
+
+// kindAndMeta is kindOf plus the note's kind-index frontmatter subset.
+func kindAndMeta(path string) (noteKind, kindstyle.Meta) {
 	if isCanvasPath(path) {
-		return kindCanvas
+		return kindCanvas, nil
 	}
 	now := time.Now()
 	var prev kindEntry
@@ -93,31 +101,33 @@ func kindOf(path string) noteKind {
 	if v, ok := kindCache.Load(path); ok {
 		prev, had = v.(kindEntry), true
 		if now.Sub(prev.checked) < kindFresh {
-			return prev.kind
+			return prev.kind, prev.meta
 		}
 	}
 	st, err := os.Stat(path)
 	if err != nil {
-		return kindMarkdown
+		return kindMarkdown, nil
 	}
 	if had && prev.mod.Equal(st.ModTime()) && prev.size == st.Size() {
 		prev.checked = now
 		kindCache.Store(path, prev)
-		return prev.kind
+		return prev.kind, prev.meta
 	}
 	k := kindMarkdown
+	var meta kindstyle.Meta
 	if f, err := os.Open(path); err == nil {
 		head := make([]byte, 4096)
 		n, _ := io.ReadFull(f, head)
 		k = kindOfData(path, head[:n])
+		meta = kindMetaOf(head[:n])
 		if k == kindMarkdown && st.Size() > int64(n) {
 			// The Kanban settings block sits at the end of the file.
 			k = kindOfTail(f, st.Size())
 		}
 		f.Close()
 	}
-	kindCache.Store(path, kindEntry{mod: st.ModTime(), size: st.Size(), kind: k, checked: now})
-	return k
+	kindCache.Store(path, kindEntry{mod: st.ModTime(), size: st.Size(), kind: k, meta: meta, checked: now})
+	return k, meta
 }
 
 // kindOfData is the kind of a note whose head (or whole file) is data.
@@ -165,18 +175,6 @@ func itemKind(it Item) noteKind {
 		return it.kind
 	}
 	return kindOf(it.Path)
-}
-
-// kindStyle colours a glyph by kind.
-func kindStyle(k noteKind) lipgloss.Style {
-	t := theme.Current
-	switch k {
-	case kindCanvas:
-		return lipgloss.NewStyle().Foreground(t.Accent)
-	case kindKanban:
-		return lipgloss.NewStyle().Foreground(t.Warning)
-	}
-	return lipgloss.NewStyle().Foreground(t.TextDim)
 }
 
 // dupTitles reports, for a list, which items share a title with

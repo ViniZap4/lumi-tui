@@ -85,6 +85,8 @@ const (
 	SetPreviewColDesc      Key = "set.preview_col_desc"
 	SetHidden              Key = "set.hidden"
 	SetHiddenDesc          Key = "set.hidden_desc"
+	SetProjFolders         Key = "set.proj_folders"
+	SetProjFoldersDesc     Key = "set.proj_folders_desc"
 	SetSearch              Key = "set.search"
 	SetSearchFilename      Key = "set.search_filename"
 	SetSearchContent       Key = "set.search_content"
@@ -289,6 +291,8 @@ func init() {
 		SetPreviewCol:          {"Coluna de prévia", "Preview column"},
 		SetPreviewColDesc:      {"A prévia da nota marcada no explorador. `zp` alterna só nesta sessão.", "The preview of the note selected in the explorer. `zp` toggles it for this session only."},
 		SetHidden:              {"Arquivos ocultos", "Hidden files"},
+		SetProjFolders:         {"Mostrar pastas de projetos", "Show project folders"},
+		SetProjFoldersDesc:     {"Mostra Issues, Ciclos e Releases no explorador (ocultas por padrão).", "Shows Issues, Ciclos and Releases in the explorer (hidden by default)."},
 		SetHiddenDesc:          {"Mostra pastas e arquivos que começam com ponto. `.` alterna no explorador.", "Shows folders and files that start with a dot. `.` toggles it in the explorer."},
 		SetSearch:              {"Busca padrão", "Default search"},
 		SetSearchFilename:      {"nome do arquivo", "file name"},

@@ -344,7 +344,7 @@ func TestPaletteRunsCommandsAndOpensNotes(t *testing.T) {
 		t.Fatal(": must not open the palette")
 	}
 	m = keys(t, m, " ", ";")
-	if !m.showPalette || m.paletteQuery != ":" {
+	if !m.showPalette || m.paletteQuery != ";" {
 		t.Fatal("space ; should open the command line")
 	}
 	for _, e := range m.paletteResults() {

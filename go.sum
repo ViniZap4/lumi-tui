@@ -1,9 +1,5 @@
-github.com/ViniZap4/lumi-spec v0.0.0-20261207032730-1fce30d8fc11 h1:qUXNNvMivw3Y4SFuGz7D/oUj46HzLGVl+4LgunnvJdE=
-github.com/ViniZap4/lumi-spec v0.0.0-20261207032730-1fce30d8fc11/go.mod h1:rCtn8y0MyABKrS2ImAZRuOKFmE1M2yDuBli0Cnc5Tzc=
-github.com/ViniZap4/lumi-spec/go v0.0.0-20261206231004-3e50cd67385b h1:oTeuaHblVc5fhqBlLvWWG++I4RfUl0f6/mLQKROqWAk=
-github.com/ViniZap4/lumi-spec/go v0.0.0-20261206231004-3e50cd67385b/go.mod h1:EuNb8FnjqxVIWgy+BlMgQOgiqwwnCe5+hMTFc41T2kM=
-github.com/ViniZap4/lumi-spec/go v0.0.0-20261207032730-1fce30d8fc11 h1:BmXroL03lbfxWVhuWhKJaH/UE0zVcJTINB+3rHAe3So=
-github.com/ViniZap4/lumi-spec/go v0.0.0-20261207032730-1fce30d8fc11/go.mod h1:EuNb8FnjqxVIWgy+BlMgQOgiqwwnCe5+hMTFc41T2kM=
+github.com/ViniZap4/lumi-spec/go v0.0.0-20261210220918-f70793c3148a h1:P6ja119YZxNcG7OWql8sfhyQe+A1AN5RKsyFaxu1b3U=
+github.com/ViniZap4/lumi-spec/go v0.0.0-20261210220918-f70793c3148a/go.mod h1:EuNb8FnjqxVIWgy+BlMgQOgiqwwnCe5+hMTFc41T2kM=
 github.com/alecthomas/assert/v2 v2.7.0 h1:QtqSACNS3tF7oasA8CU6A6sXZSBDqnm7RfpLl9bZqbE=
 github.com/alecthomas/assert/v2 v2.7.0/go.mod h1:Bze95FyfUr7x34QZrjL+XP+0qgp/zg8yS+TtBj1WA3k=
 github.com/alecthomas/chroma/v2 v2.14.0 h1:R3+wzpnUArGcQz7fCETQBzO5n9IMNi13iIs46aU4V9E=

@@ -38,6 +38,8 @@ var leaderSequences = func() map[string]string {
 		// Transformar tarefa em nota; Space t t toggles the task on the line
 		"[": "nav:back", "]": "nav:forward",
 		"nt": "template:new", "it": "template:insert", "tn": "task:promote", "tt": "task:toggle",
+		// SPEC-QUADRO-VIVO §9.2–§9.3: cancel / reopen, the recurrence box
+		"tc": "task:cancel", "tr": "task:recurrence",
 	}
 	for k, v := range projectLeaderViews {
 		seq["P"+k] = "proj:" + v

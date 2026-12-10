@@ -153,7 +153,7 @@ func (m Model) renderStart() string {
 	}
 	// recents: only under the filter, indented under the books
 	for i, e := range m.startRecents() {
-		lines = append(lines, row(secRecent, i, "  "+kindOf(e.Abs()).glyph()+" "+recentTitle(e), e.Book))
+		lines = append(lines, row(secRecent, i, "  "+iconFor(styleOfPath(e.Abs(), false))+" "+recentTitle(e), e.Book))
 	}
 	if s.query != "" && len(flat) == 0 && len(m.startRecents()) == 0 {
 		lines = append(lines, dim.Render(i18n.T(i18n.StartNoMatch)))

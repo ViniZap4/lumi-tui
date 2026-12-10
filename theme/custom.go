@@ -109,6 +109,8 @@ func parseThemeYAML(data []byte) (Theme, bool) {
 			t.Separator = lipgloss.Color(value)
 		case "error":
 			t.Error = lipgloss.Color(value)
+		case "success":
+			t.Success = lipgloss.Color(value)
 		case "warning":
 			t.Warning = lipgloss.Color(value)
 		case "info":

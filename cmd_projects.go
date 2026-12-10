@@ -699,6 +699,9 @@ func runIssueCmd(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprint(stdout, projectsUsage())
 		return 2
 	}
+	if args[0] == "flow" || args[0] == "fluxo" {
+		return runIssueFlow(args[1:], stdout, stderr)
+	}
 	if _, ok := v2Book(args[1:]); ok {
 		if code, handled := runIssueCmd2(args, stdout, stderr); handled {
 			return code

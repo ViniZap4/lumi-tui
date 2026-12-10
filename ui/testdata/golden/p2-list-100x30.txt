@@ -1,5 +1,5 @@
  ◫ 001  este aparelho ▫ ▾
- ≡ notas  ▤ App                                                            projeto · Issues · Lista
+ ≡ notas  P App                                                            projeto · Issues · Lista
  App · 4 abertas
  Issues  Roadmap   Lista·Quadro·Árvore
  Backlog (2)
@@ -26,5 +26,5 @@
 
 
 
- j k mover   ⏎ o abrir   v exibição   / filtrar   a capturar   x concluir   H L status ←→   …
- PROJETO  ▤ ~/App.md                                                                          local
+ j k mover   ⏎ o abrir   v exibição   / filtrar   a capturar   x avançar tarefa   H L fluxo ←→   …
+ PROJETO  P ~/App.md                                                                          local

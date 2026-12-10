@@ -1,0 +1,30 @@
+ ◫ 001  este aparelho ▫ ▾
+ ≡ notas                                                                                       lumi
+
+       ╭────────────────────────────────────────────────────────────────────────────────────╮
+       │ ›  :  ▏                                                                            │
+       │ ────────────────────────────────────────────────────────────────────────────────   │
+       │ :       Projeto  :projeto  proj project                                            │
+       │ :       Issue  :issue  issues tarefa                                               │
+       │ :       Livro  :livro  book vault                                                  │
+       │ :       Nota  :nota  note notas                                                5   │
+       │ :       Painéis  :paineis  panes layout janela                                     │
+       │ :       Tema  :tema  theme cor                                                12   │
+       │ :       Conta  :conta  account login                                               │
+       │ :       Agenda  :agenda  calendario hoje daily                                     │
+       │ :       Modelo  :modelo  template                                                  │
+       │ :       Ajustes  :config  settings ajustes                                         │
+       │ :       Ajuda  :ajuda  help                                                        │
+       │ ────────────────────────────────────────────────────────────────────────────────   │
+       │ Tab ↵ entrar   ⌫ sair   Esc fechar                                      11 de 11   │
+       ╰────────────────────────────────────────────────────────────────────────────────────╯
+
+
+
+
+
+
+
+
+ ↑ ↓ ⌃n ⌃p selecionar   ⏎ executar   Esc fechar   : / " escopos / caminhos / texto   …
+ PALETA                                                                                       local

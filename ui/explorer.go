@@ -75,7 +75,7 @@ func readItem(full string) (Item, bool) {
 	if n == nil {
 		return Item{}, false
 	}
-	return Item{Name: n.Title, Path: full, Note: n, kind: kindOfData(full, data), kindKnown: true}, true
+	return Item{Name: n.Title, Path: full, Note: n, kind: kindOfData(full, data), kindKnown: true, meta: kindMetaOf(data)}, true
 }
 
 // parallelEach runs f(0..n-1) on a few workers (inline when small).

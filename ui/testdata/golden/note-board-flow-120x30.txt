@@ -1,0 +1,30 @@
+ ◫ 001  este aparelho ▫ ▾
+ ≡ notas  ▥ Fluxo                                                                                      quadro · leitura
+  ◐ A fazer                2 │ ◐ Fazendo                1 │ ◐ Revisão                0 │ ◐ Concluído              0
+ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━│────────────────────────────│────────────────────────────│────────────────────────────
+ ▌ • um                      │  • três                    │  ╌ vazio                   │  ╌ vazio
+                             │    ☑ 1/2                   │                            │
+   • dois                    │                            │↓─ ◐ Reprovado ────────── 1 │
+                             │                            │  • quatro                  │
+                             │                            │                            │
+                             │                            │                            │
+                             │                            │                            │
+                             │                            │                            │
+                             │                            │                            │
+                             │                            │                            │
+                             │                            │                            │
+                             │                            │                            │
+                             │                            │                            │
+                             │                            │                            │
+                             │                            │                            │
+                             │                            │                            │
+                             │                            │                            │
+                             │                            │                            │
+                             │                            │                            │
+                             │                            │                            │
+                             │                            │                            │
+                             │                            │                            │
+ ↺ volta · Reprovado → Fazendo
+ leitura · ⏎ detalhes · H L J K move · x avança · Tab painel · i edita                                              1/2
+ h l coluna   j k cartão   ⏎ gh detalhes / link   H L J K mover cartão   x avançar tarefa   X cancelar tarefa   …
+ LEITURA  ▥ ~/fluxo.md                                                                                            local

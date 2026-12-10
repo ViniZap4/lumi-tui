@@ -1,5 +1,5 @@
  ◫ 001  este aparelho ▫ ▾
- ≡ notas  ▤ App                                                                    projeto · issues
+ ≡ notas  P App                                                                    projeto · issues
  1 Projeto  2 Backlog  3 Sprint  4 Roadmap  5 Issues  6 Relatórios
  chave     título       status       pessoa     est  prazo  prio sprint     épico
  pessoa: ana
@@ -27,4 +27,4 @@
 
 
  h l coluna   ⏎ e editar célula   s S ordenar   gr agrupar   x concluir   a nova issue   …
- PROJETO  ▤ ~/project.md · agrupado por pessoa                                                local
+ PROJETO  P ~/project.md · agrupado por pessoa                                                local

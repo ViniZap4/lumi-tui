@@ -186,8 +186,13 @@ func (m Model) linkStyle() string {
 // opsCardAddr is the lumi-ops address of card ci of column c of the
 // buffer's board (nil when the two parsers disagree on the shape).
 func opsCardAddr(p *notePane, b *kanban.Board, c, ci int) map[string]any {
-	ctx := ops.Ctx{Kind: "board", Frontmatter: ops.FrontmatterExternal, Meta: p.buf.meta}
-	out, oerr := ops.Run("board.read", p.buf.eng.Text(), nil, ctx)
+	return cardAddrOf(p.buf.eng.Text(), p.buf.meta, b, c, ci)
+}
+
+// cardAddrOf is opsCardAddr over any board text.
+func cardAddrOf(text string, meta map[string]any, b *kanban.Board, c, ci int) map[string]any {
+	ctx := ops.Ctx{Kind: "board", Frontmatter: ops.FrontmatterExternal, Meta: meta}
+	out, oerr := ops.Run("board.read", text, nil, ctx)
 	if oerr != nil {
 		return nil
 	}

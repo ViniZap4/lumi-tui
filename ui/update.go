@@ -23,7 +23,7 @@ func (m Model) Init() tea.Cmd {
 		cmds = append(cmds, m.loadStartAgenda(0))
 	}
 	m.afterUpdate()
-	cmds = append(cmds, m.settleEmptyBook(), m.mo.kick())
+	cmds = append(cmds, m.settleEmptyBook(), m.mo.kick(), m.refreshFolderStylesCmd())
 	return tea.Batch(cmds...)
 }
 
@@ -81,6 +81,18 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case frameMsg:
 		return m, m.mo.frame()
 
+	case barSearchTickMsg:
+		return m.onBarSearchTick(msg)
+
+	case barSearchMsg:
+		return m.onBarSearch(msg)
+
+	case barPreviewTickMsg:
+		return m.onBarPreviewTick(msg)
+
+	case barPreviewMsg:
+		return m.onBarPreview(msg)
+
 	case startAgendaMsg:
 		return m.onStartAgenda(msg)
 
@@ -98,6 +110,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case itemOpMsg:
 		return m.onItemOp(msg)
+
+	case folderStylesMsg:
+		return m.onFolderStyles(msg)
 
 	case promotedMsg:
 		return m.onPromoted(msg)
@@ -256,6 +271,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if m.popup != nil {
 			return m.updatePopup(msg)
+		}
+		if m.recur != nil {
+			return m.updateRecur(msg)
 		}
 		if m.hover != nil && m.viewMode == ViewFullNote && !m.showPalette && !m.showHelp {
 			return m.updateHover(msg.String())

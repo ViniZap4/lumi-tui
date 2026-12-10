@@ -1,0 +1,34 @@
+ ◫ 001  este aparelho ▫ ▾
+ ≡ notas  P Fluxo                                                                             projeto · Issues · Quadro
+ Fluxo · 4 abertas
+ Issues  Roadmap   Lista·Quadro·Árvore
+○ Backlog (0)          │○ A fazer (1)          │◐ Fazendo (1)           ╭──────────────────────────────────────────────╮
+  vazio                │○ WEB-1                │◐ WEB-2                 │ WEB-1  ○ A fazer                             │
+                       │  Login                │  Cadastro              │ Login                                        │
+                       │  !1 ▰▱▱▱ 1/3          │                        │ ▰▰▱▱▱▱▱▱ 1/3 · 1 fazendo                     │
+                       │                       │                        │ 1 cancelada · ! 1 atrasada                   │
+                       │                       │                        │                                              │
+                       │                       │                        │ tarefas                                      │
+                       │                       │                        │ ☑ tela                                       │
+                       │                       │                        │ ◐ api                                        │
+                       │                       │                        │ ☐ testes ! 2026-12-01                        │
+                       │                       │                        │ ☒ legado                                     │
+                       │                       │                        │                                              │
+                       │                       │                        │ daqui vai para                               │
+                       │                       │                        │ L Fazendo                                    │
+                       │                       │                        │ H reabrir (volta para onde veio)             │
+                       │                       │                        │                                              │
+                       │                       │                        │ comentários                                  │
+                       │                       │                        │ nenhum comentário (C comenta)                │
+                       │                       │                        │                                              │
+                       │                       │                        │ propriedades                                 │
+                       │                       │                        │ status     A fazer                           │
+                       │                       │                        │ tipo       task                              │
+                       │                       │                        │ prio                                         │
+                       │                       │                        │ pessoa                                       │
+                       │                       │                        │ projetos   Fluxo                             │
+                       │                       │                        │ ciclo                                        │
+                       │                       │                        │ release                                      │
+ ↺ volta · Reprovado → Fazendo                                          ╰──────────────────────────────────────────────╯
+ j k linha   x status / resolver   X cancelar tarefa   r responder   ⏎ abrir conversa   C comentar   Tab quadro   …
+ PROJETO  P ~/Fluxo.md                                                                                            local

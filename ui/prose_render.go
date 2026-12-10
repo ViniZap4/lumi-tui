@@ -43,6 +43,9 @@ import (
 
 type proseOpts struct {
 	noTargets bool // inline(): kanban cards show only the link text
+	// links draws the kind icon of internal link targets (SPEC-CORES-TIPOS
+	// §8; nil: none).
+	links *linkIconer
 }
 
 type mdr struct {
@@ -504,6 +507,9 @@ func (r *mdr) inlines(n gast.Node, st pstyle, s *inlineState) []prun {
 		case *gast.Link:
 			ls := st.merge(r.pal.link)
 			inner := r.inlines(c, ls, s)
+			if s.drop == 0 && !imageOnly(c) {
+				out = append(out, r.opts.links.icon(false, string(c.Destination), st)...)
+			}
 			out = append(out, inner...)
 			if t := r.linkTarget(string(c.Destination), runsText(inner)); t != "" && s.drop == 0 {
 				out = append(out, prun{text: " " + t, st: st.merge(r.pal.linkTarget)})
@@ -527,6 +533,9 @@ func (r *mdr) inlines(n gast.Node, st pstyle, s *inlineState) []prun {
 				}
 				add(icon+" "+label, st.merge(r.pal.link))
 				continue
+			}
+			if s.drop == 0 {
+				out = append(out, r.opts.links.icon(true, c.target+"#"+c.heading, st)...)
 			}
 			add(c.display(), st.merge(r.pal.link))
 		case *tagNode:

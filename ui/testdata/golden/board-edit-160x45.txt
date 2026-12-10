@@ -41,5 +41,5 @@
                                        │                                      │                                      │
                                        │                                      │                                      │
  edição · a o O novo · ⏎ i edita · dd apaga · r renomeia · Esc leitura                                                                          1/3 · arquivo 2
- h l coluna   j k cartão   H L mover ←→   J K mover ↑↓   a o O novo cartão   ⏎ i editar cartão   x concluir   dd apagar   A nova coluna   < > mover coluna   …
+ h l coluna   j k cartão   H L mover ←→   J K mover ↑↓   a o O novo cartão   ⏎ i editar cartão   x avançar tarefa   dd apagar   A nova coluna   / filtrar   …
  EDIÇÃO  ▥ ~/sprint.md · vista: quadro · edição (Esc volta à leitura)                                                                                     local

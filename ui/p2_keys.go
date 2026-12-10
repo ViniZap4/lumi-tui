@@ -57,6 +57,20 @@ func (m Model) p2Key(v *p2View, key string) (Model, tea.Cmd, bool) {
 		mm, cmd := m.p2HintKey(v, key)
 		return mm, cmd, true
 	}
+	if v.panel.open && v.panel.focus && v.tab == p2TabIssues && v.prefix == "" {
+		if mm, cmd, ok := m.p2PanelKey(v, key); ok {
+			return mm, cmd, true
+		}
+	}
+	if pm := v.confirmMove; pm != nil {
+		v.confirmMove = nil
+		if key == "y" || key == "enter" {
+			mm, cmd := m.p2MoveTo(v, pm.row, pm.to, "")
+			return mm, cmd, true
+		}
+		m.statusMsg = i18n.T(i18n.BoardCancelled)
+		return m, nil, true
+	}
 	if v.confirm {
 		v.confirm = false
 		if key == "y" || key == "enter" {
@@ -76,6 +90,9 @@ func (m Model) p2Key(v *p2View, key string) (Model, tea.Cmd, bool) {
 			return m, nil, true
 		case "gS":
 			mm, cmd := m.p2StatusPick(v)
+			return mm, cmd, true
+		case "gt":
+			mm, cmd := m.p2Advance(v)
 			return mm, cmd, true
 		case "]v", "[v":
 			d := 1
@@ -184,9 +201,24 @@ func (m Model) p2Key(v *p2View, key string) (Model, tea.Cmd, bool) {
 		mm, cmd := m.p2SetDisplay(v, (v.display+1)%p2DisplayCount)
 		return mm, cmd, true
 	case "x":
-		mm, cmd := m.p2Toggle(v)
+		mm, cmd := m.p2Advance(v)
+		return mm, cmd, true
+	case "X":
+		mm, cmd := m.p2CancelTask(v)
+		return mm, cmd, true
+	case "C":
+		mm, cmd := m.p2CommentNew(v)
+		return mm, cmd, true
+	case "tab":
+		mm, cmd := m.p2PanelToggle(v)
 		return mm, cmd, true
 	case "H", "L":
+		// SPEC-QUADRO-VIVO §4.1: follow the transitions (reopen fallback,
+		// policy); a visual range and the tree keep the registry step
+		if !v.visual && v.display != p2Tree {
+			mm, cmd := m.p2FlowKey(v, key, n)
+			return mm, cmd, true
+		}
 		d := 1
 		if key == "H" {
 			d = -1
@@ -194,6 +226,10 @@ func (m Model) p2Key(v *p2View, key string) (Model, tea.Cmd, bool) {
 		mm, cmd := m.p2Shift(v, d*n)
 		return mm, cmd, true
 	case "J", "K":
+		if !v.visual && v.display == p2Board {
+			mm, cmd := m.p2FlowKey(v, key, n)
+			return mm, cmd, true
+		}
 		d := 1
 		if key == "K" {
 			d = -1
@@ -249,6 +285,8 @@ func (m Model) p2Key(v *p2View, key string) (Model, tea.Cmd, bool) {
 		case v.query != "":
 			v.query = ""
 			return m, m.loadP2(v), true
+		case v.panel.open:
+			v.panel.open, v.panel.focus = false, false
 		}
 	case "q":
 		m.ws.focus.p2, m.ws.focus.projOff = nil, true
@@ -553,6 +591,10 @@ func (m Model) p2StatusPick(v *p2View) (Model, tea.Cmd) {
 		m.statusMsg = i18n.T(i18n.ProjGSPickIssue)
 		return m, nil
 	}
+	if !v.visual {
+		// SPEC-QUADRO-VIVO §4.3: the flow-aware "mover para"
+		return m.p2MovePicker(v, r, nil)
+	}
 	pop := &popup{title: i18n.T(i18n.ProjStatusTitle, r.ref())}
 	for i, s := range v.statuses {
 		k := ""
@@ -586,7 +628,7 @@ func (m Model) p2TypePick(v *p2View) (Model, tea.Cmd) {
 		if i < 9 {
 			k = strconv.Itoa(i + 1)
 		}
-		pop.items = append(pop.items, popItem{key: k, label: t.Name, value: t.ID, glyph: strings.TrimRight(iconGlyph(typeIconID(t.ID)), " ")})
+		pop.items = append(pop.items, popItem{key: k, label: t.Name, value: t.ID, glyph: strings.TrimRight(iconGlyph(v.typeStyle(t.ID).Icon), " ")})
 	}
 	pop.run = func(m Model, it popItem, _ string) (tea.Model, tea.Cmd) {
 		p := m.focusedP2()

@@ -127,7 +127,9 @@ func TestMCPListToolsFromRegistry(t *testing.T) {
 		if bytes.Contains(schema, []byte(`"$ref"`)) {
 			t.Fatalf("%s: $ref left in input schema: %s", o.Name, schema)
 		}
-		if bytes.Contains(schema, []byte("confirm")) {
+		// a confirm token is an argument named confirm (an enum value such
+		// as board.flow.set's policy "confirm" is not one)
+		if bytes.Contains(schema, []byte(`"confirm":`)) {
 			t.Fatalf("%s: an agent must not be able to send a confirm token: %s", o.Name, schema)
 		}
 		var s struct {

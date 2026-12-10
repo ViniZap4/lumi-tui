@@ -11,7 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ViniZap4/lumi-spec/go/ops"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/vinizap/lumi/tui-client/canvas"
 	"github.com/vinizap/lumi/tui-client/config"
@@ -245,7 +244,7 @@ func (m *Model) bufferFor(note *domain.Note) (*noteBuffer, error) {
 	eng := vim.New(body, m.engineOptions())
 	eng.Clip = systemClipboard
 	b := &noteBuffer{path: note.Path, note: note, eng: eng, savedGen: eng.Gen(), savedBody: body,
-		isBoard: !isCanvasPath(note.Path) && (kanban.IsBoard(head) || kanban.HasSettingsBlock(body)), isCanvas: isCanvasPath(note.Path), meta: ops.ReadFrontmatter(head)}
+		isBoard: !isCanvasPath(note.Path) && (kanban.IsBoard(head) || kanban.HasSettingsBlock(body)), isCanvas: isCanvasPath(note.Path), meta: bufferMeta(head, body)}
 	m.ws.bufs[note.Path] = b
 	return b, nil
 }

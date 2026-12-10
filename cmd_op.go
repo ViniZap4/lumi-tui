@@ -251,6 +251,7 @@ var primaryArg = map[string]string{
 	"milestone.create": "name", "epic.create": "name", "issue.create": "title", "roadmap.read": "project",
 	"issue.list":   "project",
 	"cycle.create": "title", "release.create": "title",
+	"comment.add": "body",
 }
 
 // parseOpFlags parses the flags shared by `lumi op` and the sugar verbs.
@@ -300,6 +301,13 @@ func parseOpFlags(reg *opsreg.Registry, o *opsreg.Op, argv []string, sugar bool)
 			inv.linkStyle = v
 		case "edits":
 			inv.includeEdits = true
+		case "frontmatter":
+			// lumi links convert <livro> --frontmatter: the one-shot
+			// reference migration (SPEC-PROJECTS-V2 §3.4, part frontmatter)
+			if o.Name != "links.convert" {
+				return nil, usageErrK(i18n.QvCliRefsOnlyFlag)
+			}
+			flagArgs["part"] = "frontmatter"
 		case "book", "account", "note", "args", "confirm":
 			v, err := next()
 			if err != nil {
@@ -368,6 +376,34 @@ func parseOpFlags(reg *opsreg.Registry, o *opsreg.Op, argv []string, sugar bool)
 		}
 		if _, ok := inv.args["scope"]; !ok {
 			inv.args["scope"] = "book" // "note" once the target names a note
+		}
+		if inv.args["part"] == "frontmatter" && inv.dryRun {
+			inv.args["dry_run"] = true // list every planned rewrite
+		}
+	case "comment.reply", "comment.edit", "comment.resolve", "comment.reopen", "comment.delete":
+		// lumi comment reply <livro>/<nota> c1 texto… · resolve <livro>/<nota> c1
+		if inv.note == "" && len(positional) > 0 {
+			inv.note, positional = positional[0], positional[1:]
+		}
+		key := "id"
+		if o.Name == "comment.reply" {
+			key = "re"
+		}
+		if _, ok := inv.args[key]; !ok && len(positional) > 0 {
+			inv.args[key], positional = strings.TrimPrefix(positional[0], "^"), positional[1:]
+		}
+		if o.Name == "comment.reply" || o.Name == "comment.edit" {
+			if _, ok := inv.args["body"]; !ok && len(positional) > 0 {
+				body := strings.Join(positional, " ")
+				if body == "-" {
+					b, err := io.ReadAll(opStdin)
+					if err != nil {
+						return nil, usageErrK(i18n.CliErrReadStdin, err)
+					}
+					body = strings.TrimSuffix(string(b), "\n")
+				}
+				inv.args["body"], positional = body, nil
+			}
 		}
 	case "note.move":
 		if inv.note == "" && len(positional) == 2 {
@@ -618,6 +654,9 @@ func printHuman(w io.Writer, inv *opInvocation, resp *opResponse) {
 		if !r.OK {
 			continue
 		}
+		if inv.op.Name == "links.convert" && inv.args["part"] == "frontmatter" && printRefPaths(w, r.Result, resp.DryRun || inv.dryRun) {
+			continue
+		}
 		switch {
 		case resp.DryRun || inv.dryRun:
 			fmt.Fprintf(w, i18n.T(i18n.CliOpDryRun), inv.op.Name, firstNonEmpty(r.Note, strings.Join(r.Notes, ", "), "livro"))
@@ -643,6 +682,10 @@ func printHuman(w io.Writer, inv *opInvocation, resp *opResponse) {
 			}
 		case inv.op.Name == "search":
 			if printSearch(w, r.Result) {
+				continue
+			}
+		case inv.op.Name == "comment.list":
+			if printComments(w, r.Note, r.Result) {
 				continue
 			}
 		case inv.op.Name == "links.convert" || inv.op.Name == "note.move":

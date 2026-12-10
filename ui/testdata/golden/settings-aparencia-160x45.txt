@@ -15,6 +15,10 @@
                           │     Desliga animações.
                           │   Modo zen                    ○ desligado  padrão
                           │     Esconde elementos de interface.
+                          │   Cores por tipo              ● ligado  padrão
+                          │     Ícones de notas, issues e pastas com a cor do tipo.
+                          │   Ícones nos links internos   ● ligado  padrão
+                          │     Mostra o tipo do destino antes do link.
                           │   Modo de leitura             focus
                           │     Foco, RSVP, Voz ou Ritmo.
                           │   Palavras por minuto         250
@@ -31,10 +35,6 @@
                           │     Cor da letra de fixação no RSVP.
                           │   Unidade do foco             sentence
                           │     Frase, parágrafo ou linha acesa.
-                          │   Código na leitura           unit
-                          │     Pular, ler como uma unidade ou palavra a palavra.
-                          │   Tabelas                     unit
-                          │     Pular, ler como uma unidade ou célula a célula.
                           │
                           │ ────────────────────────────────────────────────────────────────────────────────────────────────
                           │ Usado no modo escuro. A tela muda enquanto você passa pelos temas; cada um fica salvo.

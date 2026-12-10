@@ -1,0 +1,30 @@
+ ◫ 001  this device ▫ ▾
+ ≡ notes  P Fluxo                                                                              project · Issues · Board
+ Fluxo · 4 open
+ Issues  Roadmap   List·Board·Tree
+○ Backlog (0)          │○ A fazer (1)          │◐ Fazendo (1)          │◐ Revisão (1)          │● Feito (0)
+  empty                │○ WEB-1                │◐ WEB-2                │◐ WEB-3                │  empty
+                       │  Login                │  Cadastro             │  Sessão               │
+                       │  !1 ▰▱▱▱ 1/3 · 1 doing│                       │  ↺1 ❝2                │
+                       │                       │                       │├─ ◐ Reprovado (1) ↓ ─…│
+                       │                       │                       │◐ WEB-4                │
+                       │                       │                       │  Token                │
+                       │                       │                       │                       │
+                       │                       │                       │                       │
+                       │                       │                       │                       │
+                       │                       │                       │                       │
+                       │                       │                       │                       │
+                       │                       │                       │                       │
+                       │                       │                       │                       │
+                       │                       │                       │                       │
+                       │                       │                       │                       │
+                       │                       │                       │                       │
+                       │                       │                       │                       │
+                       │                       │                       │                       │
+                       │                       │                       │                       │
+                       │                       │                       │                       │
+                       │                       │                       │                       │
+                       │                       │                       │                       │
+ ↺ return · Reprovado → Fazendo
+ h l column   j k move   ⏎ o open   v display   / filter   a capture   x advance task   H L flow ←→   Tab panel   …
+ PROJECT  P ~/Fluxo.md · Issues · Quadro                                                                          local

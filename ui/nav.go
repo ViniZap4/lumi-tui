@@ -289,7 +289,8 @@ func (m Model) navKey(key string) (Model, tea.Cmd, bool) {
 		mm, cmd := m.navMove(-1)
 		return mm, cmd, true
 	case "tab":
-		freeTab := p.view == viewReader || p.cal == nil && (p.proj != nil || p.p2 != nil) || p.view == viewSplit && p.previewFocus
+		// projects2 is not free: Tab is its panel (SPEC-QUADRO-VIVO §12)
+		freeTab := p.view == viewReader || p.cal == nil && p.proj != nil && p.p2 == nil || p.view == viewSplit && p.previewFocus
 		if freeTab && n != nil && n.hist.canForward() {
 			mm, cmd := m.navMove(1)
 			return mm, cmd, true

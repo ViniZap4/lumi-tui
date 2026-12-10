@@ -24,6 +24,7 @@ const (
 	CliFeedConflictLineage Key = "cli.feed.conflict_lineage"
 	CliFeedConflict        Key = "cli.feed.conflict"
 	CliFeedPushErr         Key = "cli.feed.push_err"
+	CliFeedPullErr         Key = "cli.feed.pull_err"
 
 	CliFeedBooksAdded Key = "cli.feed.books_added"
 )
@@ -50,6 +51,7 @@ func init() {
 		CliFeedConflictLineage: {"%s foi recriada no servidor: sua edição offline foi salva em %s (conflito offline)", "%s was recreated on the server: your offline edit was saved to %s (offline conflict)"},
 		CliFeedConflict:        {"Conflito em %s: a versão do servidor ficou na nota; a sua foi salva em %s", "Conflict in %s: the server version stayed in the note; yours was saved to %s"},
 		CliFeedPushErr:         {"%s envio %s", "%s push %s"},
+		CliFeedPullErr:         {"%s recebimento %s", "%s pull %s"},
 	})
 	defN(map[Key][2][2]string{
 		CliFeedBooksAdded: {{"%d livro adicionado de %s", "%d livros adicionados de %s"}, {"%d book added from %s", "%d books added from %s"}},

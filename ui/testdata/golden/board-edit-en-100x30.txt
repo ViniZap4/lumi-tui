@@ -26,5 +26,5 @@
                                  │                                │
                                  │                                │
  editing · a o O new · ⏎ i edit · dd delete · r rename · Esc reading
- h l lane   j k card   H L move ←→   J K move ↑↓   a o O new card   ⏎ i edit card   x done   …
+ h l lane   j k card   H L move ←→   J K move ↑↓   a o O new card   ⏎ i edit card   dd delete   …
  EDIT  ▥ ~/sprint.md · view: board · editing (Esc goes back to Reading)                       local

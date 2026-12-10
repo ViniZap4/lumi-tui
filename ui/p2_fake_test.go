@@ -24,6 +24,10 @@ type p2Fake struct {
 	n     int
 	sets  map[string][]p2Snap
 	calls []string
+	// the book's flow (SPEC-QUADRO-VIVO): registry with step/to, policy
+	statuses []ops.IssueStatus
+	policy   string
+	now      string
 }
 
 type p2Snap struct {
@@ -35,7 +39,9 @@ func p2NewFake(t *testing.T, root string) *p2Fake {
 	f := &p2Fake{t: t, root: root, sets: map[string][]p2Snap{}}
 	old := Services
 	t.Cleanup(func() { Services = old })
-	Services.ProjectsInfo = func(bookID, r string) (int, []ops.IssueStatus, []ops.IssueType) { return 2, nil, nil }
+	Services.ProjectsInfo = func(bookID, r string) (int, []ops.IssueStatus, []ops.IssueType) { return 2, f.statuses, nil }
+	Services.FlowPolicy = func(bookID, r string) string { return f.policy }
+	Services.CommentAuthor = func() string { return "ana" }
 	Services.ProjectOp = f.op
 	Services.Undo = f.undo
 	return f
@@ -62,9 +68,16 @@ func (f *p2Fake) op(bookID, root, name string, args map[string]any) (any, string
 	f.calls = append(f.calls, name+" "+compactJSONString(args))
 	raw, _ := json.Marshal(args)
 	cfg := ops.ProjectsConfig{Model: 2, Prefix: "WEB"}
-	ctx := ops.Ctx{Frontmatter: ops.FrontmatterInline, Today: "2026-12-06", Now: "2026-12-06T10:00:00", Seed: fmt.Sprintf("fake#%d", f.n),
-		Projects: &cfg, Me: "ana", LinkStyle: ""}
+	now := f.now
+	if now == "" {
+		now = "2026-12-06T10:00:00"
+	}
+	ctx := ops.Ctx{Frontmatter: ops.FrontmatterInline, Today: "2026-12-06", Now: now, Seed: fmt.Sprintf("fake#%d", f.n),
+		Projects: &cfg, Me: "ana", LinkStyle: "", IssueStatuses: f.statuses, FlowPolicy: f.policy, Author: "ana", TZ: "America/Sao_Paulo"}
 	in := f.load()
+	if note, ok := args[NoteArg].(string); ok {
+		return f.noteOp(name, note, args, ctx, in)
+	}
 	out, oerr := ops.RunMulti(name, in, raw, ctx)
 	if oerr != nil {
 		return nil, "", fmt.Errorf("%s", oerr.Message)
@@ -92,6 +105,39 @@ func (f *p2Fake) op(bookID, root, name string, args map[string]any) (any, string
 	if len(snaps) > 0 {
 		cs = fmt.Sprintf("lcs_%d", f.n)
 		f.sets[cs] = snaps
+	}
+	var plain any
+	b, _ := json.Marshal(out.Result)
+	_ = json.Unmarshal(b, &plain)
+	return plain, cs, nil
+}
+
+// noteOp runs a note-scope op (comment.*, task.setStatus) on one note.
+func (f *p2Fake) noteOp(name, note string, args map[string]any, ctx ops.Ctx, in ops.MultiIn) (any, string, error) {
+	a := map[string]any{}
+	for k, v := range args {
+		if k != NoteArg {
+			a[k] = v
+		}
+	}
+	raw, _ := json.Marshal(a)
+	text := in.Notes[note].Text
+	ctx.Kind, ctx.Path = "markdown", note
+	out, oerr := ops.Run(name, text, raw, ctx)
+	if oerr != nil {
+		return nil, "", fmt.Errorf("%s", oerr.Message)
+	}
+	cs := ""
+	if len(out.Edits) > 0 {
+		next, err := ops.ApplyWire(text, out.Edits)
+		if err != nil {
+			return nil, "", err
+		}
+		if err := os.WriteFile(filepath.Join(f.root, filepath.FromSlash(note)), []byte(next), 0o644); err != nil {
+			return nil, "", err
+		}
+		cs = fmt.Sprintf("lcs_%d", f.n)
+		f.sets[cs] = []p2Snap{{rel: note, before: &text, aft: &next}}
 	}
 	var plain any
 	b, _ := json.Marshal(out.Result)

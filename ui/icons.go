@@ -15,6 +15,7 @@ import (
 
 	"github.com/charmbracelet/lipgloss"
 	"github.com/vinizap/lumi/tui-client/config"
+	"github.com/vinizap/lumi/tui-client/kindstyle"
 )
 
 type iconDef struct {
@@ -96,16 +97,49 @@ func iconsExplicit() bool { return iconSet.Load() != iconsBuiltin }
 // iconCells is the 2-cell icon of id in the active set: the Nerd glyph and
 // a space, or the ASCII form padded to 2 cells ("B*", "# ").
 func iconCells(id string) string {
-	for _, d := range iconRegistry {
-		if d.id != id {
-			continue
-		}
+	if d, ok := iconDefOf(id); ok {
 		if iconSet.Load() == iconsNerd {
 			return string(d.nerd) + " "
 		}
 		return padIcon(d.ascii)
 	}
 	return padIcon("?")
+}
+
+// extraIcons are the ids SPEC-CORES-TIPOS adds to §6 (issue.hotfix,
+// issue.test, issue.docs and the §7.2 folder icons), kept apart from
+// iconRegistry so it keeps mirroring spec/vectors/icons/icons.json.
+var extraIcons = func() []iconDef {
+	var out []iconDef
+	for _, d := range kindstyle.NewIssueIcons {
+		out = append(out, iconDef{d.ID, d.Nerd, d.ASCII})
+	}
+	for _, d := range kindstyle.FolderIcons[1:] {
+		out = append(out, iconDef{d.ID, d.Nerd, d.ASCII})
+	}
+	return out
+}()
+
+func iconDefOf(id string) (iconDef, bool) {
+	for _, d := range iconRegistry {
+		if d.id == id {
+			return d, true
+		}
+	}
+	for _, d := range extraIcons {
+		if d.id == id {
+			return d, true
+		}
+	}
+	return iconDef{}, false
+}
+
+// asciiIcon is the ASCII form of an icon id ("?" when unknown).
+func asciiIcon(id string) string {
+	if d, ok := iconDefOf(id); ok {
+		return d.ascii
+	}
+	return "?"
 }
 
 func padIcon(s string) string {
@@ -128,20 +162,4 @@ func kindIconID(k noteKind) string {
 		return "canvas"
 	}
 	return "note"
-}
-
-// rowIconID is the id of a file by its path alone (attachments by
-// extension, Modelos/ templates), "" for what needs the file's kind.
-func rowIconID(rel string) string {
-	rel = filepath.ToSlash(rel)
-	switch low := strings.ToLower(rel); {
-	case strings.HasSuffix(low, ".canvas"):
-		return "canvas"
-	case strings.HasSuffix(low, ".md"), strings.HasSuffix(low, ".markdown"):
-		if strings.HasPrefix(rel, "Modelos/") || strings.Contains(rel, "/Modelos/") {
-			return "note.template"
-		}
-		return ""
-	}
-	return attachmentIconID(rel)
 }

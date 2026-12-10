@@ -19,12 +19,13 @@ type kmP2Snap struct {
 	visual, drawer, confirm, hints bool
 	undo, redo, rcur, zoom, folded int
 	prefix                         string
+	panel, composing               bool
 }
 
 func kmSnapshotP2(v *p2View) kmP2Snap {
 	s := kmP2Snap{tab: v.tab, display: v.display, lens: v.lens, group: v.group, query: v.query, visual: v.visual, drawer: v.drawer,
 		confirm: v.confirm, hints: v.hints.on, undo: len(v.undo), redo: len(v.redo), rcur: v.rcur, zoom: v.zoom, folded: len(v.folded),
-		prefix: v.prefix, rows: len(v.rows)}
+		prefix: v.prefix, rows: len(v.rows), panel: v.panel.open, composing: v.panel.composing}
 	if v.tab == p2TabRoadmap {
 		s.idx = v.rcur
 	}
@@ -141,7 +142,7 @@ var kmP2Checks = map[string]kmCheckFn{
 		return want(a.input && a.inputMode == "p2filter", "no filter prompt")
 	},
 	"cmdline.open": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
-		return want((a.palette && strings.HasPrefix(a.paletteQuery, ":")) || (a.input && a.inputMode == "p2cmd"), "command line not open")
+		return want((a.palette && strings.HasPrefix(a.paletteQuery, ";")) || (a.input && a.inputMode == "p2cmd"), "command line not open")
 	},
 	"project.item.add": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
 		return want(a.input && strings.HasPrefix(a.inputMode, "p2add"), "no capture prompt")
@@ -163,11 +164,48 @@ var kmP2Checks = map[string]kmCheckFn{
 		}
 		return want(a.p2.undo == b.p2.undo+1, "no issue.move")
 	},
-	"task.status.pick": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string { return want(a.popup, "no picker") },
-	"issue.type":       func(c kmCase, fx kmFix, b, a kmSnap, m Model) string { return want(a.popup, "no picker") },
-	"issue.projects":   kmP2Prompt("p2set:projects"),
-	"issue.cycle":      kmP2Prompt("p2set:cycle"),
-	"issue.release":    kmP2Prompt("p2set:release"),
+	// SPEC-QUADRO-VIVO §12
+	"card.advance": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		return want(a.p2.undo == b.p2.undo+1, "nothing advanced")
+	},
+	"task.cancel": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		return want(a.p2.undo == b.p2.undo+1, "no task cancelled")
+	},
+	"comment.new": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		return want(a.p2.panel && a.p2.composing, "no composer")
+	},
+	"panel.toggle": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		return want(a.p2.panel != b.p2.panel, "panel unchanged")
+	},
+	"task.cycle": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		return want(a.p2.undo == b.p2.undo+1, "task unchanged")
+	},
+	"comment.resolve.toggle": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		return want(a.p2.undo == b.p2.undo+1, "thread unchanged")
+	},
+	"comment.send": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		return want(a.p2.undo == b.p2.undo+1 && !a.p2.composing, "not sent")
+	},
+	"comment.reply": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		v := kmP2(m)
+		return want(a.p2.composing && v != nil && v.panel.replyTo != "", "no reply composer")
+	},
+	"comment.expand": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		v := kmP2(m)
+		return want(v != nil && len(v.panel.expanded) > 0, "thread not expanded")
+	},
+	"panel.close": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		return want(!a.p2.panel, "panel still open")
+	},
+	"panel.focus": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		return want(a.ctx != b.ctx, "focus unchanged (%s)", a.ctx)
+	},
+	"task.recurrence.edit": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string { return want(a.popup, "no recurrence box") },
+	"task.status.pick":     func(c kmCase, fx kmFix, b, a kmSnap, m Model) string { return want(a.popup, "no picker") },
+	"issue.type":           func(c kmCase, fx kmFix, b, a kmSnap, m Model) string { return want(a.popup, "no picker") },
+	"issue.projects":       kmP2Prompt("p2set:projects"),
+	"issue.cycle":          kmP2Prompt("p2set:cycle"),
+	"issue.release":        kmP2Prompt("p2set:release"),
 	"issue.parent": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
 		if argS(c.expect.Args, "action") == "clear" {
 			return want(a.p2.undo == b.p2.undo+1, "parent not cleared")
@@ -227,6 +265,41 @@ var kmP2Checks = map[string]kmCheckFn{
 	},
 }
 
+// kmPanelFixture opens the panel on the focused card, with a task and a
+// comment in its note, the cursor on the case's row kind.
+func kmPanelFixture(t *testing.T, m Model, state map[string]any) Model {
+	v := kmP2(m)
+	if v == nil {
+		return m
+	}
+	r, ok := v.cur()
+	if !ok {
+		return m
+	}
+	abs := filepath.Join(v.root, filepath.FromSlash(r.Path))
+	b, _ := os.ReadFile(abs)
+	text := string(b) + "\n- [ ] uma tarefa\n\n## Comentários\n\n> [!comment] @ana · 2026-12-05 10:00 ^c1\n> Olá\n"
+	_ = os.WriteFile(abs, []byte(text), 0o644)
+	if v.details == nil {
+		v.details = map[string]*p2Detail{}
+	}
+	v.details[r.Path] = readP2Detail(text)
+	v.panel.open, v.panel.focus = true, true
+	if row, _ := state["row"].(string); row != "" {
+		for i, pr := range v.panelRows() {
+			if pr.kind == row {
+				v.panel.row = i
+				break
+			}
+		}
+	}
+	if c, _ := state["composer"].(bool); c {
+		v.panel.composing = true
+		v.panel.draft = map[string]string{r.Path: "oi"}
+	}
+	return m
+}
+
 func kmP2Prompt(mode string) kmCheckFn {
 	return func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
 		return want(a.input && a.inputMode == mode, "no %s prompt (%q)", mode, a.inputMode)
@@ -255,6 +328,18 @@ func kmPrepP2(m Model, cmd string, args map[string]any) Model {
 				}
 			}
 		}
+	case cmd == "task.cancel" || cmd == "task.recurrence.edit":
+		// the focused card gets a task to act on
+		if r, ok := v.cur(); ok {
+			abs := filepath.Join(v.root, filepath.FromSlash(r.Path))
+			b, _ := os.ReadFile(abs)
+			text := string(b) + "\n- [ ] uma tarefa\n"
+			_ = os.WriteFile(abs, []byte(text), 0o644)
+			if v.details == nil {
+				v.details = map[string]*p2Detail{}
+			}
+			v.details[r.Path] = readP2Detail(text)
+		}
 	case cmd == "issue.parent" && argS(args, "action") == "clear", cmd == "project.fold":
 		for _, r := range v.shown() {
 			if (cmd == "project.fold" && r.Rollup != nil) || (cmd != "project.fold" && r.Parent != "") {
@@ -276,11 +361,11 @@ func btoi(b bool) int {
 // kmWaitFor lets a command that writes finish before the check; the
 // others (timers) answer after the usual short wait.
 func kmWaitFor(c kmCase) func() {
-	if c.Context != "projects2" || c.expect.Command == nil {
+	if (c.Context != "projects2" && c.Context != "panel") || c.expect.Command == nil {
 		return func() {}
 	}
 	switch *c.expect.Command {
-	case "board.card.move", "project.item.toggle", "issue.parent", "history.undo", "history.redo", "project.date.shift", "project.item.yank":
+	case "board.card.move", "project.item.toggle", "card.advance", "task.cancel", "task.cycle", "comment.resolve.toggle", "comment.send", "issue.parent", "history.undo", "history.redo", "project.date.shift", "project.item.yank":
 		old := kmDrainWait
 		kmDrainWait = 400 * time.Millisecond
 		return func() { kmDrainWait = old }

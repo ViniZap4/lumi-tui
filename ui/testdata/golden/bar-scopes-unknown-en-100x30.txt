@@ -1,0 +1,30 @@
+ ◫ 005  this device ▫ ▾
+ ≡ notes                                                                                       lumi
+
+       ╭────────────────────────────────────────────────────────────────────────────────────╮
+       │ ›  :  xyz▏                                                                         │
+       │ ────────────────────────────────────────────────────────────────────────────────   │
+       │   No scope «xyz»                                                                   │
+       │ :      Project  :projeto  proj project                                             │
+       │ :      Issue  :issue  issues tarefa                                                │
+       │ :      Book  :livro  book vault                                                    │
+       │ :      Note  :nota  note notas                                                 5   │
+       │ :      Panes  :paineis  panes layout janela                                        │
+       │ :      Theme  :tema  theme cor                                                12   │
+       │ :      Account  :conta  account login                                              │
+       │ :      Agenda  :agenda  calendario hoje daily                                      │
+       │ :      Template  :modelo  template                                                 │
+       │ :      Settings  :config  settings ajustes                                         │
+       │ :      Help  :ajuda  help                                                          │
+       │ ────────────────────────────────────────────────────────────────────────────────   │
+       │ Tab ↵ enter   ⌫ leave   Esc close                                       11 of 11   │
+       ╰────────────────────────────────────────────────────────────────────────────────────╯
+
+
+
+
+
+
+
+ ↑ ↓ ⌃n ⌃p select   ⏎ run   Esc close   : / " scopes / paths / text   Tab complete   ⌫ leave scope
+ PALETTE                                                                                      local

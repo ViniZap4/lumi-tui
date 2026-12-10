@@ -107,7 +107,7 @@ func (m Model) updateFloatExplorer(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m.updateCtxMenuKey(msg.String())
 	}
 	key := msg.String()
-	busy := m.filterTyping || m.showInput || m.showConfirm || m.showNav || m.treePrefix != "" || m.count != ""
+	busy := m.fsPick != nil || m.filterTyping || m.showInput || m.showConfirm || m.showNav || m.treePrefix != "" || m.count != ""
 	if !busy {
 		switch key {
 		case "esc":

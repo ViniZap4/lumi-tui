@@ -1,5 +1,5 @@
  ◫ 001  este aparelho ▫ ▾
- ≡ notas  ▤ App                                                                             projeto
+ ≡ notas  P App                                                                             projeto
  1 Projeto  2 Backlog  3 Sprint  4 Roadmap  5 Issues  6 Relatórios
  APP · App
  issues 1 abertas · 0 concluídas · backlog 1
@@ -27,4 +27,4 @@
 
 
  j k mover   ⏎ o abrir   x concluir   a nova issue   1–6 abas   ]v [v aba   ⏎ o abrir   q nota   …
- PROJETO  ▤ ~/project.md                                                                      local
+ PROJETO  P ~/project.md                                                                      local

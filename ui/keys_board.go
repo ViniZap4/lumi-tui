@@ -158,9 +158,13 @@ func (m Model) updateBoard(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m.boardStatusPick(p, b)
 		case "gt":
 			m.notePrefix = ""
-			return m.boardToggle(p, b)
+			return m.cardAdvance(p, b)
 		case "gg":
 			m.notePrefix = ""
+			if l := p.flow(b); l != nil {
+				p.flowVertical(b, l, -1, true)
+				return m, nil
+			}
 			p.bcard = 0
 			return m, nil
 		case "gh":
@@ -171,9 +175,9 @@ func (m Model) updateBoard(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m.boardFold(p, b)
 		}
 	}
-	if p.binput == "" {
-		if dir, ok := boardShiftArrow[key]; ok && m.notePrefix == "" {
-			return m.boardMove(p, b, dir)
+	if p.binput == "" && m.notePrefix == "" && !p.bconfirm && p.bpending == "" {
+		if mm, cmd, ok := m.boardSharedKey(p, b, key); ok {
+			return mm, cmd
 		}
 	}
 	if !p.bedit && p.binput != "filter" {
@@ -269,35 +273,7 @@ func (m Model) updateBoard(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	ncol := len(b.Columns)
-	vis := visibleCards(b, p.bcol, p.bfilter)
 	switch key {
-	case "h", "left":
-		p.boardColumn(b, -1)
-		return m, nil
-	case "l", "right":
-		p.boardColumn(b, 1)
-		return m, nil
-	case "j", "down":
-		if p.bcard < len(vis)-1 {
-			p.bcard++
-		}
-		return m, nil
-	case "k", "up":
-		if p.bcard > 0 {
-			p.bcard--
-		}
-		return m, nil
-	case "G":
-		p.bcard = max(0, len(vis)-1)
-		return m, nil
-	case "H":
-		return m.boardMove(p, b, "left")
-	case "L":
-		return m.boardMove(p, b, "right")
-	case "J":
-		return m.boardMove(p, b, "down")
-	case "K":
-		return m.boardMove(p, b, "up")
 	case "a", "o", "O":
 		if ncol == 0 {
 			m.statusMsg = i18n.T(i18n.BoardCreateLaneFirst)
@@ -333,8 +309,6 @@ func (m Model) updateBoard(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			p.binput, p.bvalue = "edit", b.Columns[p.bcol].Cards[ci].Title
 		}
 		return m, nil
-	case "x":
-		return m.boardToggle(p, b)
 	case "d":
 		p.bpending = "d"
 		return m, nil
@@ -349,16 +323,6 @@ func (m Model) updateBoard(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		// Esc / q with nothing pending: back to Reading
 		p.bedit = false
 		m.statusMsg = i18n.T(i18n.BoardViewIs, p.modeLabel())
-		return m, nil
-	case "u", "ctrl+r":
-		// undo / redo the last board change (the buffer keeps the history)
-		before := p.buf.eng.Gen()
-		p.buf.eng.Feed(key)
-		if p.buf.eng.Gen() != before {
-			m.statusMsg = i18n.T(map[string]i18n.Key{"u": i18n.BoardUndone, "ctrl+r": i18n.BoardRedone}[key])
-			return m, m.saveBuffer(p.buf)
-		}
-		m.statusMsg = i18n.T(map[string]i18n.Key{"u": i18n.BoardNothingUndo, "ctrl+r": i18n.BoardNothingRedo}[key])
 		return m, nil
 	}
 	if mm, cmd, ok := m.commonNoteKey(key); ok {
@@ -427,31 +391,11 @@ func (m Model) updateBoardReading(p *notePane, b *kanban.Board, key string) (tea
 		}
 		return m, nil
 	}
-	vis := visibleCards(b, p.bcol, p.bfilter)
 	ncol := len(b.Columns)
 	switch key {
-	case "h", "left":
-		p.boardColumn(b, -1)
-		return m, nil
-	case "l", "right":
-		p.boardColumn(b, 1)
-		return m, nil
-	case "j", "down":
-		if p.bcard < len(vis)-1 {
-			p.bcard++
-		}
-		return m, nil
-	case "k", "up":
-		if p.bcard > 0 {
-			p.bcard--
-		}
-		return m, nil
-	case "tab", "shift+tab":
-		// next / previous card across columns
-		d := 1
-		if key == "shift+tab" {
-			d = -1
-		}
+	case "shift+tab":
+		// previous card across columns (Tab is the panel, §12)
+		d := -1
 		c, i := p.bcol, p.bcard+d
 		for n := 0; n <= ncol; n++ {
 			cv := visibleCards(b, c, p.bfilter)
@@ -470,21 +414,11 @@ func (m Model) updateBoardReading(p *notePane, b *kanban.Board, key string) (tea
 			}
 		}
 		return m, nil
-	case "G":
-		p.bcard = max(0, len(vis)-1)
-		return m, nil
 	case "enter":
 		return m.boardPeek(p, b, true)
 	case "K":
+		// E17: no focused card, K is the hover (gh always is)
 		return m.boardPeek(p, b, false)
-	case "x":
-		return m.boardToggle(p, b)
-	case "H":
-		return m.boardMove(p, b, "left")
-	case "L":
-		return m.boardMove(p, b, "right")
-	case "J":
-		return m.boardMove(p, b, "down")
 	case "i", "e":
 		p.bedit = true
 		m.statusMsg = i18n.T(i18n.BoardViewEscBack, p.modeLabel())
@@ -500,10 +434,6 @@ func (m Model) updateBoardReading(p *notePane, b *kanban.Board, key string) (tea
 	case "o":
 		// the card's link (the issue note on a project board) in a vsplit
 		return m.openCardLink(p, b, "vsplit")
-	case "u":
-		// E8: u is not undo in Reading; say where undo lives
-		m.statusMsg = i18n.T(i18n.BoardUndoInEdit)
-		return m, nil
 	case "a", "A", "d", "D", "O", "r", "<", ">":
 		// Space is the leader in Reading too (SPEC-KEYMAP §3.1)
 		m.statusMsg = i18n.T(readOnlyHint)

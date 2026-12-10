@@ -326,6 +326,7 @@ func TestKanbanReadingNeverWrites(t *testing.T) {
 		t.Fatalf("Reading changed the board:\n%s", after)
 	}
 	// the explicit gestures: x toggles, L / H move (one op each)
+	m = keys(t, m, "esc") // Tab opened the card panel
 	m.ws.focus.bcol, m.ws.focus.bcard = 0, 1
 	m = keys(t, m, "x")
 	if after, _ := os.ReadFile(path); !strings.Contains(string(after), "- [x] beta") {
@@ -343,11 +344,11 @@ func TestKanbanReadingNeverWrites(t *testing.T) {
 	if m.ws.focus.bedit || m.ws.focus.binput != "" {
 		t.Fatal("still Reading, no prompt")
 	}
-	// links on the focused card: K card, ⏎ follows
+	// links on the focused card: gh card (K moves a focused card, E17), ⏎ follows
 	m.ws.focus.bcol, m.ws.focus.bcard = 0, 0
-	m = keys(t, m, "K")
+	m = keys(t, m, "g", "h")
 	if m.hover == nil || m.hover.note == nil || m.hover.note.Title != "Two" {
-		t.Fatal("K on a card link")
+		t.Fatal("gh on a card link")
 	}
 	m = keys(t, m, "esc", "ctrl+w", "f")
 	if len(m.ws.leaves()) != 2 || m.ws.focus.buf.note.Title != "Two" {

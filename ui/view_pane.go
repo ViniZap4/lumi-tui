@@ -201,8 +201,7 @@ func (m Model) renderPane(p *notePane, w, h int, origin bool) []string {
 			ts = ts.Foreground(t.Accent) // just opened from the explorer
 		}
 	}
-	k := kindOf(p.buf.path)
-	left := kindStyle(k).Render(" "+k.glyph()) + ts.Render(" "+truncate(title, max(4, w-lipgloss.Width(right)-8-notesButtonWidth))) + lipgloss.NewStyle().Foreground(t.Warning).Render(marks)
+	left := " " + kindIcon(styleOfPath(p.buf.path, false)) + ts.Render(" "+truncate(title, max(4, w-lipgloss.Width(right)-8-notesButtonWidth))) + lipgloss.NewStyle().Foreground(t.Warning).Render(marks)
 	if len(p.buf.note.Tags) > 0 && w > 70 {
 		var tags []string
 		for _, tg := range p.buf.note.Tags {

@@ -19,6 +19,6 @@
                                          │
                                          │
                                          │
- leitura · ⏎ K detalhes · H L J move · x conclui · i edita                                      2/2
- h l coluna   j k Tab cartão   ⏎ K detalhes / link   H L J mover cartão   x concluir   …
+ leitura · ⏎ detalhes · H L J K move · x avança · Tab painel · i edita                          2/2
+ h l coluna   j k cartão   ⏎ gh detalhes / link   H L J K mover cartão   x avançar tarefa   …
  LEITURA  ▥ ~/board.md                                                                        local

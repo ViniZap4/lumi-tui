@@ -1,0 +1,30 @@
+ ◫ 001  este aparelho ▫ ▾
+ ≡ n╭──────────────────────────────────────────────────────────────────────────────────────────╮umi
+    │ ›  :projeto  ▏                                                                           │
+    │ ──────────────────────────────────────────────────────────────────────────────────────   │
+    │ cmd    Projeto        ␣Pp :projeto │                                                     │
+    │ cmd    Backlog        ␣Pb :backlog │                                                     │
+    │ cmd    Planejar sprint         ␣Pl │                                                     │
+    │ cmd    Sprint          ␣Ps :sprint │                                                     │
+    │ cmd    Roadmap        ␣Pr :roadmap │                                                     │
+    │ cmd    Issues          ␣Pi :issues │                                                     │
+    │ cmd    Relatórios  ␣Pg :relatorios │                                                     │
+    │ cmd    Novo projeto            ␣np │                                                     │
+    │ cmd    Novo sprint             ␣ns │                                                     │
+    │ cmd    Novo marco              ␣nm │                                                     │
+    │ cmd    Novo épico              ␣ne │                                                     │
+    │ P      Lumi               Projetos │                                                     │
+    │                                    │                                                     │
+    │                                    │                                                     │
+    │                                    │                                                     │
+    │                                    │                                                     │
+    │                                    │                                                     │
+    │                                    │                                                     │
+    │                                    │                                                     │
+    │                                    │                                                     │
+    │ ──────────────────────────────────────────────────────────────────────────────────────   │
+    │ ↵ executar   ⌫ voltar aos escopos   ⌃d/u prévia                               12 de 12   │
+    ╰──────────────────────────────────────────────────────────────────────────────────────────╯
+
+ ↑ ↓ ⌃n ⌃p selecionar   ⏎ executar   Esc fechar   : / " escopos / caminhos / texto   …
+ PALETA                                                                                       local

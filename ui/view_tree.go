@@ -256,7 +256,7 @@ func (m Model) renderParentCol(width, height int) string {
 		if it.IsFolder {
 			name += "/"
 		} else {
-			name = itemKind(it).glyph() + " " + name
+			name = iconFor(styleOfItem(it)) + " " + name
 		}
 		prefix := "  "
 		if isCurrent {
@@ -305,8 +305,9 @@ func (m Model) renderCenterCol(width, height int) string {
 
 	// Reserve one row at the bottom for the position indicator (only
 	// rendered when the list overflows the viewport).
-	overflow := len(m.items) > height-1
-	rowsForList := height - 1
+	pick := m.folderPickLines(max(4, width-1))
+	overflow := len(m.items)+len(pick) > height-1
+	rowsForList := height - 1 - len(pick)
 	if overflow {
 		rowsForList--
 	}
@@ -334,6 +335,12 @@ func (m Model) renderCenterCol(width, height int) string {
 		item := m.items[i]
 		s.WriteString(m.renderCenterRow(item, innerWidth, i == m.cursor, dups[i]))
 		s.WriteByte('\n')
+		if i == m.cursor {
+			for _, l := range pick {
+				s.WriteString(l)
+				s.WriteByte('\n')
+			}
+		}
 	}
 
 	if len(m.items) == 0 {
@@ -384,21 +391,25 @@ func (m Model) renderCenterRow(item Item, innerWidth int, selected, dup bool) st
 	if selected {
 		mark = ">"
 	}
-	glyph := "▸"
-	if iconsExplicit() {
-		glyph = iconGlyph("folder")
-	}
-	if !item.IsFolder {
-		glyph = itemKind(item).glyph()
-		if id := rowIconID(item.Path); id != "" && iconsExplicit() {
-			glyph = iconGlyph(id)
-		}
-	}
+	// The icon cell carries the kind (shape) and its tone (SPEC-CORES-TIPOS
+	// §6); the name stays ink. A selected row keeps the plain glyph: the
+	// tone would not hold contrast on the highlight (§9).
+	kst := styleOfItem(item)
+	glyph := iconFor(kst)
 	prefix := " " + mark + glyph + " "
 
 	row := prefix + name + suffix
 	if actions != "" {
 		row = padRight(row, innerWidth+1-lipgloss.Width(actions)) + actions
+	}
+	if !selected {
+		text := lipgloss.NewStyle().Foreground(theme.Current.Text)
+		body := name + suffix
+		if actions != "" {
+			body = padRight(body, innerWidth+1-lipgloss.Width(actions)-lipgloss.Width(prefix)) + actions
+		}
+		line := text.Render(" "+mark) + kindIcon(kst) + text.Render(" "+body)
+		return padVisual(line, innerWidth+1)
 	}
 
 	switch {
@@ -504,7 +515,7 @@ func (m Model) renderFolderPreview(item Item, width, height, innerWidth int) str
 		if count >= maxPreview {
 			break
 		}
-		name := truncate(kindOf(p).glyph()+" "+m.vc.noteTitle(item.Path, p), innerWidth-2)
+		name := truncate(iconFor(styleOfPath(p, false))+" "+m.vc.noteTitle(item.Path, p), innerWidth-2)
 		s.WriteString(lipgloss.NewStyle().
 			Foreground(theme.Current.TextDim).
 			Render("  " + name))
@@ -525,8 +536,7 @@ func (m Model) renderNotePreview(item Item, width, height, innerWidth int) strin
 	var s strings.Builder
 
 	// Title — bold + accent, with the kind glyph.
-	k := itemKind(item)
-	title := truncate(k.glyph()+" "+item.Note.Title, innerWidth)
+	title := truncate(iconFor(styleOfItem(item))+" "+item.Note.Title, innerWidth)
 	s.WriteString(lipgloss.NewStyle().
 		Foreground(primaryColor).
 		Bold(true).

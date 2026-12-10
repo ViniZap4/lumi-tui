@@ -3,19 +3,17 @@ package ui
 import (
 	"io/fs"
 	"path/filepath"
-	"sort"
 	"strconv"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
 	"github.com/vinizap/lumi/tui-client/filesystem"
 	"github.com/vinizap/lumi/tui-client/i18n"
-	"github.com/vinizap/lumi/tui-client/theme"
 )
 
-// Command palette (`space`, or `:` for commands only): fuzzy over
-// commands, books and every note of the book. Enter runs the pick.
+// Command palette (`Space Space`; `Space ;` for commands only): fuzzy
+// over commands, books and every note of the book. Enter runs the pick.
+// The prefix grammar, scopes, paths and full-text search live in bar.go.
 
 type paletteKind int
 
@@ -24,6 +22,12 @@ const (
 	palBook
 	palNote
 	palSetting // "Ajustes: <label>" (SPEC-SETTINGS §7.9)
+	// the smart command bar (bar.go)
+	palScope    // a scope row of `:`
+	palFolder   // a folder row of `/`
+	palHit      // a full-text hit of `"`
+	palTheme    // a theme of the `tema` scope
+	palJumpText // "Buscar «x» no texto" (§14.2)
 )
 
 type paletteEntry struct {
@@ -35,6 +39,11 @@ type paletteEntry struct {
 	keys   string // shortcut shown at the right (commands)
 	id     string // command id / book index / note path
 	score  int
+	// bar rows: rel the book-relative path (`/`), line/text/ranges a hit
+	rel    string
+	line   int
+	text   string
+	ranges [][2]int
 }
 
 // paletteCommands is the command list (ids run by runCommand).
@@ -63,6 +72,7 @@ var paletteCommands = []paletteEntry{
 	{kind: palCommand, lk: i18n.PalCreate, keys: "a", id: "create"},
 	{kind: palCommand, lk: i18n.PalRename, keys: "r", id: "rename"},
 	{kind: palCommand, lk: i18n.PalDelete, keys: "d", id: "delete"},
+	{kind: palCommand, lk: i18n.PalFolderStyle, detail: "folder style estilo pasta cor ícone", keys: "s", id: "folder-style"},
 	{kind: palCommand, lk: i18n.PalEdit, keys: "e i", id: "edit"},
 	{kind: palCommand, lk: i18n.PalEditOther, keys: "E", id: "edit-other"},
 	{kind: palCommand, lk: i18n.PalViewReader, keys: ":reader", id: "view-reader"},
@@ -119,114 +129,6 @@ func collectNotes(root string) []paletteEntry {
 	return out
 }
 
-// paletteResults ranks every entry against the query. A query starting
-// with ":" lists commands only.
-func (m Model) paletteResults() []paletteEntry {
-	q := m.paletteQuery
-	cmdsOnly := strings.HasPrefix(q, ":")
-	q = strings.TrimSpace(strings.TrimPrefix(q, ":"))
-	var all []paletteEntry
-	for _, c := range paletteCommands {
-		c.label = i18n.T(c.lk)
-		// the other language's label stays searchable
-		c.alt = i18n.TIn(i18n.PtBR, c.lk)
-		if i18n.IsPT() {
-			c.alt = i18n.TIn(i18n.En, c.lk)
-		}
-		all = append(all, c)
-	}
-	if !cmdsOnly {
-		if m.bookMgr != nil {
-			for i, b := range m.bookMgr.Registry() {
-				all = append(all, paletteEntry{kind: palBook, label: b.Name, detail: i18n.T(i18n.PalTagBook), id: strconv.Itoa(i)})
-			}
-		}
-		all = append(all, m.paletteNotes...)
-		all = append(all, m.paletteSettings...)
-	}
-	var out []paletteEntry
-	for _, e := range all {
-		s := fuzzyScore(q, e.label)
-		if d := fuzzyScore(q, e.detail+"/"+e.label); d-5 > s {
-			s = d - 5
-		}
-		if e.alt != "" {
-			if a := fuzzyScore(q, e.alt); a-5 > s {
-				s = a - 5
-			}
-		}
-		if s < 0 {
-			continue
-		}
-		e.score = s
-		out = append(out, e)
-	}
-	if q != "" {
-		sort.SliceStable(out, func(i, j int) bool { return out[i].score > out[j].score })
-	}
-	if len(out) > 200 {
-		out = out[:200]
-	}
-	return out
-}
-
-func (m *Model) openPalette(prefix string) {
-	m.showPalette = true
-	m.paletteQuery = prefix
-	m.paletteCursor = 0
-	m.paletteSettings = m.settingsPaletteEntries()
-	if prefix == "" {
-		m.paletteNotes = collectNotes(m.rootDir)
-	}
-}
-
-func (m Model) updatePalette(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	res := m.paletteResults()
-	switch msg.String() {
-	case "esc", "ctrl+c":
-		m.showPalette = false
-		return m, nil
-	case "down", "ctrl+n", "ctrl+j", "tab":
-		if len(res) > 0 {
-			m.paletteCursor = (m.paletteCursor + 1) % len(res)
-		}
-		return m, nil
-	case "up", "ctrl+p", "ctrl+k", "shift+tab":
-		if len(res) > 0 {
-			m.paletteCursor = (m.paletteCursor - 1 + len(res)) % len(res)
-		}
-		return m, nil
-	case "enter":
-		m.showPalette = false
-		if m.paletteCursor >= len(res) {
-			return m, nil
-		}
-		return m.runPaletteEntry(res[m.paletteCursor])
-	}
-	if v, ok := editLine(m.paletteQuery, msg); ok {
-		if v == m.paletteQuery {
-			return m, nil
-		}
-		if strings.HasPrefix(m.paletteQuery, ":") && !strings.HasPrefix(v, ":") && m.paletteNotes == nil {
-			m.paletteNotes = collectNotes(m.rootDir)
-		}
-		// `Space ;`: a leading ";" turns the palette into lumi's command
-		// line (":" is vim only, owner 2026-12-01).
-		if m.paletteQuery == "" && v == ";" {
-			v = ":"
-		}
-		// The Space leader tree (SPEC-KEYMAP §3.1): a fresh query that is
-		// exactly a sequence runs it (`Space g h` → Início).
-		if id, ok := leaderSequences[v]; ok {
-			m.showPalette = false
-			return m.runCommand(id)
-		}
-		m.paletteQuery = v
-		m.paletteCursor = 0
-	}
-	return m, nil
-}
-
 func (m Model) runPaletteEntry(e paletteEntry) (tea.Model, tea.Cmd) {
 	switch e.kind {
 	case palBook:
@@ -234,6 +136,12 @@ func (m Model) runPaletteEntry(e paletteEntry) (tea.Model, tea.Cmd) {
 		return m.switchToBook(i)
 	case palSetting:
 		return m.runSettingEntry(strings.TrimPrefix(e.id, "set:"))
+	case palFolder:
+		return m.barOpenFolder(e.id)
+	case palHit:
+		return m.barOpenNote(e.id, e.line, "")
+	case palTheme:
+		return m.barApplyTheme(e.id)
 	case palNote:
 		dir := filepath.Dir(e.id)
 		cmd := m.navigateTo(dir, 0)
@@ -248,65 +156,4 @@ func (m Model) runPaletteEntry(e paletteEntry) (tea.Model, tea.Cmd) {
 		return m, tea.Batch(cmd, m.shapeCmd())
 	}
 	return m.runCommand(e.id)
-}
-
-func (m Model) renderPalette() string {
-	t := theme.Current
-	width := min(m.width-4, 84)
-	if width < 20 {
-		width = m.width
-	}
-	inner := width - 4
-	res := m.paletteResults()
-	prompt := lipgloss.NewStyle().Foreground(t.Primary).Bold(true).Render("› ")
-	q := lipgloss.NewStyle().Foreground(t.Text).Render(m.paletteQuery) + lipgloss.NewStyle().Foreground(t.Accent).Render("▏")
-	var s strings.Builder
-	s.WriteString(prompt + q + "\n")
-	s.WriteString(lipgloss.NewStyle().Foreground(t.Separator).Render(strings.Repeat("─", inner)) + "\n")
-	rows := max(3, min(14, m.height-10))
-	start := 0
-	if m.paletteCursor >= rows {
-		start = m.paletteCursor - rows + 1
-	}
-	tagW := 4
-	for _, k := range []i18n.Key{i18n.PalTagCmd, i18n.PalTagBook, i18n.PalTagNote, i18n.PalTagSet} {
-		tagW = max(tagW, lipgloss.Width(i18n.T(k)))
-	}
-	if len(res) == 0 {
-		s.WriteString(lipgloss.NewStyle().Foreground(t.TextDim).Render("  " + i18n.T(i18n.PalNothing)))
-	}
-	for i := start; i < len(res) && i < start+rows; i++ {
-		e := res[i]
-		tag := padRight(i18n.T(map[paletteKind]i18n.Key{palCommand: i18n.PalTagCmd, palBook: i18n.PalTagBook, palNote: i18n.PalTagNote, palSetting: i18n.PalTagSet}[e.kind]), tagW)
-		if e.kind == palNote {
-			tag = padRight(kindOf(e.id).glyph()+" ", tagW)
-		}
-		right := e.keys
-		if e.kind != palCommand {
-			right = e.detail
-			if right == "." {
-				right = ""
-			}
-		}
-		left := lipgloss.NewStyle().Foreground(t.TextDim).Render(tag) + "  " + e.label
-		lw := tagW + 2 + lipgloss.Width(e.label)
-		rw := lipgloss.Width(right)
-		var line string
-		if lw+rw+2 <= inner {
-			line = left + strings.Repeat(" ", inner-lw-rw) + lipgloss.NewStyle().Foreground(t.TextDim).Render(right)
-		} else {
-			line = truncate(stripAnsi(left), inner)
-		}
-		if i == m.paletteCursor {
-			line = lipgloss.NewStyle().Background(t.SelectedBg).Reverse(mono).Foreground(t.Text).Bold(true).Render(padRight(stripAnsi(line), inner))
-		}
-		s.WriteString(line + "\n")
-	}
-	box := lipgloss.NewStyle().
-		Border(lipgloss.RoundedBorder()).
-		BorderForeground(t.Border).
-		Padding(0, 1).
-		Width(width).
-		Render(strings.TrimRight(s.String(), "\n"))
-	return box
 }

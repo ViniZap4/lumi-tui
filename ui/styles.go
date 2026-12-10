@@ -122,7 +122,7 @@ func keepAttributesWithoutColour() {
 // monochrome is t with every colour unset (the terminal's own).
 func monochrome(t theme.Theme) theme.Theme {
 	for _, c := range []*lipgloss.Color{&t.Primary, &t.Secondary, &t.Accent, &t.Muted, &t.Background, &t.SelectedBg,
-		&t.OverlayBg, &t.Text, &t.TextDim, &t.Border, &t.Separator, &t.Error, &t.Warning, &t.Info} {
+		&t.OverlayBg, &t.Text, &t.TextDim, &t.Border, &t.Separator, &t.Error, &t.Warning, &t.Info, &t.Success} {
 		*c = ""
 	}
 	t.LogoColors = [6]lipgloss.Color{}

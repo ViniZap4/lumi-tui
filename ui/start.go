@@ -93,9 +93,23 @@ type HomeServices struct {
 	// ProjectsInfo is the book's projects.model (1 or 2) and its issue
 	// status and type registries (nil: the defaults).
 	ProjectsInfo func(bookID, root string) (int, []ops.IssueStatus, []ops.IssueType)
+	// FlowPolicy is the book's issues.flow_policy (SPEC-QUADRO-VIVO §4.1:
+	// free, confirm or block; "" = free). Nil = free.
+	FlowPolicy func(bookID, root string) string
+	// CommentAuthor is the name local comments are signed with
+	// (comments.author, else the login name; SPEC-QUADRO-VIVO §10.2).
+	CommentAuthor func() string
+	// ProjectFolders are the root folders the explorer hides in a model 2
+	// book unless books.explorer.show-project-folders (nil = none).
+	ProjectFolders func(bookID, root string) []string
 	// Undo reverts a changeset and returns the id that redoes it.
 	Undo func(bookID, root, changeset string) (string, error)
 }
+
+// NoteArg names the note of a note-scope op sent through ProjectOp
+// (comment.*, task.setStatus on an issue note): a book-relative path the
+// host strips before the op runs.
+const NoteArg = "@note"
 
 // Services is set once by main before the program starts.
 var Services HomeServices
@@ -1015,6 +1029,8 @@ func (m *Model) rememberRecent(abs string) {
 // Recentes (LGPD: nothing of that account stays listed here).
 func ClearRecentsForAccount(username, server string) {
 	_ = recents.ClearAccount(username + "@" + books.Host(server))
+	// the command bar's full-text cache goes too (SPEC-COMMAND-BAR §11)
+	forgetBarDocs()
 }
 
 // shortDayMonth is a YYYY-MM-DD date as "04/12" (pt-BR) / "12/04" (en);

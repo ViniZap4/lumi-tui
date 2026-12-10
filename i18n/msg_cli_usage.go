@@ -747,7 +747,11 @@ Uso:
   lumi project list|status|create …      projetos: status, velocidade, marcos, épicos
   lumi milestone|epic create <livro>/<projeto> <nome> …   marcos e épicos
   lumi issue create|set|list …           issues (notas KEY-n com um cartão no quadro)
+  lumi issue flow <livro>                o fluxo do Quadro: passos, etapas empilhadas, voltas, política
+  lumi comment list|add|reply|resolve|reopen <livro>/<nota> …   comentários na nota ([!comment])
+  lumi links convert <livro> --frontmatter [--dry-run]   referências do frontmatter viram caminhos
   lumi roadmap <livro>/<projeto>         linha do tempo em texto: sprints, marcos, épicos
+  lumi book folder-style <livro>/<pasta> [--tone t] [--icon i] [--inherit=false] | --clear   cor e ícone da pasta (alias: lumi folder style)
   lumi task status <livro>/<nota> <status> [--match T]    marcadores de tarefa [/] [-] [x!] … (lumi task statuses)
   lumi help op [<nome>]                  operações, argumentos e códigos de saída
   lumi mcp [--read-only] [--book B]      servidor MCP no stdio (claude mcp add lumi -- lumi mcp)
@@ -792,7 +796,11 @@ Usage:
   lumi project list|status|create …      projects: status, velocity, milestones, epics
   lumi milestone|epic create <book>/<project> <name> …   milestones and epics
   lumi issue create|set|list …           issues (KEY-n notes with a card on the board)
+  lumi issue flow <book>                 the Quadro's flow: steps, stacked stages, returns, policy
+  lumi comment list|add|reply|resolve|reopen <book>/<note> …   comments in the note ([!comment])
+  lumi links convert <book> --frontmatter [--dry-run]   frontmatter references become paths
   lumi roadmap <book>/<project>          text timeline: sprints, milestones, epics
+  lumi book folder-style <book>/<folder> [--tone t] [--icon i] [--inherit=false] | --clear   folder colour and icon (alias: lumi folder style)
   lumi task status <book>/<note> <status> [--match T]    task markers [/] [-] [x!] … (lumi task statuses)
   lumi help op [<name>]                  operations, arguments and exit codes
   lumi mcp [--read-only] [--book B]      MCP server on stdio (claude mcp add lumi -- lumi mcp)

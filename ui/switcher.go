@@ -817,14 +817,23 @@ func (m Model) switcherLine(r swRow, groups []shelfGroup, reg []books.Book, w in
 	rw := lipgloss.Width(rs)
 	nameW := max(4, w-rw-6)
 	if r.sel == bk.cursor && !bk.hints {
-		plain := " › " + m.syncGlyphPlain(st) + " " + truncate(b.Name, nameW)
+		label := b.Name
+		if iconsExplicit() {
+			label = bookIconCell(b) + label
+		}
+		plain := " › " + m.syncGlyphPlain(st) + " " + truncate(label, nameW)
 		return selectRow(padVisual(cutVisual(plain, 0, w-rw), w-rw)+rs, w)
 	}
 	mark := "   "
 	if lab := m.switcherHintLabel(r.sel); lab != "" {
 		mark = " " + lab + strings.Repeat(" ", max(0, 2-lipgloss.Width(stripAnsi(lab))))
 	}
-	left := mark + m.syncGlyph(st) + " " + lipgloss.NewStyle().Foreground(t.Text).Render(truncate(b.Name, nameW))
+	name := truncate(b.Name, nameW)
+	if iconsExplicit() {
+		// the book kind icon (SPEC-CORES-TIPOS §4/§6): books are ink
+		name = truncate(bookIconCell(b)+b.Name, nameW)
+	}
+	left := mark + m.syncGlyph(st) + " " + lipgloss.NewStyle().Foreground(t.Text).Render(name)
 	var styled []string
 	for i, p := range parts {
 		st := dim
@@ -884,4 +893,12 @@ func (m Model) switcherMouse(x, y int, wheel int, press bool) (tea.Model, tea.Cm
 	}
 	bk.cursor = rows[i].sel
 	return m.switcherOpen()
+}
+
+// bookIconCell is the 2-cell kind icon of a book (book / book.bound).
+func bookIconCell(b books.Book) string {
+	if b.IsBound() {
+		return iconCells("book.bound")
+	}
+	return iconCells("book")
 }

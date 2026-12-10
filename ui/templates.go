@@ -245,7 +245,7 @@ func (m Model) templateInsert(buf *noteBuffer, tpl string, at vim.Pos, atCaret b
 	h2, b2, _ := filesystem.ReadRaw(buf.path)
 	buf.eng.SetText(b2) // one undo step
 	buf.savedBody, buf.savedGen = b2, buf.eng.Gen()
-	buf.meta = ops.ReadFrontmatter(next)
+	buf.meta = bufferMeta(h2, b2)
 	if n, err := filesystem.ReadNote(buf.path); err == nil {
 		buf.note = n
 	}
@@ -478,6 +478,62 @@ func (m Model) templateCommand(id string) (Model, tea.Cmd, bool) {
 	case "task:status":
 		mm, cmd := m.editorStatusPick()
 		return mm, cmd, true
+	case "task:cancel":
+		if v := m.focusedP2(); v != nil {
+			mm, cmd := m.p2CancelTask(v)
+			return mm, cmd, true
+		}
+		mm, cmd := m.editorTaskCancel()
+		return mm, cmd, true
+	case "task:recurrence":
+		if v := m.focusedP2(); v != nil {
+			mm, cmd := m.p2Recurrence(v)
+			return mm, cmd, true
+		}
+		if bp, ok := m.focusBoardCard(); ok {
+			mm, cmd := m.boardRecurrence(bp)
+			return mm, cmd, true
+		}
+		mm, cmd := m.editorRecurrence()
+		return mm, cmd, true
 	}
 	return m, nil, false
+}
+
+// editorTaskCancel is `Space t c` (and X in the reader): the task on the
+// line becomes cancelled, or to-do when it was (SPEC-QUADRO-VIVO §9.2);
+// the modifier stays.
+func (m Model) editorTaskCancel() (Model, tea.Cmd) {
+	p, ok := m.focusMarkdown()
+	if !ok {
+		return m, nil
+	}
+	l, ok := m.focusTaskLine(p)
+	if !ok {
+		m.statusMsg = i18n.T(i18n.TplNoTask)
+		return m, nil
+	}
+	buf := p.buf
+	lines := strings.Split(buf.eng.Text(), "\n")
+	sym, mod := "", ""
+	if l < len(lines) {
+		if loc := reTask.FindStringSubmatch(lines[l]); loc != nil {
+			sym, mod = loc[2], loc[3]
+		}
+	}
+	if sym == "" {
+		m.statusMsg = i18n.T(i18n.TplNoTask)
+		return m, nil
+	}
+	to := cancelTarget(sym)
+	next, ok := planSetStatus(buf.eng.Text(), l, buf.meta, to, mod)
+	if !ok {
+		m.statusMsg = i18n.T(i18n.TplNoStatus)
+		return m, nil
+	}
+	at := buf.eng.Cursor()
+	buf.eng.SetText(next)
+	buf.eng.SetCursor(at)
+	m.statusMsg = i18n.T(i18n.TplStatusSet, statusSet.Of(to).Name)
+	return m, m.saveBuffer(buf)
 }

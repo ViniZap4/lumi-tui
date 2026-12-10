@@ -1,6 +1,10 @@
 package theme
 
-import "github.com/charmbracelet/lipgloss"
+import (
+	"strings"
+
+	"github.com/charmbracelet/lipgloss"
+)
 
 // Task status icons and tones (docs/SPEC-PROJECTS.md §2). A book's
 // status registry names an icon token and a tone token per status; the
@@ -46,15 +50,27 @@ func TaskGlyphs() []string {
 	return out
 }
 
-// Tone is the theme colour of a tone token (muted, primary, accent,
-// success, warning, danger, info; anything else is the text colour).
+// Tone is the theme colour of a tone token (docs/SPEC-CORES-TIPOS.md §2):
+// ink, muted, primary, secondary, accent, success, warning, danger, info,
+// their `-strong` variants (same hue until SPEC-THEMES derives a strong
+// one; callers add bold) and the palette slots 1–6. Anything else is the
+// text colour. `success` is the theme's Success slot (C3), ANSI green when
+// a custom theme leaves it unset; it is never Primary.
 func Tone(tone string) lipgloss.Color {
 	t := Current
+	if b, ok := strings.CutSuffix(tone, "-strong"); ok && b != "ink" && b != "muted" {
+		tone = b
+	}
 	switch tone {
 	case "muted":
 		return t.TextDim
-	case "primary", "success":
+	case "primary":
 		return t.Primary
+	case "success":
+		if t.Success == "" && t.Primary != "" {
+			return lipgloss.Color("2")
+		}
+		return t.Success
 	case "accent":
 		return t.Accent
 	case "warning":
@@ -65,6 +81,8 @@ func Tone(tone string) lipgloss.Color {
 		return t.Info
 	case "secondary":
 		return t.Secondary
+	case "1", "2", "3", "4", "5", "6":
+		return t.LogoColors[tone[0]-'1']
 	}
 	return t.Text
 }

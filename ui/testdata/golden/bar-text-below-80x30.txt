@@ -1,0 +1,30 @@
+ ◫ 004  este aparelho ▫ ▾
+ ╭────────────────────────────────────────────────────────────────────────────╮
+ │ ›  "  busca▏                                                               │
+ │ ────────────────────────────────────────────────────────────────────────   │
+ │ Diário:5  hoje falei da Busca com a equipe                                 │
+ │ Diário:6  busca, busca e busca                                             │
+ │ Diário:7  mais uma busca                                                   │
+ │ Corrigir a busca:2  title: Corrigir a busca                                │
+ │ Corrigir a busca:6  A busca no texto precisa de trecho e linha.            │
+ │ Lumi:9  O índice de busca fica em memória.                                 │
+ │                                                                            │
+ │                                                                            │
+ │                                                                            │
+ │                                                                            │
+ │ ┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄   │
+ │  Diário  Diario/dia.md                                                     │
+ │   1 ---                                                                    │
+ │   2 title: Diário                                                          │
+ │   3 ---                                                                    │
+ │   4                                                                        │
+ │ ▶ 5 hoje falei da Busca com a equipe                                       │
+ │   6 busca, busca e busca                                                   │
+ │   7 mais uma busca                                                         │
+ │   8 busca final                                                            │
+ │ ────────────────────────────────────────────────────────────────────────   │
+ │ ↵ abrir na linha   ⌃v ⌃s dividir   ⌃d/u prévia…  6 ocorrências · 3 notas   │
+ ╰────────────────────────────────────────────────────────────────────────────╯
+
+ ↑ ↓ ⌃n ⌃p selecionar   ⏎ executar   Esc fechar   Tab completar   …
+ PALETA                                                                   local

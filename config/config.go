@@ -30,12 +30,17 @@ type Config struct {
 	SearchType      string // "filename" or "content"
 
 	// Explorer (web/Apple parity)
-	ShowPreview bool // preview column (zp toggles it for the session)
-	ShowLegend  bool // one-line command legend above the status line
-	PaneNav     bool // Ctrl-h/j/k/l pane focus
-	Mouse       bool // click / wheel / double-click
-	ShowHidden  bool // dot files and folders in listings (`.`)
-	Zen         bool // Modo zen: no legend / status line at rest
+	ShowPreview   bool // preview column (zp toggles it for the session)
+	KindTones     bool // colours by kind (appearance.kind-tones)
+	LinkKindIcons bool // kind icon before internal links (appearance.link-kind-icons)
+	ShowLegend    bool // one-line command legend above the status line
+	PaneNav       bool // Ctrl-h/j/k/l pane focus
+	Mouse         bool // click / wheel / double-click
+	ShowHidden    bool // dot files and folders in listings (`.`)
+	// ShowProjectFolders lists Issues/Ciclos/Releases at a model 2
+	// book's root (hidden by default, SPEC-PROJECTS-V2 §3.5).
+	ShowProjectFolders bool
+	Zen                bool // Modo zen: no legend / status line at rest
 
 	// Notes (web/Apple parity, SPEC-PARTE2 §9)
 	DefaultEditor   string   // "internal" (built-in vim) | "external" ($VISUAL/$EDITOR or Editor)
@@ -58,6 +63,9 @@ type Config struct {
 	// "markdown" (default, `[Título](<rel/path.md>)`) or "wiki" (the
 	// shortest unambiguous `[[…]]`). Ops get it as ctx.link_style.
 	LinkFormat string
+	// CommentsAuthor is the name comments are signed with on local books
+	// (SPEC-QUADRO-VIVO §10.2, `comments.author`); empty = the OS login.
+	CommentsAuthor string
 	// OnLaunch is what `lumi` with no arguments opens (HOME.md, owner
 	// 2026-12-03): "home" (Início, default) or "last" (the book picker /
 	// last book and its last note, the older behaviour).
@@ -146,6 +154,8 @@ func Defaults() *Config {
 		SearchType:      "filename",
 		ShowPreview:     true,
 		ShowLegend:      true,
+		KindTones:       true,
+		LinkKindIcons:   true,
 		PaneNav:         true,
 		Mouse:           true,
 		DefaultEditor:   "internal",
@@ -266,6 +276,8 @@ func parseLegacy(cfg *Config, data string) map[string]string {
 			cfg.Mouse = value != "false"
 		case "show_hidden":
 			cfg.ShowHidden = value == "true"
+		case "show_project_folders":
+			cfg.ShowProjectFolders = value == "true"
 		case "zen":
 			cfg.Zen = value == "true"
 		case "default_editor":
@@ -308,6 +320,8 @@ func parseLegacy(cfg *Config, data string) map[string]string {
 			if value != "" {
 				cfg.BooksDir = value
 			}
+		case "comments.author", "comments_author":
+			cfg.CommentsAuthor = strings.Trim(value, `"'`)
 		case "link_format":
 			if value == LinkFormatMarkdown || value == LinkFormatWiki {
 				cfg.LinkFormat = value
@@ -444,6 +458,12 @@ project_display: %s
 		c.EscapeTimeoutMs, b(c.Vimrc), b(c.Autosave), c.AutosaveMs, b(c.ClipboardSync), b(c.ReduceMotion), c.webOrigins(),
 		orDefault(c.BooksDir, "~/lumi"), orDefault(c.LinkFormat, LinkFormatMarkdown), orDefault(c.OnLaunch, OnLaunchHome), orDefault(c.OnBookOpen, OnBookOpenRoot), orDefault(c.Language, LanguageAuto), orDefault(c.Icons, IconsAuto), c.projectDisplay())
 
+	if c.ShowProjectFolders {
+		content += "\n# List Issues, Ciclos and Releases at a model 2 book's root\nshow_project_folders: true\n"
+	}
+	if c.CommentsAuthor != "" {
+		content += "\n# The name comments are signed with on local books (empty = the login name)\ncomments.author: " + c.CommentsAuthor + "\n"
+	}
 	return os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte(content), 0644)
 }
 

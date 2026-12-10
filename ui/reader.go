@@ -99,7 +99,7 @@ func renderBodyT(c *proseCache, body, notePath string, width int, renderImages b
 		root = tr.m.rootDir
 	}
 	md, blocks := mediaPlaceholders(body, root, notePath, renderImages)
-	lines := strings.Split(strings.TrimRight(c.render(md, width), "\n"), "\n")
+	lines := strings.Split(strings.TrimRight(c.renderL(md, width, newLinkIconer(root, notePath)), "\n"), "\n")
 	if len(blocks) > 0 {
 		lines = expandImages(lines, blocks, width)
 	}
@@ -428,6 +428,13 @@ func (m Model) proseHostKey(p *notePane, d *readerDoc, key string, h int) (Model
 			return mm, cmd, true
 		}
 		return m, nil, false // vim: next line
+	case "X":
+		// SPEC-QUADRO-VIVO §9.2: cancel / reopen the task under the cursor
+		if _, ok := m.focusTaskLine(p); ok {
+			mm, cmd := m.editorTaskCancel()
+			return mm, cmd, true
+		}
+		return m, nil, false
 	case "x":
 		if mm, cmd, ok := m.toggleTaskAtCursor(p, d); ok {
 			return mm, cmd, true

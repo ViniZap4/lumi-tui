@@ -1,5 +1,5 @@
  ◫ 001  este aparelho ▫ ▾
- ≡ notas  ▤ App                                                                   projeto · roadmap
+ ≡ notas  P App                                                                   projeto · roadmap
  1 Projeto  2 Backlog  3 Sprint  4 Roadmap  5 Issues  6 Relatórios
  semanas                     nov             dez                            jan
  ▸ S1                                         ━━━━━━━━━━━━━━
@@ -27,4 +27,4 @@
 
 
  j k linha   h l mover datas   H L mover fim   + - zoom   t hoje   a novo marco   1–6 abas   …
- PROJETO  ▤ ~/project.md                                                                      local
+ PROJETO  P ~/project.md                                                                      local

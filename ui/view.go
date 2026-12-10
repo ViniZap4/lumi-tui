@@ -12,6 +12,8 @@ func (m Model) View() string {
 	if m.width == 0 {
 		return i18n.T(i18n.CoreLoading)
 	}
+	setKindRoot(m.rootDir)
+	m.syncKindState()
 
 	h := m.contentHeight()
 	var body string
@@ -62,6 +64,9 @@ func (m Model) View() string {
 	}
 	if m.popup != nil {
 		body = m.overlayCenter(body, m.renderPopup(), false)
+	}
+	if m.recur != nil {
+		body = m.overlayCenter(body, m.renderRecur(), false)
 	}
 
 	var rows []string

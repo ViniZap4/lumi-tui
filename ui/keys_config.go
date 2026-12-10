@@ -129,6 +129,8 @@ func (m Model) buildConfigItems(cfg *config.Config) []ConfigItem {
 		toggle("aparencia", "show_legend", i18n.T(i18n.SetLegend), m.legendOn, d.ShowLegend,
 			i18n.T(i18n.SetLegendDesc),
 			"command legend hints which-key bar"),
+		toggle("aparencia", "kind_tones", "", cfg.KindTones, d.KindTones, "", "colours kind tones"),
+		toggle("aparencia", "link_kind_icons", "", cfg.LinkKindIcons, d.LinkKindIcons, "", "link icons kind links"),
 		toggle("aparencia", "zen", i18n.T(i18n.SetZen), m.zen, d.Zen,
 			i18n.T(i18n.SetZenDesc),
 			"zen focus distraction chrome"),
@@ -177,6 +179,9 @@ func (m Model) buildConfigItems(cfg *config.Config) []ConfigItem {
 		toggle("leitura", "show_hidden", i18n.T(i18n.SetHidden), m.showHidden, d.ShowHidden,
 			i18n.T(i18n.SetHiddenDesc),
 			"hidden dot files"),
+		toggle("leitura", "show_project_folders", i18n.T(i18n.SetProjFolders), m.showProjectFolders, d.ShowProjectFolders,
+			i18n.T(i18n.SetProjFoldersDesc),
+			"project folders issues ciclos releases"),
 		{Section: "leitura", Kind: ConfigCycle, Key: "default_search_type", Label: i18n.T(i18n.SetSearch),
 			Value: cfg.SearchType, Default: d.SearchType, Options: []string{"filename", "content"},
 			Labels:   map[string]string{"filename": i18n.T(i18n.SetSearchFilename), "content": i18n.T(i18n.SetSearchContent)},
@@ -650,6 +655,7 @@ func (m Model) onSettingsReload(msg settingsReloadMsg) (tea.Model, tea.Cmd) {
 	cfg := config.Load()
 	m.configCfg, m.cfg = cfg, cfg
 	m.legendOn, m.zen, m.paneNav, m.showHidden = cfg.ShowLegend, cfg.Zen, cfg.PaneNav, cfg.ShowHidden
+	m.showProjectFolders = cfg.ShowProjectFolders
 	m.previewHidden, m.searchType = !cfg.ShowPreview, cfg.SearchType
 	m.mo.setReduced(cfg.ReduceMotion)
 	m.applyTheme(cfg)
@@ -715,6 +721,12 @@ func (m *Model) applyConfigChange(key, value string) (tea.Cmd, error) {
 	case "show_legend":
 		cfg.ShowLegend = value == "on"
 		m.legendOn = cfg.ShowLegend
+	case "kind_tones":
+		cfg.KindTones = value == "on"
+		setKindStyleToggles(cfg)
+	case "link_kind_icons":
+		cfg.LinkKindIcons = value == "on"
+		setKindStyleToggles(cfg)
 	case "zen":
 		cfg.Zen = value == "on"
 		m.zen = cfg.Zen
@@ -734,6 +746,10 @@ func (m *Model) applyConfigChange(key, value string) (tea.Cmd, error) {
 	case "show_hidden":
 		cfg.ShowHidden = value == "on"
 		m.showHidden = cfg.ShowHidden
+	case "show_project_folders":
+		cfg.ShowProjectFolders = value == "on"
+		m.showProjectFolders = cfg.ShowProjectFolders
+		cmd = m.loadItems
 	case "language":
 		cfg.Language = value
 		i18n.Apply(value)
@@ -796,6 +812,7 @@ func (m *Model) applyConfigChange(key, value string) (tea.Cmd, error) {
 func (m *Model) applyTheme(cfg *config.Config) {
 	theme.Resolve(cfg.ThemeMode, cfg.DarkTheme, cfg.LightTheme)
 	SetBackgroundMode(cfg.Background)
+	setKindStyleToggles(cfg)
 	ApplyTheme()
 	// Rebuild the glamour renderer with the new theme style
 	renderer, err := glamour.NewTermRenderer(

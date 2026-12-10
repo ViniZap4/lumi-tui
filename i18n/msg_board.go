@@ -58,7 +58,7 @@ func init() {
 		BoardConfirmDelete:   {" apagar este cartão? y/n", " delete this card? y/n"},
 		BoardFilterOn:        {" filtro: %s  (Esc limpa)", " filter: %s  (Esc clears)"},
 		BoardDropHint:        {" solte o cartão na coluna de destino", " drop the card on the target lane"},
-		BoardFootRead:        {" leitura · ⏎ K detalhes · H L J move · x conclui · i edita", " reading · ⏎ K details · H L J move · x done · i edit"},
+		BoardFootRead:        {" leitura · ⏎ detalhes · H L J K move · x avança · Tab painel · i edita", " reading · ⏎ details · H L J K move · x advance · Tab panel · i edit"},
 		BoardFootEdit:        {" edição · a o O novo · ⏎ i edita · dd apaga · r renomeia · Esc leitura", " editing · a o O new · ⏎ i edit · dd delete · r rename · Esc reading"},
 		BoardLanesOf:         {"colunas %d–%d de %d", "lanes %d–%d of %d"},
 		BoardArchived:        {"arquivo %d", "archive %d"},

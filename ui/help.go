@@ -115,6 +115,7 @@ var keymapHelpTable = []keymapSection{
 		h("a", i18n.HelpFiles1),
 		h("r", i18n.HelpFiles2),
 		h("d", i18n.HelpFiles3),
+		h("s", i18n.HelpFilesStyle),
 		h("y  p", i18n.HelpFiles4),
 		h("m", i18n.HelpFiles5),
 		h(".", i18n.HelpFiles6),

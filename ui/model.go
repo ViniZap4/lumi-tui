@@ -9,6 +9,7 @@ import (
 	"github.com/vinizap/lumi/tui-client/domain"
 	"github.com/vinizap/lumi/tui-client/feed"
 	"github.com/vinizap/lumi/tui-client/filesystem"
+	"github.com/vinizap/lumi/tui-client/kindstyle"
 	"github.com/vinizap/lumi/tui-client/linkmove"
 	"github.com/vinizap/lumi/tui-client/theme"
 )
@@ -80,6 +81,9 @@ type Item struct {
 	// row never stats its file while drawing).
 	kind      noteKind
 	kindKnown bool
+	// meta is the kind-index frontmatter subset (SPEC-CORES-TIPOS §3.1),
+	// read with the note.
+	meta kindstyle.Meta
 }
 
 // Model is the main Bubbletea model for the TUI.
@@ -155,6 +159,8 @@ type Model struct {
 	confirmMsg          string
 	pendingDeleteNote   *domain.Note
 	pendingDeleteFolder string
+	// fsPick is the open folder style picker (folderstyle.go).
+	fsPick *folderPick
 
 	// confirmHint replaces the confirm bar's "y confirm · n cancel".
 	confirmHint string
@@ -212,6 +218,8 @@ type Model struct {
 	count string
 	// showHidden lists dot files and folders (`.`).
 	showHidden bool
+	// showProjectFolders lists a model 2 book's project folders.
+	showProjectFolders bool
 	// legendOn / paneNav / mouseOn mirror the settings.
 	legendOn bool
 	paneNav  bool
@@ -232,8 +240,10 @@ type Model struct {
 	paletteNotes  []paletteEntry
 	// paletteSettings are the "Ajustes: …" entries, built when it opens.
 	paletteSettings []paletteEntry
-	showHelp        bool
-	helpScroll      int
+	// bar: the smart command bar's chip, preview and search (bar.go)
+	bar        barState
+	showHelp   bool
+	helpScroll int
 	// lastClick drives double-click detection.
 	lastClick clickInfo
 	// pendingSelect is a path to put the cursor on after the next
@@ -285,6 +295,8 @@ type Model struct {
 	switchNote string
 	// popup is the row menu / status picker / quick picker (popup.go).
 	popup *popup
+	// recur is the recurrence rule editor (Space t r).
+	recur *recurEditor
 	// solo is the calendar shown without any note pane (calendar.go);
 	// soloBack the view it returns to.
 	solo     *calView
@@ -330,6 +342,7 @@ func newBaseModel(rootDir string) Model {
 	SetBackgroundMode(cfg.Background)
 	ApplyTheme()
 	setIcons(cfg.Icons)
+	setKindStyleToggles(cfg)
 
 	renderer, _ := glamour.NewTermRenderer(
 		glamour.WithStylePath(glamourStyle()),
@@ -338,26 +351,27 @@ func newBaseModel(rootDir string) Model {
 	)
 
 	m := Model{
-		cfg:           cfg,
-		rootDir:       rootDir,
-		currentDir:    rootDir,
-		navDir:        rootDir,
-		items:         []Item{},
-		viewMode:      ViewHome,
-		renderer:      renderer,
-		searchType:    cfg.SearchType,
-		pane:          PaneList,
-		previewHidden: !cfg.ShowPreview,
-		showHidden:    cfg.ShowHidden,
-		legendOn:      cfg.ShowLegend,
-		zen:           cfg.Zen,
-		paneNav:       cfg.PaneNav,
-		mouseOn:       cfg.Mouse,
-		prose:         newProseCache(),
-		vc:            newViewCache(),
-		empty:         &emptyBookGuard{},
-		trans:         newTransCache(),
-		mo:            newMotion(cfg.ReduceMotion),
+		cfg:                cfg,
+		rootDir:            rootDir,
+		currentDir:         rootDir,
+		navDir:             rootDir,
+		items:              []Item{},
+		viewMode:           ViewHome,
+		renderer:           renderer,
+		searchType:         cfg.SearchType,
+		pane:               PaneList,
+		previewHidden:      !cfg.ShowPreview,
+		showHidden:         cfg.ShowHidden,
+		showProjectFolders: cfg.ShowProjectFolders,
+		legendOn:           cfg.ShowLegend,
+		zen:                cfg.Zen,
+		paneNav:            cfg.PaneNav,
+		mouseOn:            cfg.Mouse,
+		prose:              newProseCache(),
+		vc:                 newViewCache(),
+		empty:              &emptyBookGuard{},
+		trans:              newTransCache(),
+		mo:                 newMotion(cfg.ReduceMotion),
 	}
 	return m
 }
