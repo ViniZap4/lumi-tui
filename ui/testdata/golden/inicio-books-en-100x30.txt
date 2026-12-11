@@ -1,0 +1,30 @@
+ ◫ Diário  this device ▫
+
+
+            Home
+            ● sign-in needed · 5 books
+
+             This device
+              Diário  open                                                           g1
+             ana@lumi.a.dev ◌ sign-in needed
+              Trabalho (no folder)  sign-in needed                                   g2
+              Projetos (no folder)  sign-in needed                                   g3
+             bia@notes.b.org ◌ sign-in needed
+              Família (no folder)  sign-in needed                                    g4
+             ana@notes.b.org ◌ sign-in needed
+              Receitas (no folder)  sign-in needed                                   g5
+
+            a New book · u Link a book from a server · s Accounts and servers
+
+            - explorer · Space commands · / search · ? keys
+
+
+
+
+
+
+
+
+
+ q quit   Esc book   j k move   ⏎ l open   / filter   o open in split   a new book   t agenda   …
+ HOME  Home                                                                            ▫ not linked

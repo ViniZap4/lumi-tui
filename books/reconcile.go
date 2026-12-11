@@ -14,6 +14,12 @@ type RemoteVault struct {
 	VaultID        string
 	Name           string
 	FederationRole string // "home", "follower" or ""
+	// Access as listed (SPEC-PARTE2 §2.2): the role's name, whether it
+	// may edit (nil when the server predates SPEC-LIVROS §3.5) and
+	// whether this server only holds a read-only mirror.
+	Role    string
+	CanEdit *bool
+	Mirror  bool
 }
 
 // Listing is one account's `GET /api/vaults` result.

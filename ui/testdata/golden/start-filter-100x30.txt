@@ -1,4 +1,4 @@
- ◫ Alpha  este aparelho ▫ ▾
+ ◫ Alpha  este aparelho ▫
 
 
             Início
@@ -8,7 +8,9 @@
               nenhum livro corresponde ao filtro
                ▤ Plano                                                             Beta
 
-            - explorador · gb livros · Space comandos · / buscar · ? atalhos
+            a Novo livro · u Ligar livro de um servidor · s Contas e servidores
+
+            - explorador · Space comandos · / buscar · ? atalhos
 
 
 
@@ -24,7 +26,5 @@
 
 
 
-
-
- q sair   Esc livro   j k mover   Tab seção   ⏎ l abrir   x marcar   / filtrar   f F dicas   …
+ q sair   Esc livro   j k mover   ⏎ l abrir   / filtrar   o abrir ao lado   a novo livro   …
  INÍCIO  Início                                                                        ▫ não ligado

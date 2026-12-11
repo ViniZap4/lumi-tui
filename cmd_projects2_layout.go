@@ -180,7 +180,7 @@ type relocateResult struct {
 }
 
 // relocateAll follows `next` until the book is done. The request never
-// carries `limit`: the registry has none, the executor bounds the batch.
+// carries `limit` (optional since 1.10.0): the default, 500, bounds the batch.
 func relocateAll(t *opTarget, dry bool) (*relocateResult, []string, int, *cliErr) {
 	total := &relocateResult{}
 	var ids []string

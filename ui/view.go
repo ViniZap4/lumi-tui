@@ -51,9 +51,6 @@ func (m Model) View() string {
 		}
 	}
 	body = fitHeight(body, h)
-	if m.bk != nil {
-		body = fitHeight(m.renderSwitcher(body), h)
-	}
 	if m.hover != nil && m.viewMode == ViewFullNote {
 		body = fitHeight(m.renderHover(body), h)
 	}

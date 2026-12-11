@@ -28,7 +28,7 @@ func usage() string { return i18n.T(i18n.CliUsageMain) }
 
 func main() {
 	// Interface language: --lang (any command) > config `language` >
-	// LUMI_LANG / LC_ALL / LC_MESSAGES / LANG.
+	// LUMI_LANG > (macOS) AppleLanguages > LC_ALL / LC_MESSAGES / LANG.
 	os.Args = append(os.Args[:1], takeLang(os.Args[1:])...)
 	i18n.Apply(config.Load().Language)
 

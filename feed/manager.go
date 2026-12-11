@@ -57,6 +57,8 @@ type bookInfo struct {
 	reason     string
 	canEdit    bool
 	role       string
+	access     bool // canEdit / role came from the server (hello, vault.access or the listing)
+	mirror     bool // the listing says this server holds a read-only mirror
 	lastSynced time.Time
 	errs       []string
 	dirty      []string
@@ -69,17 +71,23 @@ type bookInfo struct {
 
 // BookView is a snapshot for the UI.
 type BookView struct {
-	Book       books.Book
-	Status     books.Status
-	Feed       books.FeedState
-	FeedErr    string
-	RetryIn    time.Duration
-	Role       string
-	Cursor     int64
-	Head       int64
-	LastSynced time.Time
-	Errors     []string // last 5
-	Dirty      []string // notes the mirror left alone (read-only books)
+	Book    books.Book
+	Status  books.Status
+	Feed    books.FeedState
+	FeedErr string
+	RetryIn time.Duration
+	Role    string
+	// Access (SPEC-PARTE2 §2.2): CanEdit and Role are meaningful only
+	// when AccessKnown (the server told this session); Mirror is set from
+	// the vault listing.
+	CanEdit     bool
+	AccessKnown bool
+	Mirror      bool
+	Cursor      int64
+	Head        int64
+	LastSynced  time.Time
+	Errors      []string // last 5
+	Dirty       []string // notes the mirror left alone (read-only books)
 	// Pending lists notes modified since their base and not yet pushed
 	// (SPEC-LIVROS §4.2 "pendente"; CRDT-CLIENT-PROTOCOL §7.1). Offline,
 	// nothing is queued: this is what the status line counts.
@@ -275,7 +283,7 @@ func (m *Manager) View(bookID string) (BookView, bool) {
 	// 2xx (SPEC-LIVROS §4.2, CRDT-CLIENT-PROTOCOL §7.1).
 	in := books.StatusInput{Book: *b, Revoked: bi.revoked, RevokeReason: bi.reason, CanEdit: bi.canEdit, CatchUp: bi.catchUp,
 		Editor: books.Editor{Pending: len(bi.pending) > 0}}
-	v := BookView{Book: *b, Role: bi.role, Cursor: bi.catchUp.Cursor, Head: bi.catchUp.Head,
+	v := BookView{Book: *b, Role: bi.role, CanEdit: bi.canEdit, AccessKnown: bi.access, Mirror: bi.mirror, Cursor: bi.catchUp.Cursor, Head: bi.catchUp.Head,
 		LastSynced: bi.lastSynced, Errors: append([]string(nil), bi.errs...), Dirty: append([]string(nil), bi.dirty...),
 		Pending: append([]string(nil), bi.pending...), Conflicts: append([]Conflict(nil), bi.conflicts...),
 		MirrorGen: bi.mirrorGen}
@@ -347,7 +355,7 @@ func (m *Manager) handle(a account.Account, u Update) {
 				continue
 			}
 			bi.revoked, bi.reason = false, ""
-			bi.canEdit, bi.role = hv.CanEdit, hv.Role
+			bi.canEdit, bi.role, bi.access = hv.CanEdit, hv.Role, true
 			bi.catchUp.Head = hv.Seq
 			// Pending local edits (made offline) are flushed on reconnect
 			// through the same loop.
@@ -370,7 +378,7 @@ func (m *Manager) handle(a account.Account, u Update) {
 	case *VaultAccess:
 		if b := m.bookForLocked(a, p.VaultID); b != nil {
 			bi := m.infoLocked(*b)
-			bi.canEdit, bi.role, bi.revoked, bi.reason = p.CanEdit, p.Role, false, ""
+			bi.canEdit, bi.role, bi.revoked, bi.reason, bi.access = p.CanEdit, p.Role, false, "", true
 		} else if m.store.Registry.ByVaultID(p.VaultID) == nil {
 			refresh = true
 		}
@@ -427,6 +435,7 @@ func (m *Manager) refreshBooks() {
 	if res.Changed() && !m.store.Registry.ReadOnly {
 		_ = m.store.Save()
 	}
+	m.noteAccessLocked(listings)
 	for srv, n := range res.AddedByServer {
 		m.notices = append(m.notices, i18n.N(i18n.CliFeedBooksAdded, n, n, books.Host(srv)))
 	}
@@ -435,6 +444,36 @@ func (m *Manager) refreshBooks() {
 	}
 	m.mu.Unlock()
 	m.ping()
+}
+
+// NoteAccess records the access the listings report (what refreshBooks
+// does after reconciling; also how tests give a book an access level).
+func (m *Manager) NoteAccess(listings []books.Listing) {
+	m.mu.Lock()
+	m.noteAccessLocked(listings)
+	m.mu.Unlock()
+	m.ping()
+}
+
+// noteAccessLocked records what the vault listings say about each bound
+// book's access (SPEC-PARTE2 §2.2): the mirror flag always, role and
+// can_edit only until the feed's hello / vault.access (which are live)
+// have spoken.
+func (m *Manager) noteAccessLocked(listings []books.Listing) {
+	for _, l := range listings {
+		for _, v := range l.Vaults {
+			for _, b := range m.store.Registry.Books {
+				if !b.IsBound() || b.VaultID != v.VaultID || !account.SameServer(b.ServerURL, l.ServerURL) || !strings.EqualFold(b.Account, l.Account) {
+					continue
+				}
+				bi := m.infoLocked(b)
+				bi.mirror = v.Mirror
+				if !bi.access && v.CanEdit != nil {
+					bi.canEdit, bi.role, bi.access = *v.CanEdit, v.Role, true
+				}
+			}
+		}
+	}
 }
 
 func (m *Manager) scheduleCatchUp(a account.Account, b books.Book) {

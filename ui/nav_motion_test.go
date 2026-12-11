@@ -42,7 +42,7 @@ func TestFreshBookShowsEmptyHomeWithExplorerOpen(t *testing.T) {
 	// every way in reopens the same overlay
 	for _, seq := range [][]string{{"-"}, {"enter"}, {"j"}, {`\`, "e"}, {" ", ";", "e", "x", "p", "l", "o", "r", "e", "enter"}} {
 		m2 := keys(t, m, seq...)
-		if !m2.floatExp || m2.bk != nil {
+		if !m2.floatExp {
 			t.Fatalf("%v should open the explorer", seq)
 		}
 	}
@@ -98,27 +98,24 @@ func TestSmallTerminalUsesFullSheet(t *testing.T) {
 	}
 }
 
-func TestSwitcherFromExplorerRoot(t *testing.T) {
+// LUMI-144: h at the explorer's book root is books.open, Início with the
+// cursor on the open book; ⏎ there comes back to the book.
+func TestBookRootHOpensInicio(t *testing.T) {
 	m, a, _ := newBooksModel(t)
 	m = settle(m, m.loadItems)
 	if !m.floatExp || m.currentDir != a {
 		t.Fatal("fresh book: explorer open at the root")
 	}
-	// h at the book root drops the switcher from the chip, over the
-	// explorer
 	m = keys(t, m, "h")
-	if m.bk == nil || m.modeName() != "LIVROS" || !m.floatExp {
-		t.Fatal("h at the root opens the book switcher")
+	if m.viewMode != ViewStart || m.floatExp || m.start.sec != secBooks {
+		t.Fatal("h at the root opens Início")
 	}
-	// ⏎ on the open book closes it: back to its files
+	if b, ok := m.startCursorBook(); !ok || b.ID != "a" {
+		t.Fatalf("cursor on %+v, want the open book", b)
+	}
 	m = keys(t, m, "enter")
-	if m.bk != nil || !m.floatExp {
-		t.Fatal("⏎ on the open book returns to the files")
-	}
-	// Esc closes the switcher only; the explorer stays under it
-	m = keys(t, m, "h", "esc")
-	if m.bk != nil || !m.floatExp {
-		t.Fatal("Esc closes the switcher, back to the explorer")
+	if m.viewMode == ViewStart || m.SwitchTarget() != "" {
+		t.Fatal("⏎ on the open book returns to it in place")
 	}
 }
 

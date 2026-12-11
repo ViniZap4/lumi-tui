@@ -22,18 +22,18 @@ func TestStartEnglishGolden(t *testing.T) {
 	golden(t, "start-en-100x30", m.View())
 }
 
-func TestSwitcherEnglishGolden(t *testing.T) {
+func TestInicioBooksEnglishGolden(t *testing.T) {
 	withLang(t, i18n.En)
 	m := newShelfModel(t)
 	m.width, m.height = 100, 30
 	m = keys(t, m, "esc", "g", "b")
 	v := stripAnsi(m.View())
-	for _, want := range []string{"New book", "Link a book from a server", "Accounts and servers", "filter books or accounts"} {
+	for _, want := range []string{"New book", "Link a book from a server", "Accounts and servers", "This device"} {
 		if !strings.Contains(v, want) {
-			t.Errorf("switcher missing %q", want)
+			t.Errorf("Início missing %q", want)
 		}
 	}
-	golden(t, "switcher-en-100x30", v)
+	golden(t, "inicio-books-en-100x30", v)
 }
 
 func TestBookDetailsEnglish(t *testing.T) {

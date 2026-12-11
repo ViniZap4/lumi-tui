@@ -1,4 +1,4 @@
- ◫ 001  este aparelho ▫ ▾
+ ◫ 001  este aparelho ▫
  ≡ notas  ▥ Sprint                                             quadro · leitura
   Backlog              5 │ Fazendo          3/2 ! │ ▸ │ ✓ Feito              2
  ────────────────────────│────────────────────────│━━━│────────────────────────

@@ -80,8 +80,6 @@ func (m Model) legendContext() LegendContext {
 		return CtxAccounts
 	case m.clone != nil:
 		return CtxClone
-	case m.bk != nil:
-		return CtxBooks
 	case m.fsPick != nil:
 		return CtxFolderStyle
 	case m.filterTyping,
@@ -97,8 +95,6 @@ func (m Model) legendContext() LegendContext {
 		return CtxSettingsAsk
 	case m.viewMode == ViewConfig:
 		return CtxSettings
-	case m.bk != nil:
-		return CtxBooks
 	case m.floatExp:
 		switch m.pane {
 		case PaneParent:
@@ -271,7 +267,7 @@ func (m Model) modeName() string {
 		return i18n.T(i18n.CoreModePalette)
 	case CtxHelp:
 		return i18n.T(i18n.CoreModeHelp)
-	case CtxBooks, CtxDetails:
+	case CtxDetails:
 		return i18n.T(i18n.CoreModeBooks)
 	case CtxSettings, CtxSettingsEdit, CtxSettingsFind, CtxSettingsStep, CtxSettingsAsk:
 		return i18n.T(i18n.CoreModeSettings)
@@ -331,8 +327,6 @@ func (m Model) renderStatusLine() string {
 	dim := lipgloss.NewStyle().Foreground(t.TextDim)
 	var left []string
 	switch {
-	case m.bk != nil:
-		left = append(left, dim.Render(i18n.T(i18n.CoreStatusBooks)))
 	case m.floatExp:
 		left = append(left, dim.Render(m.displayPath()))
 		if len(m.items) > 0 {

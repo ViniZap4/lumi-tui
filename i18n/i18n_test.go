@@ -120,7 +120,18 @@ func TestEveryKeyRegistered(t *testing.T) {
 	}
 }
 
+// noSystemLanguages pins SystemLanguages for one test (the real one
+// reads the developer's macOS settings).
+func noSystemLanguages(t *testing.T, langs ...string) {
+	t.Helper()
+	old := SystemLanguages
+	SystemLanguages = func() []string { return langs }
+	t.Cleanup(func() { SystemLanguages = old })
+}
+
 func TestDetect(t *testing.T) {
+	noSystemLanguages(t)
+	t.Setenv("LUMI_LANG", "")
 	for _, c := range []struct {
 		all, msgs, lang string
 		want            Lang
@@ -149,6 +160,46 @@ func TestDetect(t *testing.T) {
 	}
 	if NormalizeSetting("PT-br") != SettingPtBR || NormalizeSetting("xx") != SettingAuto {
 		t.Fatal("NormalizeSetting")
+	}
+}
+
+// LUMI-99: on macOS the terminal's LANG / LC_ALL say en_US whatever the
+// system speaks; Automático follows the system's first preferred language
+// (as the Lumi app does), LUMI_LANG and the config still win.
+func TestDetectFollowsSystemLanguagesBeforeLANG(t *testing.T) {
+	t.Setenv("LUMI_LANG", "")
+	t.Setenv("LC_ALL", "en_US.UTF-8")
+	t.Setenv("LANG", "en_US.UTF-8")
+	noSystemLanguages(t, "pt-BR", "en-BR")
+	if Detect() != PtBR || Resolve("auto") != PtBR {
+		t.Fatal("pt-BR first in AppleLanguages: pt-BR over LANG=en_US")
+	}
+	if Resolve("en") != En {
+		t.Fatal("the config's language wins over the system")
+	}
+	t.Setenv("LUMI_LANG", "en")
+	if Detect() != En {
+		t.Fatal("LUMI_LANG wins over the system")
+	}
+	t.Setenv("LUMI_LANG", "")
+	noSystemLanguages(t, "en-BR", "fr-BR", "pt-BR")
+	t.Setenv("LC_ALL", "pt_BR.UTF-8")
+	if Detect() != En {
+		t.Fatal("only the first preferred language counts (the app's rule)")
+	}
+	noSystemLanguages(t)
+	if Detect() != PtBR {
+		t.Fatal("without a system list, the POSIX variables decide")
+	}
+}
+
+func TestParseAppleLanguages(t *testing.T) {
+	got := parseAppleLanguages("(\n    \"en-BR\",\n    \"pt-BR\"\n)\n")
+	if len(got) != 2 || got[0] != "en-BR" || got[1] != "pt-BR" {
+		t.Fatalf("%q", got)
+	}
+	if parseAppleLanguages("") != nil {
+		t.Fatal("empty output")
 	}
 }
 

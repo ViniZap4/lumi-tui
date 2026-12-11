@@ -108,7 +108,7 @@ func init() {
 		PalLegend:         {"Alternar legenda de comandos", "Toggle command legend"},
 		PalZen:            {"Modo zen (sem legenda / barra de status)", "Zen mode (no legend / status line)"},
 		PalRoot:           {"Ir à raiz do livro", "Go to book root"},
-		PalBooks:          {"Livros — trocar de livro", "Books — switch book"},
+		PalBooks:          {"Livros — trocar de livro (Início)", "Books — switch book (Home)"},
 		PalSync:           {"Detalhes da sincronização", "Sync details"},
 		PalPrevbook:       {"Livro anterior", "Previous book"},
 		PalNextbook:       {"Próximo livro", "Next book"},

@@ -1,4 +1,4 @@
- ◫ 001  este aparelho ▫ ▾
+ ◫ 001  este aparelho ▫
  ≡ notas  P App                                                                             projeto
  1 Projeto  2 Backlog  3 Sprint  4 Roadmap  5 Issues  6 Relatórios
  APP · App

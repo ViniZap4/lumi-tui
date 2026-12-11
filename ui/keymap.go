@@ -172,7 +172,7 @@ func (m Model) chord(seq string) (Model, tea.Cmd, bool) {
 		}
 		return m, nil, true
 	case "gb":
-		return m, m.openBooksLevel(), true
+		return m, m.openBooks(), true
 	case "gs":
 		if m.bookMgr != nil {
 			m.showBookDetails = true
@@ -198,8 +198,6 @@ func (m *Model) goRoot() tea.Cmd {
 // pendingInput is the chord/count shown by the legend.
 func (m Model) pendingInput() string {
 	switch {
-	case m.bk != nil:
-		return m.bk.count + m.bk.prefix
 	case m.floatExp:
 		return m.count + m.treePrefix
 	}
@@ -625,7 +623,6 @@ var explorerCommands = map[string]bool{
 // runCommand runs a palette command id.
 func (m Model) runCommand(id string) (tea.Model, tea.Cmd) {
 	var open tea.Cmd
-	m.closeSwitcher()
 	if explorerCommands[id] && !m.floatExp {
 		m, open = m.openFloatExplorer()
 	}
@@ -662,6 +659,10 @@ func (m Model) runCommand(id string) (tea.Model, tea.Cmd) {
 		}
 	case "accounts":
 		m.openAccounts()
+	case "newbook":
+		return m.runBookAction("new")
+	case "linkbook":
+		return m.runBookAction("link")
 	case "view-reader", "view-source", "view-preview", "view-board":
 		if m.ws != nil && m.ws.focus != nil {
 			v := map[string]paneView{"view-reader": viewReader, "view-source": viewSource, "view-preview": viewSplit, "view-board": viewBoard}[id]

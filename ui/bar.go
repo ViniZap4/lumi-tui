@@ -112,7 +112,7 @@ var barScopes = []barScopeDef{
 	{id: "issue", label: i18n.BarScopeIssue, aliases: []string{"issues", "tarefa"}, needsBook: true, items: "issues",
 		cmds: []string{"new:issue", "proj:issues"}},
 	{id: "livro", label: i18n.BarScopeLivro, aliases: []string{"book", "vault"}, items: "books",
-		cmds: []string{"books", "sync", "prevbook", "nextbook", "root"}},
+		cmds: []string{"books", "newbook", "linkbook", "sync", "prevbook", "nextbook", "root"}},
 	{id: "nota", label: i18n.BarScopeNota, aliases: []string{"note", "notas"}, needsBook: true, items: "notes",
 		cmds: []string{"create", "rename", "delete", "edit", "edit-other", "view-reader", "view-source", "view-preview", "view-board", "task:toggle", "task:status", "task:promote", "folder-style"}},
 	{id: "paineis", label: i18n.BarScopePaineis, aliases: []string{"panes", "layout", "janela"}, needsBook: true,

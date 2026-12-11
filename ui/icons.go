@@ -120,7 +120,17 @@ var extraIcons = func() []iconDef {
 	return out
 }()
 
+// uiIcons are glyphs that are not a type (kept apart from iconRegistry,
+// which mirrors spec/vectors/icons/icons.json): the read-only seal of
+// SPEC-PARTE2 §2.2 (Nerd fa-lock, ASCII "RO").
+var uiIcons = []iconDef{{"seal.readonly", 0xf023, "RO"}}
+
 func iconDefOf(id string) (iconDef, bool) {
+	for _, d := range uiIcons {
+		if d.id == id {
+			return d, true
+		}
+	}
 	for _, d := range iconRegistry {
 		if d.id == id {
 			return d, true

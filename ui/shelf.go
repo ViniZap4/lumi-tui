@@ -198,9 +198,6 @@ func groupTitle(g shelfGroup) (name, host string) {
 
 // recentsAll is the device's recents (Início's when loaded).
 func (m Model) recentsAll() []recents.Entry {
-	if m.bk != nil && m.bk.recent != nil {
-		return m.bk.recent
-	}
 	if m.start != nil && m.start.recent != nil {
 		return m.start.recent
 	}

@@ -26,7 +26,6 @@ const (
 	CtxPrompt   LegendContext = "prompt"
 	CtxConfirm  LegendContext = "confirm"
 	CtxPalette  LegendContext = "palette"
-	CtxBooks    LegendContext = "books"
 	CtxSettings LegendContext = "settings"
 	// CtxSettingsEdit / CtxSettingsFind: typing a value / the `/` filter
 	// on the settings screen.
@@ -211,13 +210,6 @@ func legendFor(ctx LegendContext, pending string) []LegendItem {
 		return []LegendItem{{"y ⏎", i18n.LgConfirm}, {"n Esc", i18n.LgCancel}}
 	case CtxPalette:
 		return []LegendItem{{"↑ ↓ ⌃n ⌃p", i18n.LgSelect}, {"⏎", i18n.LgRun}, {"Esc", i18n.LgClose}, {`: / "`, i18n.LgBarPrefixes}, {"Tab", i18n.LgBarComplete}, {"⌫", i18n.LgBarLeave}}
-	case CtxBooks:
-		// the book switcher (switcher.go), pt-BR like the web's
-		return []LegendItem{
-			{"j k", i18n.LgMove}, {"⏎", i18n.LgOpen}, {"Tab", i18n.LgListTab}, {"/", i18n.LgFilter}, {"Esc", i18n.LgClose},
-			{"g1–9", i18n.LgBookN}, {"[ ]", i18n.LgPrevNext}, {"a", i18n.LgNewBook}, {"f F", i18n.LgHints},
-			{"c L", i18n.LgCloneLinkFolder}, {"J K", i18n.LgOrder}, {"gg G", i18n.LgTopEnd}, {"q", i18n.LgCloseList},
-		}
 	case CtxSettings:
 		return []LegendItem{
 			{"l", i18n.LgSetChange}, {"u", i18n.LgUndo}, {"R", i18n.LgDefault}, {"/", i18n.LgSearch}, {"Tab", i18n.LgScope},
@@ -238,10 +230,10 @@ func legendFor(ctx LegendContext, pending string) []LegendItem {
 	case CtxStart:
 		return []LegendItem{
 			{"q", i18n.LgQuit}, {"Esc", i18n.LgBook},
-			{"j k", i18n.LgMove}, {"Tab", i18n.LgSection}, {"⏎ l", i18n.LgOpen}, {"x", i18n.LgCheck}, {"/", i18n.LgFilter},
-			{"b", i18n.LgBookRecents}, {"o", i18n.LgOpenInSplit}, {"f F", i18n.LgHints}, {"m", i18n.LgMenu}, {"gS", i18n.LgStatus},
-			{"gb", i18n.LgBooks}, {"gg G", i18n.LgTopEnd}, {"⌃d ⌃u", i18n.LgHalfPage},
-			{"a", i18n.LgNewNote}, {"space", i18n.LgCommands},
+			{"j k", i18n.LgMove}, {"⏎ l", i18n.LgOpen}, {"/", i18n.LgFilter}, {"o", i18n.LgOpenInSplit},
+			{"a", i18n.LgNewBook}, {"u", i18n.LgLinkBook}, {"s", i18n.LgAccountsSrv}, {"t", i18n.LgAgenda},
+			{"f F", i18n.LgHints}, {"m", i18n.LgMenu}, {"g1–9", i18n.LgBookN}, {"J K", i18n.LgOrder}, {"[ ]", i18n.LgPrevNextBook},
+			{"gg G", i18n.LgTopEnd}, {"⌃d ⌃u", i18n.LgHalfPage}, {"space", i18n.LgCommands},
 		}
 	case CtxCalendar:
 		return []LegendItem{

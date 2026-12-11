@@ -129,15 +129,6 @@ func TestStartAgendaKey(t *testing.T) {
 	}
 }
 
-func shelfNames(m Model) []string {
-	reg := m.shelfRegistry()
-	var out []string
-	for _, ix := range shelfFlat(m.bkGroups()) {
-		out = append(out, reg[ix].Name)
-	}
-	return out
-}
-
 func TestStartFilterOpensRecentNote(t *testing.T) {
 	m, _, _, _ := newStartModel(t)
 	m = keys(t, m, "/")

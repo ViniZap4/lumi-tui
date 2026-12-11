@@ -50,6 +50,9 @@ func hintLabels(n int) []string {
 	return out
 }
 
+// startHintAction is the hint target "section" of the book actions.
+const startHintAction = -2
+
 // startHintTargets is every row of Início in screen order.
 func (m Model) startHintTargets() [][2]int {
 	var out [][2]int
@@ -59,8 +62,13 @@ func (m Model) startHintTargets() [][2]int {
 			out = append(out, [2]int{sec, i})
 		}
 	}
+	// the book actions under the list (a · u · s), never hidden by the
+	// filter
+	for i := range bookActions {
+		out = append(out, [2]int{startHintAction, i})
+	}
 	if m.topRows() > 0 && m.bookMgr != nil {
-		// the book chip, last (it opens the switcher)
+		// the book chip, last (it is books.open: the open book's row)
 		out = append(out, [2]int{-1, 0})
 	}
 	return out
@@ -120,8 +128,12 @@ func (m Model) updateStartHints(key string) (tea.Model, tea.Cmd) {
 	for k, l := range labels {
 		if l == typed {
 			s.hints, s.hintKeys = false, ""
-			if ts[k][0] < 0 {
-				return m, m.openBooksLevel()
+			switch ts[k][0] {
+			case startHintAction:
+				return m.runBookAction(bookActions[ts[k][1]].id)
+			case -1:
+				m.startToOpenBook()
+				return m, nil
 			}
 			s.sec, s.cur[ts[k][0]] = ts[k][0], ts[k][1]
 			if s.hintSplit {
@@ -289,10 +301,18 @@ func (m Model) startMenu() (tea.Model, tea.Cmd) {
 		if (it.Kind == "task" || it.Kind == "card") && it.LinkedNote == "" {
 			p.items = append(p.items, popItem{key: "t", label: i18n.T(i18n.StartMenuPromote), value: "promote"})
 		}
-	case secRecent, secBooks:
-		p.title = map[int]string{secRecent: i18n.T(i18n.StartRecent), secBooks: i18n.T(i18n.StartBooks)}[s.sec]
-		p.items = []popItem{{key: "enter", label: i18n.T(i18n.StartMenuOpen), value: "open"}, {key: "o", label: i18n.T(i18n.StartMenuBeside), value: "split"},
-			{key: "b", label: i18n.T(i18n.StartMenuBookRecents), value: "book"}}
+	case secRecent:
+		p.title = i18n.T(i18n.StartRecent)
+		p.items = []popItem{{key: "enter", label: i18n.T(i18n.StartMenuOpen), value: "open"}, {key: "o", label: i18n.T(i18n.StartMenuBeside), value: "split"}}
+	case secBooks:
+		p.title = i18n.T(i18n.StartBooks)
+		if flat := m.startBooks(); s.cur[secBooks] < len(flat) {
+			b := m.shelfRegistry()[flat[s.cur[secBooks]]]
+			// the access level and the role's own name, read-only
+			// (SPEC-PARTE2 §2.2 "Keys")
+			p.title, p.note = truncate(b.Name, 36), m.accessMenuLine(b)
+		}
+		p.items = []popItem{{key: "enter", label: i18n.T(i18n.StartMenuOpen), value: "open"}, {key: "o", label: i18n.T(i18n.StartMenuBeside), value: "split"}}
 	case secActions:
 		a := startActions[s.cur[secActions]]
 		p.title = i18n.T(a.label)
@@ -317,8 +337,6 @@ func (m Model) startMenu() (tea.Model, tea.Cmd) {
 				return m.startOpenNote(cur.BookID, cur.Root, cur.LinkedNote)
 			}
 			return m, m.promoteCmd(cur)
-		case "book":
-			return m.updateStart(keyRunes("b"))
 		case "d0", "d1", "d7":
 			cur, ok := m.startCurrentToday()
 			if !ok {

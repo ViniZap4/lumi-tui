@@ -111,14 +111,14 @@ func cloneEnv(t *testing.T, srv string, token string) (Model, string) {
 	return m, home
 }
 
-// toServerBook opens the books level on the server account's book.
+// toServerBook opens Início (gb) on the server account's book.
 func toServerBook(t *testing.T, m Model) Model {
 	t.Helper()
 	m = keys(t, m, "g", "b")
-	if m.bk == nil {
-		t.Fatal("book switcher")
+	if m.viewMode != ViewStart {
+		t.Fatal("gb opens Início")
 	}
-	m = keys(t, m, "tab", "j")
+	m = keys(t, m, "j")
 	v := stripAnsi(m.View())
 	if !strings.Contains(v, "sem pasta · c clonar · L ligar") {
 		t.Fatalf("preview should offer clone in place:\n%s", v)
@@ -265,8 +265,8 @@ func TestCloneValidationErrorsAndCancel(t *testing.T) {
 		t.Fatalf("inline error on the card:\n%s", v)
 	}
 	m = keys(t, m, "esc")
-	if m.clone != nil || m.bk != nil {
-		t.Fatal("Esc closes the card (the switcher closed when it opened)")
+	if m.clone != nil {
+		t.Fatal("Esc closes the card")
 	}
 
 	// cancel while running: nothing registered, nothing left behind

@@ -86,17 +86,32 @@ func Current() Lang { return current.Load().(Lang) }
 func IsPT() bool { return Current() == PtBR }
 
 // Detect resolves the language from the environment: LUMI_LANG (lumi's
-// own override, also what tests pin), then LC_ALL, LC_MESSAGES and LANG
-// (the first one set wins, POSIX order). A value starting with "pt"
-// gives pt-BR; anything else (unset, C, POSIX, es…) gives English.
+// own override, also what tests pin), then, on macOS, the system's
+// preferred languages (AppleLanguages, the first entry: what the Lumi app
+// follows, LUMI-99; a terminal's LANG / LC_ALL there is set by the
+// terminal app and often says en_US whatever the system speaks), then
+// LC_ALL, LC_MESSAGES and LANG (the first one set wins, POSIX order). A
+// value starting with "pt" gives pt-BR; anything else (unset, C, POSIX,
+// es…) gives English.
 func Detect() Lang {
-	for _, v := range []string{"LUMI_LANG", "LC_ALL", "LC_MESSAGES", "LANG"} {
+	if s := os.Getenv("LUMI_LANG"); s != "" {
+		return FromLocale(s)
+	}
+	if l := SystemLanguages(); len(l) > 0 {
+		return FromLocale(l[0])
+	}
+	for _, v := range []string{"LC_ALL", "LC_MESSAGES", "LANG"} {
 		if s := os.Getenv(v); s != "" {
 			return FromLocale(s)
 		}
 	}
 	return En
 }
+
+// SystemLanguages is the OS's ordered preferred languages ("en-BR",
+// "pt-BR", …; nil where the OS has no such list, off macOS). Tests swap
+// it.
+var SystemLanguages = systemLanguages
 
 // FromLocale maps a locale string ("pt_BR.UTF-8", "pt-PT", "en_US") to a Lang.
 func FromLocale(s string) Lang {

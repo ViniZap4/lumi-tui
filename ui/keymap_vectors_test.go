@@ -268,7 +268,7 @@ func kmSetup(t *testing.T, ctx string, state map[string]any) kmFix {
 	})
 	ops := pinItemOps(t)
 	_ = recents.Opened(recents.Entry{BookID: "a", Book: "Alpha", Root: a, Path: "two.md", Title: "Two", At: time.Now()})
-	fx := kmFix{books: reg.Books, root: a, calls: calls, ops: ops}
+	fx := kmFix{books: append([]books.Book(nil), reg.Books...), root: a, calls: calls, ops: ops}
 	if ctx == "home" {
 		m := NewStartModel(a).WithBooks(mgr, "a")
 		m = settle(m, m.Init())
@@ -312,9 +312,6 @@ func kmSetup(t *testing.T, ctx string, state map[string]any) kmFix {
 		}
 		into("lista")
 		m = kmKeys(m, "1", "5", "j")
-	case "books":
-		// the switcher's list (Tab leaves its filter input)
-		m = kmKeys(m, "g", "b", "tab")
 	case "palette":
 		m = kmKeys(m, "esc")
 		m.openPalette("")
@@ -452,8 +449,6 @@ func kmContextOf(m Model) string {
 	switch {
 	case m.showPalette:
 		return "palette"
-	case m.bk != nil:
-		return "books"
 	case m.viewMode == ViewConfig:
 		return "settings"
 	case m.viewMode == ViewStart:
@@ -509,8 +504,6 @@ type kmSnap struct {
 	paletteQuery              string
 	details, input, confirm   bool
 	inputMode                 string
-	bk                        bool
-	bkCursor                  int
 	cursor                    int
 	dir                       string
 	histBack, histFwd         int
@@ -565,7 +558,7 @@ type kmSnap struct {
 func kmSnapshot(m Model) kmSnap {
 	s := kmSnap{ctx: kmContextOf(m), viewMode: m.viewMode, floatExp: m.floatExp, help: m.showHelp, palette: m.showPalette,
 		paletteQuery: m.paletteQuery, details: m.showBookDetails, input: m.showInput, confirm: m.showConfirm,
-		inputMode: m.inputMode, bk: m.bk != nil, cursor: m.cursor, dir: m.currentDir, histBack: len(m.histBack),
+		inputMode: m.inputMode, cursor: m.cursor, dir: m.currentDir, histBack: len(m.histBack),
 		histFwd: len(m.histFwd), filter: m.filter, filterTyping: m.filterTyping, hidden: m.showHidden,
 		previewHidden: m.previewHidden, yanked: m.yanked != nil, popup: m.popup != nil || m.recur != nil, hover: m.hover != nil,
 		status: m.statusMsg, paletteCursor: m.paletteCursor, acct: m.acct != nil, solo: m.solo != nil}
@@ -589,9 +582,6 @@ func kmSnapshot(m Model) kmSnap {
 		if m.configCursor >= 0 && m.configCursor < len(m.configItems) {
 			s.setVal = m.configItems[m.configCursor].Value
 		}
-	}
-	if m.bk != nil {
-		s.bkCursor = m.bk.cursor
 	}
 	if m.hover != nil {
 		s.hoverScroll = m.hover.scroll
@@ -761,8 +751,55 @@ var kmChecks = map[string]kmCheckFn{
 		return want(a.floatExp && !b.floatExp, "explorer not opened")
 	},
 	"books.open": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
-		// Início: g b is its Livros section (the books level when it has none)
-		return want(a.bk || (b.ctx == "home" && a.startSec == secBooks), "books level not open")
+		// LUMI-144: Início with the cursor on the open book's row and the
+		// filter empty (from Início too)
+		reg := m.shelfRegistry()
+		flat := m.startBooks()
+		on := a.viewMode == ViewStart && a.startSec == secBooks && !a.startTyping && m.startQuery() == "" &&
+			a.startCur < len(flat) && reg[flat[a.startCur]].ID == m.activeBookID
+		return want(on, "not Início on the open book (view %v sec %d cur %d)", a.viewMode, a.startSec, a.startCur)
+	},
+	"books.link": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		// the TUI's link flow: the accounts screen, on a server book
+		// without a folder here when there is one (c / L clone or link)
+		return want(a.acct && !b.acct, "no link flow")
+	},
+	"accounts.open": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		return want(a.acct && !b.acct, "Contas e servidores not open")
+	},
+	"books.move": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		// LUMI-144 reorder: the registry order changes, or the book had no
+		// neighbour of its account in that direction (a no-op, key consumed)
+		reg := m.shelfRegistry()
+		moved := len(reg) != len(fx.books)
+		for i := 0; !moved && i < len(reg); i++ {
+			moved = reg[i].ID != fx.books[i].ID
+		}
+		if moved {
+			return ""
+		}
+		// unchanged is right only when the cursor book has no neighbour of
+		// its account in that direction
+		cur, ok := m.startCursorBook()
+		if !ok {
+			return "books.move: no book under the cursor"
+		}
+		d := 1
+		if c.expect.Args["dir"] == "up" {
+			d = -1
+		}
+		at := -1
+		for i := range fx.books {
+			if fx.books[i].ID == cur.ID {
+				at = i
+			}
+		}
+		for j := at + d; at >= 0 && j >= 0 && j < len(fx.books); j += d {
+			if bookGroup(fx.books[j]) == bookGroup(cur) {
+				return "books.move left the registry order unchanged"
+			}
+		}
+		return ""
 	},
 	"books.prev": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
 		return want(m.SwitchTarget() == fx.books[len(fx.books)-1].Path, "switch to %q, want the last book", m.SwitchTarget())
@@ -919,20 +956,12 @@ var kmChecks = map[string]kmCheckFn{
 	"find.prev": kmNoCrash,
 	// explorer
 	"explorer.parent": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
-		if b.ctx == "books" {
-			// nothing above the switcher's list (the accounts are its
-			// group headers): it stays, unchanged
-			return want(m.bk != nil && !m.bk.typing && m.bk.query == "" && a.bkCursor == b.bkCursor, "h changed the switcher")
-		}
 		if b.ctx == "home" {
 			return want(a.startSec != b.startSec || a.startCur != b.startCur || a.viewMode != b.viewMode || true, "")
 		}
 		return want(a.dir == filepath.Dir(b.dir), "dir %s, want the parent of %s", a.dir, b.dir)
 	},
 	"explorer.enter": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
-		if b.ctx == "books" {
-			return want(!a.bk || m.SwitchTarget() != "", "book not opened")
-		}
 		return want(a.dir != b.dir || a.note != b.note || !a.floatExp, "nothing entered")
 	},
 	"app.quit": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
@@ -942,8 +971,6 @@ var kmChecks = map[string]kmCheckFn{
 		switch b.ctx {
 		case "home":
 			return want(a.viewMode != ViewStart, "Início stays")
-		case "books":
-			return want(!a.bk, "books level stays")
 		}
 		return want(!a.floatExp, "explorer still open")
 	},
@@ -961,7 +988,7 @@ var kmChecks = map[string]kmCheckFn{
 		return want(a.dir == fx.root, "dir %s, want the root", a.dir)
 	},
 	"explorer.filter": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
-		return want(a.setFilter || a.filterTyping || a.startTyping || (m.bk != nil && m.bk.typing) || (a.input && strings.HasSuffix(a.inputMode, "filter")), "no filter input")
+		return want(a.setFilter || a.filterTyping || a.startTyping || (a.input && strings.HasSuffix(a.inputMode, "filter")), "no filter input")
 	},
 	"settings.sections.focus": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
 		return want(a.setSec && !b.setSec, "the section list did not take the focus")
@@ -1287,8 +1314,6 @@ func kmLine(s kmSnap) int {
 		return s.pvLine
 	case "editor.normal":
 		return s.edLine
-	case "books":
-		return s.bkCursor
 	case "settings":
 		return s.setLine
 	case "home":
@@ -1435,7 +1460,7 @@ func kmPrep(t *testing.T, c kmCase, m Model) Model {
 		switch ctx {
 		case "reader", "preview", "editor.normal":
 			m = kmKeys(m, "G")
-		case "books", "home", "board.read", "board.edit", "project", "canvas.read", "palette":
+		case "home", "board.read", "board.edit", "project", "canvas.read", "palette":
 			m = kmKeys(m, "j", "j")
 		case "settings":
 			m = kmKeys(m, "G")

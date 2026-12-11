@@ -32,6 +32,9 @@ type RemoteVault struct {
 	Role       string      `json:"role"`
 	CanEdit    *bool       `json:"can_edit,omitempty"`
 	Federation *Federation `json:"federation,omitempty"`
+	// Mirror: this server only holds a read-only mirror of the vault
+	// (SPEC-PARTE2 §2.2, the access level "espelho").
+	Mirror bool `json:"mirror,omitempty"`
 }
 
 // VaultMember mirrors one row of `GET /api/vaults/:vault/members`. Only

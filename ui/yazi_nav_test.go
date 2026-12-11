@@ -171,7 +171,7 @@ func TestTreeYaziColumnWalk(t *testing.T) {
 				if m.currentDir != root {
 					t.Fatalf("currentDir = %q, want root %q", m.currentDir, root)
 				}
-				if !m.floatExp || m.bk != nil {
+				if !m.floatExp {
 					t.Fatalf("explorer should stay open at the files level")
 				}
 			},

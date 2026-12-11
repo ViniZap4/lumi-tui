@@ -33,7 +33,7 @@ func TestLegendWhichKey(t *testing.T) {
 func TestLegendContexts(t *testing.T) {
 	first := map[LegendContext]string{
 		CtxFloat: "⏎", CtxReader: "h j k l", CtxReadVisual: "y", CtxSplitPre: "h j k l", CtxPreview: "j k", CtxParent: "j k",
-		CtxPrompt: "⏎", CtxConfirm: "y ⏎", CtxPalette: "↑ ↓ ⌃n ⌃p", CtxBooks: "j k",
+		CtxPrompt: "⏎", CtxConfirm: "y ⏎", CtxPalette: "↑ ↓ ⌃n ⌃p",
 		CtxSettings: "l", CtxHelp: "j k", CtxVisual: "y", CtxHome: "-",
 	}
 	for ctx, keys := range first {

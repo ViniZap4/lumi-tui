@@ -59,13 +59,11 @@ func (m Model) explorerFrame() (Model, rect) {
 // openOverlay shows the overlay (files level), drawn at once.
 func (m *Model) openOverlay() {
 	m.floatExp = true
-	m.bk = nil
 }
 
 // closeOverlay hides it, at once.
 func (m *Model) closeOverlay() {
 	m.floatExp = false
-	m.bk = nil
 	m.ctxMenu = nil
 	m.filterTyping = false
 	m.treePrefix, m.count = "", ""
@@ -140,9 +138,9 @@ func (m Model) updateFloatExplorer(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			}
 		case "h", "left", "backspace":
 			if m.pane == PaneList && m.currentDir == m.rootDir && m.bookMgr != nil {
-				// the book root: the switcher drops from the chip (the
-				// explorer stays under it; Esc comes back here)
-				return m, m.openBooksLevel()
+				// the book root: books.open, Início on the open book's
+				// row (LUMI-144; Esc there comes back to the book)
+				return m, m.openBooks()
 			}
 		case "e", "i", "E":
 			it, ok := m.currentItem()
@@ -186,13 +184,10 @@ func (m Model) renderFloatExplorer(base string) string {
 	var content string
 	inner, _ := m.explorerFrame()
 	inner.floatExp = false
-	inner.bk = nil
 	content = inner.renderTree()
 	content = fitHeight(content, max(1, ih-1))
 	if ih > 1 {
-		fm := m
-		fm.bk = nil // the switcher over it has its own legend
-		foot, _ := fm.explorerFooter(iw)
+		foot, _ := m.explorerFooter(iw)
 		content += "\n" + foot
 	}
 	lines := strings.Split(fitHeight(content, ih), "\n")

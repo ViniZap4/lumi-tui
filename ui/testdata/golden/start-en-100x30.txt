@@ -1,20 +1,18 @@
- ◫ Alpha  this device ▫ ▾
+ ◫ Alpha  this device ▫
 
 
             Home
             ● sign-in needed · 3 books · 2 tasks today
 
-             Alpha  open                                                   just now  g1
-             Beta                                                          just now  g2
-             Equipe (no folder)  sign-in needed         ana@lumi.example             g3
+             This device
+              Alpha  open                                                  just now  g1
+              Beta                                                         just now  g2
+             ana@lumi.example ◌ sign-in needed
+              Equipe (no folder)  sign-in needed                                     g3
 
-            - explorer · gb books · Space commands · / search · ? keys
+            a New book · u Link a book from a server · s Accounts and servers
 
-
-
-
-
-
+            - explorer · Space commands · / search · ? keys
 
 
 
@@ -26,5 +24,7 @@
 
 
 
- q quit   Esc book   j k move   Tab section   ⏎ l open   x check   / filter   b book's recent   …
+
+
+ q quit   Esc book   j k move   ⏎ l open   / filter   o open in split   a new book   t agenda   …
  HOME  Home                                                                            ▫ not linked

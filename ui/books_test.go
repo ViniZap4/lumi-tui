@@ -37,34 +37,42 @@ func pressKeys(m Model, keys ...string) (Model, tea.Cmd) {
 	return m, cmd
 }
 
-func TestGbOpensSwitcherAndEnterSwitches(t *testing.T) {
+// LUMI-144: gb is books.open, Início with the cursor on the open book;
+// there is no switcher any more.
+func TestGbOpensInicioOnTheOpenBook(t *testing.T) {
 	m, _, b := newBooksModel(t)
-	m, _ = pressKeys(m, "g", "b")
-	if m.bk == nil || m.legendContext() != CtxBooks || !m.bk.typing {
-		t.Fatal("gb should drop the switcher under the chip, the filter focused")
+	m = keys(t, m, "g", "b")
+	if m.viewMode != ViewStart || m.start.sec != secBooks || m.start.typing || m.start.query != "" {
+		t.Fatal("gb opens Início, the filter empty")
+	}
+	reg := m.shelfRegistry()
+	if got := reg[m.startBooks()[m.start.cur[secBooks]]].ID; got != "a" {
+		t.Fatalf("cursor on %s, want the open book", got)
 	}
 	view := stripAnsi(m.View())
-	for _, want := range []string{"◫ Alpha", "▴", "filtrar livros ou contas", "Este aparelho", "u@s", "Alpha", "Beta", "Remote", "sem pasta", "aberto", "g1", "g3", "Novo livro", "Ligar livro de um servidor", "Contas e servidores"} {
+	for _, want := range []string{"◫ Alpha", "Este aparelho", "u@s", "Alpha", "Beta", "Remote", "sem pasta", "aberto", "g1", "g3",
+		"a Novo livro", "u Ligar livro de um servidor", "s Contas e servidores"} {
 		if !strings.Contains(view, want) {
-			t.Errorf("switcher missing %q:\n%s", want, view)
+			t.Errorf("Início missing %q:\n%s", want, view)
 		}
 	}
-	if strings.Contains(view, "⌂ Contas ›") {
-		t.Error("no accounts layer any more")
+	for _, gone := range []string{"▾", "▴", "filtrar livros ou contas", "gb livros"} {
+		if strings.Contains(view, gone) {
+			t.Errorf("switcher remnant %q:\n%s", gone, view)
+		}
 	}
-	// the cursor starts on the open book; j / k move while the filter is
-	// empty, across the account groups
-	if m.shelfBook() != 0 {
-		t.Fatalf("cursor on %d, want the open book", m.shelfBook())
+	// gb then Esc is a round trip back to the book
+	if back := keys(t, m, "esc"); back.viewMode == ViewStart {
+		t.Fatal("Esc leaves Início for the book")
 	}
-	m, _ = pressKeys(m, "j", "j")
-	if m.shelfBook() != 2 {
-		t.Fatalf("j j → %d, want Remote", m.shelfBook())
+	// the headers are not rows: j from Beta lands on Remote
+	m = keys(t, m, "j")
+	if got := reg[m.startBooks()[m.start.cur[secBooks]]].ID; got != "b" {
+		t.Fatalf("j → %s", got)
 	}
-	m, _ = pressKeys(m, "k")
 	tm, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	m = tm.(Model)
-	if m.SwitchTarget() != b || cmd == nil || m.bk != nil {
+	if m.SwitchTarget() != b || cmd == nil {
 		t.Fatalf("switch target %q", m.SwitchTarget())
 	}
 }
@@ -87,184 +95,136 @@ func newShelfModel(t *testing.T) Model {
 	return m
 }
 
-func TestSwitcherGroupsAndListKeys(t *testing.T) {
-	m := newShelfModel(t)
-	m, _ = pressKeys(m, "g", "b")
-	m = settle(m, nil)
-	reg := m.bookMgr.Registry()
-	var got []string
-	for _, ix := range shelfFlat(shelfGroups(reg)) {
-		got = append(got, reg[ix].Name)
+func startNames(m Model) []string {
+	reg := m.shelfRegistry()
+	var out []string
+	for _, ix := range m.startBooks() {
+		out = append(out, reg[ix].Name)
 	}
-	if strings.Join(got, ",") != "Diário,Trabalho,Projetos,Família,Receitas" {
+	return out
+}
+
+// SPEC-PARTE2 §2.2: more than one account groups Início under account
+// headers (not rows), the group of the most recently opened book first.
+func TestInicioGroupsByAccount(t *testing.T) {
+	m := newShelfModel(t)
+	m = keys(t, m, "g", "b")
+	if got := strings.Join(startNames(m), ","); got != "Diário,Trabalho,Projetos,Família,Receitas" {
 		t.Fatalf("order %v", got)
 	}
 	v := stripAnsi(m.View())
-	for _, want := range []string{"ana@lumi.a.dev", "bia@notes.b.org", "ana@notes.b.org", "g3"} {
+	for _, want := range []string{"Este aparelho", "ana@lumi.a.dev", "bia@notes.b.org", "ana@notes.b.org", "g3"} {
 		if !strings.Contains(v, want) {
 			t.Fatalf("missing %q:\n%s", want, v)
 		}
 	}
-	// Tab leaves the filter for the list; there 3j, h (nothing above),
-	// Tab (next account), J / K (order, the cursor follows)
-	m = keys(t, m, "tab")
-	if m.bk.typing {
-		t.Fatal("Tab leaves the filter")
-	}
+	// j walks books only: 3j from Diário is Família
 	m = keys(t, m, "3", "j")
-	if ix := m.shelfBook(); reg[ix].ID != "r2" {
-		t.Fatalf("3j → %s", reg[ix].Name)
+	if got := startNames(m)[m.start.cur[secBooks]]; got != "Família" {
+		t.Fatalf("3j → %s", got)
 	}
-	m = keys(t, m, "h")
-	if m.bk == nil || m.bk.typing || m.bk.query != "" {
-		t.Fatal("h does nothing in the list")
-	}
-	m = keys(t, m, "tab")
-	if ix := m.shelfBook(); reg[ix].ID != "r4" {
-		t.Fatalf("tab → %s", reg[ix].Name)
-	}
-	m = keys(t, m, "K")
-	reg = m.bookMgr.Registry()
-	if ix := m.shelfBook(); ix < 0 || reg[ix].ID != "r4" {
-		t.Fatal("cursor follows the moved book")
-	}
-	// the footer actions are rows: G, then down lands on them
-	m = keys(t, m, "G", "down")
-	if m.swActionAt() != 0 {
-		t.Fatalf("down past the books: action %d", m.swActionAt())
-	}
-	// a letter that is no key goes back to the filter and types itself
-	m = keys(t, m, "r")
-	if !m.bk.typing || m.bk.query != "r" {
-		t.Fatalf("r → typing %v query %q", m.bk.typing, m.bk.query)
-	}
-	// q types in the filter; Esc clears it, then closes
-	m = keys(t, m, "q")
-	if m.bk.query != "rq" {
-		t.Fatalf("q in the filter types: %q", m.bk.query)
-	}
-	m = keys(t, m, "esc")
-	if m.bk == nil || m.bk.query != "" {
-		t.Fatal("Esc clears the filter first")
-	}
-	m = keys(t, m, "esc")
-	if m.bk != nil {
-		t.Fatal("Esc again closes")
-	}
-	// q closes from the list
-	m = keys(t, m, "g", "b", "tab", "q")
-	if m.bk != nil {
-		t.Fatal("q in the list closes")
-	}
-}
-
-func TestSwitcherFilterByBookOrAccount(t *testing.T) {
-	m := newShelfModel(t)
-	m = keys(t, m, "g", "b")
-	// typing filters (accents folded) by book or account
-	m = keys(t, m, "f", "a", "m")
-	if strings.Join(shelfNames(m), ",") != "Família" {
-		t.Fatalf("fam → %v", shelfNames(m))
-	}
-	m = keys(t, m, "ctrl+u")
+	// the filter matches a header's text too (the whole group shows)
+	m = keys(t, m, "/")
 	m = typeText(t, m, "bia")
-	if strings.Join(shelfNames(m), ",") != "Família" {
-		t.Fatalf("bia (account) → %v", shelfNames(m))
+	if got := strings.Join(startNames(m), ","); got != "Família" {
+		t.Fatalf("bia (header) → %v", got)
 	}
-	m = keys(t, m, "ctrl+u")
+	m = keys(t, m, "esc", "/")
+	m = typeText(t, m, "lumi.a")
+	if got := strings.Join(startNames(m), ","); got != "Trabalho,Projetos" {
+		t.Fatalf("lumi.a (header) → %v", got)
+	}
+	m = keys(t, m, "esc", "/")
 	m = typeText(t, m, "dia")
-	if strings.Join(shelfNames(m), ",") != "Diário" {
-		t.Fatalf("dia (accents) → %v", shelfNames(m))
+	if got := strings.Join(startNames(m), ","); got != "Diário" {
+		t.Fatalf("dia (accents) → %v", got)
 	}
-	// g then a letter types both while the filter is empty
-	m = keys(t, m, "ctrl+u", "g", "e")
-	if m.bk.query != "ge" {
-		t.Fatalf("g e → %q", m.bk.query)
-	}
-	m = keys(t, m, "ctrl+u")
-	m = typeText(t, m, "rec")
-	golden(t, "switcher-filter-100x30", stripAnsi(m.View()))
-	// ⏎ opens the book under the cursor (Receitas has no folder: the
-	// clone card asks first)
-	m = keys(t, m, "enter")
-	if m.bk != nil || (m.clone == nil && m.acct == nil) {
-		t.Fatalf("enter: switcher %v clone %v acct %v", m.bk != nil, m.clone != nil, m.acct != nil)
+	// gb on Início clears the filter and goes back to the open book
+	m = keys(t, m, "enter", "g", "b")
+	if m.start.query != "" || startNames(m)[m.start.cur[secBooks]] != "Diário" {
+		t.Fatalf("gb on Início: query %q", m.start.query)
 	}
 }
 
-func TestSwitcherMouseAndChip(t *testing.T) {
-	m := newShelfModel(t)
-	click := func(m Model, x, y int) Model {
-		tm, _ := m.Update(tea.MouseMsg{X: x, Y: y, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft})
-		return settle(tm.(Model), nil)
+// One account (local books only): no headers.
+func TestInicioOneAccountHasNoHeaders(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	reg := &books.Registry{}
+	reg.Add(books.Book{ID: "a", Name: "Alpha", Kind: books.KindLocal, Path: t.TempDir()})
+	reg.Add(books.Book{ID: "b", Name: "Beta", Kind: books.KindLocal, Path: t.TempDir()})
+	st := &books.Store{Path: filepath.Join(t.TempDir(), "books.yaml"), Registry: reg}
+	m := NewStartModel(reg.Books[0].Path).WithBooks(feed.NewManager(st, nil), "a")
+	m.width, m.height = 100, 30
+	if v := stripAnsi(m.View()); strings.Contains(v, "Este aparelho") || !strings.Contains(v, "Beta") {
+		t.Fatalf("a header with one account:\n%s", v)
 	}
-	// a click on the chip opens the switcher; again closes it
+}
+
+func TestChipClickOpensInicio(t *testing.T) {
+	m := newShelfModel(t)
 	x, y := findText(t, m.View(), "◫ Diário")
 	if y != 0 {
 		t.Fatalf("chip on row %d, want the first row", y)
 	}
-	m = click(m, x, y)
-	if m.bk == nil {
-		t.Fatal("chip click opens the switcher")
-	}
-	m = click(m, x, 0)
-	if m.bk != nil {
-		t.Fatal("chip click closes it")
-	}
-	m = click(m, x, 0)
-	// a click on a book opens it (Família: no folder, the clone card)
-	x, y = findText(t, m.View(), "Família")
-	m = click(m, x, y)
-	if m.bk != nil || (m.clone == nil && m.acct == nil) {
-		t.Fatal("click on Família opens it")
-	}
-	// a click on a footer action runs it
-	m = newShelfModel(t)
-	m = click(m, 2, 0)
-	x, y = findText(t, m.View(), "Contas e servidores")
-	m = click(m, x, y)
-	if m.acct == nil {
-		t.Fatal("Contas e servidores opens the accounts screen")
-	}
-	// outside closes
-	m = newShelfModel(t)
-	m = click(m, 2, 0)
-	m = click(m, 90, 20)
-	if m.bk != nil {
-		t.Fatal("a click outside closes the switcher")
+	tm, _ := m.Update(tea.MouseMsg{X: x, Y: y, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft})
+	m = settle(tm.(Model), nil)
+	if m.viewMode != ViewStart || startNames(m)[m.start.cur[secBooks]] != "Diário" {
+		t.Fatal("a click on the chip opens Início on the open book")
 	}
 }
 
-func TestSwitcherHints(t *testing.T) {
+// Início's book actions (LUMI-144): a, u, s, the hint labels and the
+// palette.
+func TestInicioBookActions(t *testing.T) {
 	m := newShelfModel(t)
-	m = keys(t, m, "g", "b", "tab", "f")
-	if !m.bk.hints || m.legendContext() != CtxBooks {
-		t.Fatal("f in the list starts hint mode")
-	}
-	v := stripAnsi(m.View())
-	// the chip takes the first label, the books the next ones
-	if !strings.HasPrefix(v, "s") || !strings.Contains(v, " a ") || !strings.Contains(v, " d ") {
-		t.Fatalf("labels:\n%s", v)
-	}
-	// d is the second book (Trabalho, no folder)
-	m = keys(t, m, "d")
-	if m.bk != nil {
-		t.Fatal("a label opens its row")
+	m = keys(t, m, "g", "b", "u")
+	if m.acct == nil || m.acct.cursor >= len(m.acct.rows) || m.acct.rows[m.acct.cursor].kind != rowBook || m.acct.rows[m.acct.cursor].book.Path != "" {
+		t.Fatal("u opens the link flow on a server book without a folder")
 	}
 	m = newShelfModel(t)
-	m = keys(t, m, "g", "b", "tab", "f", "s")
-	if m.bk != nil {
-		t.Fatal("the chip's label closes the switcher")
+	m = keys(t, m, "g", "b", "s")
+	if m.acct == nil {
+		t.Fatal("s opens Contas e servidores")
+	}
+	// hint mode labels the three actions after the rows
+	m = newShelfModel(t)
+	m = keys(t, m, "g", "b", "f")
+	labels := hintLabels(len(m.startHintTargets()))
+	ts := m.startHintTargets()
+	var acct string
+	for k, tg := range ts {
+		if tg[0] == startHintAction && bookActions[tg[1]].id == "accounts" {
+			acct = labels[k]
+		}
+	}
+	if acct == "" || !strings.Contains(stripAnsi(m.View()), acct+" Contas e servidores") {
+		t.Fatalf("no label %q on the action:\n%s", acct, stripAnsi(m.View()))
+	}
+	m = typeText(t, m, acct)
+	if m.acct == nil {
+		t.Fatal("the action's label runs it")
+	}
+	// the palette has them too
+	for id, check := range map[string]func(Model) bool{
+		"newbook":  func(m Model) bool { return m.showInput && m.inputMode == "newbook" },
+		"linkbook": func(m Model) bool { return m.acct != nil },
+		"accounts": func(m Model) bool { return m.acct != nil },
+	} {
+		m = newShelfModel(t)
+		tm, _ := m.runCommand(id)
+		if !check(tm.(Model)) {
+			t.Errorf("palette %s", id)
+		}
 	}
 }
 
-func TestSwitcherNewBook(t *testing.T) {
+func TestInicioNewBook(t *testing.T) {
 	m := newShelfModel(t)
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	m = keys(t, m, "g", "b", "tab", "a")
+	m = keys(t, m, "g", "b", "a")
 	if !m.showInput || m.inputMode != "newbook" {
-		t.Fatal("a in the list: Novo livro asks a name")
+		t.Fatal("a on Início: Novo livro asks a name")
 	}
 	m = typeText(t, m, "Ideias Soltas")
 	tm, _ := m.Update(keyMsg("enter"))
@@ -280,14 +240,14 @@ func TestSwitcherNewBook(t *testing.T) {
 	}
 }
 
-func TestSwitcherGoldens(t *testing.T) {
+func TestInicioBooksGoldens(t *testing.T) {
 	for _, sz := range [][2]int{{80, 24}, {160, 45}} {
 		m := newShelfModel(t)
 		m.width, m.height = sz[0], sz[1]
-		m = keys(t, m, "esc", "g", "b") // over the book's home, the explorer closed
-		golden(t, fmt.Sprintf("switcher-%dx%d", sz[0], sz[1]), stripAnsi(m.View()))
-		m = keys(t, m, "tab", "f")
-		golden(t, fmt.Sprintf("switcher-hints-%dx%d", sz[0], sz[1]), stripAnsi(m.View()))
+		m = keys(t, m, "esc", "g", "b")
+		golden(t, fmt.Sprintf("inicio-books-%dx%d", sz[0], sz[1]), stripAnsi(m.View()))
+		m = keys(t, m, "f")
+		golden(t, fmt.Sprintf("inicio-books-hints-%dx%d", sz[0], sz[1]), stripAnsi(m.View()))
 	}
 }
 
@@ -319,17 +279,8 @@ func TestGsDetailsAndStatusSegment(t *testing.T) {
 	}
 }
 
-func TestPickerJKReorders(t *testing.T) {
-	m, _, _ := newBooksModel(t)
-	m, _ = pressKeys(m, "g", "b")
-	m = keys(t, m, "tab", "J")
-	if got := m.bookMgr.Registry()[1].ID; got != "a" {
-		t.Fatalf("J should move Alpha down, order now has %s at 2", got)
-	}
-}
-
-// Início's hint mode labels the chip too (last): its label drops the
-// switcher.
+// Início's hint mode labels the chip too (last): it is books.open, the
+// cursor back on the open book.
 func TestStartHintsLabelTheChip(t *testing.T) {
 	m, _, _, _ := newStartModel(t)
 	m = keys(t, m, "f")
@@ -340,7 +291,7 @@ func TestStartHintsLabelTheChip(t *testing.T) {
 	}
 	lab = strings.TrimSuffix(lab, "◫")
 	m = typeText(t, m, lab)
-	if m.bk == nil {
-		t.Fatalf("label %q did not open the switcher", lab)
+	if m.viewMode != ViewStart || m.start.hints || m.start.sec != secBooks {
+		t.Fatalf("label %q did not land on the open book", lab)
 	}
 }

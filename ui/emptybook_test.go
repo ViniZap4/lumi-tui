@@ -22,7 +22,7 @@ func send(t *testing.T, m Model, msg tea.Msg) Model {
 
 func wantExplorer(t *testing.T, m Model, why string) {
 	t.Helper()
-	if !m.floatExp || m.bk != nil {
+	if !m.floatExp {
 		t.Fatalf("%s: the explorer should be open (view %v)", why, m.viewMode)
 	}
 }

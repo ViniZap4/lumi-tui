@@ -3,6 +3,7 @@ package ui
 import (
 	"strings"
 
+	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/vinizap/lumi/tui-client/books"
 	"github.com/vinizap/lumi/tui-client/i18n"
@@ -31,14 +32,30 @@ func stateUrgency(s books.State) int {
 
 // startBookBadge is a book row's badge: only when it says something
 // (aberto, or a state other than up to date; a local book is quiet).
+// Somente leitura is the seal's to say (startBookAccess).
 func (m Model) startBookBadge(b books.Book) string {
-	if st := m.stateOf(b); st != books.StateUpToDate && st != books.StateLocal {
+	if st := m.stateOf(b); st != books.StateUpToDate && st != books.StateLocal && st != books.StateReadOnly {
 		return st.Label()
 	}
 	if b.ID != "" && b.ID == m.activeBookID {
 		return i18n.T(i18n.StartBadgeOpen)
 	}
 	return ""
+}
+
+// startBookAccess is the row's seal and access word (SPEC-PARTE2 §2.2):
+// "🔒 espelho", "🔒 comentários", "🔒", "edição" or "" (full access, a
+// local book, or not known yet).
+func (m Model) startBookAccess(b books.Book) string {
+	lvl, _ := m.bookAccess(b)
+	var parts []string
+	if lvl.readOnly() {
+		parts = append(parts, sealGlyph())
+	}
+	if w := lvl.word(); w != "" {
+		parts = append(parts, w)
+	}
+	return strings.Join(parts, " ")
 }
 
 // startTasksToday is the count of today + overdue tasks, not done.
@@ -50,10 +67,23 @@ func (m Model) startTasksToday() int {
 	return n
 }
 
+// startHit is what a screen line of Início is, for the mouse: a row
+// (sec, i), the book actions line (acts) or nothing (sec -1).
+type startHit struct {
+	sec, i int
+	acts   bool
+}
+
 // renderStart paints Início (HOME3): the quiet book backdrop's look: a
 // big title, one status line, one list (the books, last opened first;
 // notes only under the `/` filter) and the ways out.
 func (m Model) renderStart() string {
+	out, _ := m.startScreen()
+	return strings.Join(out, "\n")
+}
+
+// startScreen is Início's body lines and what each line is.
+func (m Model) startScreen() ([]string, []startHit) {
 	t := theme.Current
 	h := m.contentHeight()
 	s := m.start
@@ -65,6 +95,7 @@ func (m Model) renderStart() string {
 
 	w := min(m.width-4, 76)
 	var lines []string
+	hits := map[int]startHit{}
 	cursorLine := 0
 
 	lines = append(lines, lipgloss.NewStyle().Foreground(primaryColor).Bold(true).Render(i18n.T(i18n.StartTitle)))
@@ -100,6 +131,7 @@ func (m Model) renderStart() string {
 
 	hintSt := lipgloss.NewStyle().Foreground(t.Background).Background(t.Warning).Reverse(mono).Bold(true)
 	row := func(sec, i int, left, right string) string {
+		hits[len(lines)] = startHit{sec: sec, i: i}
 		active := s.sec == sec && s.cur[sec] == i
 		if lab := m.startHintLabel(sec, i); lab != "" {
 			if strings.HasPrefix(lab, s.hintKeys) {
@@ -118,11 +150,9 @@ func (m Model) renderStart() string {
 		return " " + text.Render(left) + strings.Repeat(" ", pad) + dim.Render(right)
 	}
 
-	// the books, with the account only when there is more than one
-	accts := map[string]bool{}
-	for _, b := range reg {
-		accts[b.ServerURL+"\x00"+b.Account] = true
-	}
+	// the books, under account headers when there is more than one
+	// (SPEC-PARTE2 §2.2; headers are not rows)
+	groups := m.startGroups()
 	flat := m.startBooks()
 	if len(flat) == 0 {
 		if s.query != "" {
@@ -131,25 +161,50 @@ func (m Model) renderStart() string {
 			lines = append(lines, dim.Render(i18n.T(i18n.StartNoBooksCreate)))
 		}
 	}
-	for i, ix := range flat {
-		b := reg[ix]
-		left := b.Name
-		if b.Path == "" {
-			left += i18n.T(i18n.StartNoFolderSuffix)
-		}
-		if badge := m.startBookBadge(b); badge != "" {
-			left += "  " + badge
-		}
-		right := padLeftVisual(bookWhen(b, s.recent), 9)
-		if len(accts) > 1 && b.Account != "" {
-			right = bookAccountLabel(b) + "  " + right
-		}
-		for n, a := range m.startBooksSwitcher() {
-			if a == ix && n < 9 {
-				right += "  g" + itoa(n+1)
+	var states map[string]acctState
+	i := 0
+	for _, g := range groups {
+		if g.label != "" {
+			if states == nil {
+				states = shelfAccountStates()
 			}
+			head := " " + lipgloss.NewStyle().Foreground(t.TextDim).Bold(true).Render(truncate(g.label, max(4, w-16)))
+			if g.key != "local" {
+				if st := groupState(shelfGroup{key: g.key}, states); st == acctNeedsLogin {
+					glyph, label, c := acctDot(st)
+					head += " " + lipgloss.NewStyle().Foreground(c).Render(glyph+" "+label)
+				}
+			}
+			lines = append(lines, head)
 		}
-		lines = append(lines, row(secBooks, i, left, right))
+		for _, ix := range g.idx {
+			b := reg[ix]
+			left := b.Name
+			if b.Path == "" {
+				if s.sec == secBooks && s.cur[secBooks] == i && b.IsBound() {
+					left += " (" + i18n.T(i18n.SwBadgeNoFolderKeys) + ")"
+				} else {
+					left += i18n.T(i18n.StartNoFolderSuffix)
+				}
+			}
+			if acc := m.startBookAccess(b); acc != "" {
+				left += "  " + acc
+			}
+			if badge := m.startBookBadge(b); badge != "" {
+				left += "  " + badge
+			}
+			right := padLeftVisual(bookWhen(b, s.recent), 9)
+			for n, a := range m.startBooksSwitcher() {
+				if a == ix && n < 9 {
+					right += "  g" + itoa(n+1)
+				}
+			}
+			if g.label != "" {
+				left = " " + left // under its header
+			}
+			lines = append(lines, row(secBooks, i, left, right))
+			i++
+		}
 	}
 	// recents: only under the filter, indented under the books
 	for i, e := range m.startRecents() {
@@ -158,16 +213,35 @@ func (m Model) renderStart() string {
 	if s.query != "" && len(flat) == 0 && len(m.startRecents()) == 0 {
 		lines = append(lines, dim.Render(i18n.T(i18n.StartNoMatch)))
 	}
+	// the book actions (LUMI-144): not rows, never hidden by the filter;
+	// hint mode labels them in place of their keys
 	lines = append(lines, "")
-	lines = append(lines, m.waysOut([]way{{"-", i18n.T(i18n.CoreWayExplorer)}, {"gb", i18n.T(i18n.CoreWayBooks)},
+	var acts []way
+	for i, a := range bookActions {
+		k := a.key
+		if lab := m.startHintLabel(startHintAction, i); lab != "" {
+			k = lab
+			if strings.HasPrefix(lab, s.hintKeys) {
+				k = hintSt.Render(lab)
+			}
+		}
+		acts = append(acts, way{k, i18n.T(a.label)})
+	}
+	for _, l := range m.waysOut(acts) {
+		hits[len(lines)] = startHit{sec: -1, acts: true}
+		lines = append(lines, l)
+	}
+	lines = append(lines, "")
+	lines = append(lines, m.waysOut([]way{{"-", i18n.T(i18n.CoreWayExplorer)},
 		{"Space", i18n.T(i18n.CoreWayCommands)}, {"/", i18n.T(i18n.StartWaySearch)}, {"?", i18n.T(i18n.CoreWayKeys)}})...)
 
 	for i := range lines {
 		lines[i] = padVisual(lines[i], w)
 	}
 	// scroll: keep the cursor row in view
+	top := 0
 	if len(lines) > h {
-		top := clamp(cursorLine-h/2, 0, len(lines)-h)
+		top = clamp(cursorLine-h/2, 0, len(lines)-h)
 		lines = lines[top : top+h]
 	}
 	left := max(0, (m.width-w)/2)
@@ -176,11 +250,49 @@ func (m Model) renderStart() string {
 		topPad = min(2, (h-len(lines))/2)
 	}
 	var out []string
+	var outHits []startHit
 	for i := 0; i < topPad; i++ {
 		out = append(out, "")
+		outHits = append(outHits, startHit{sec: -1})
 	}
-	for _, l := range lines {
+	for i, l := range lines {
 		out = append(out, strings.Repeat(" ", left)+l)
+		hit, ok := hits[top+i]
+		if !ok {
+			hit = startHit{sec: -1}
+		}
+		outHits = append(outHits, hit)
 	}
-	return strings.Join(out, "\n")
+	return out, outHits
+}
+
+// startMouse is a click on Início (body coordinates): a row opens, a
+// book action runs.
+func (m Model) startMouse(x, y int) (tea.Model, tea.Cmd) {
+	s := m.start
+	if s == nil || s.hints {
+		return m, nil
+	}
+	lines, hits := m.startScreen()
+	if y < 0 || y >= len(hits) {
+		return m, nil
+	}
+	hit := hits[y]
+	if hit.acts {
+		plain := stripAnsi(lines[y])
+		for _, a := range bookActions {
+			lab := a.key + " " + i18n.T(a.label)
+			if i := strings.Index(plain, lab); i >= 0 {
+				if c := lipgloss.Width(plain[:i]); x >= c && x < c+lipgloss.Width(lab) {
+					return m.runBookAction(a.id)
+				}
+			}
+		}
+		return m, nil
+	}
+	if hit.sec < 0 {
+		return m, nil
+	}
+	s.sec, s.cur[hit.sec] = hit.sec, hit.i
+	return m.startOpen()
 }

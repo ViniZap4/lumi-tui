@@ -1,0 +1,24 @@
+ ◫ Diário  este aparelho ▫
+
+
+  Início
+  ● precisa entrar · 5 livros
+
+   Este aparelho
+    Diário  aberto                                                         g1
+   ana@lumi.a.dev ◌ precisa entrar
+    Trabalho (sem pasta)  precisa entrar                                   g2
+    Projetos (sem pasta)  precisa entrar                                   g3
+   bia@notes.b.org ◌ precisa entrar
+    Família (sem pasta)  precisa entrar                                    g4
+   ana@notes.b.org ◌ precisa entrar
+    Receitas (sem pasta)  precisa entrar                                   g5
+
+  a Novo livro · u Ligar livro de um servidor · s Contas e servidores
+
+  - explorador · Space comandos · / buscar · ? atalhos
+
+
+
+ q sair   Esc livro   j k mover   ⏎ l abrir   / filtrar   o abrir ao lado   …
+ INÍCIO  Início                                                    ▫ não ligado

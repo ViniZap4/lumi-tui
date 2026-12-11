@@ -78,14 +78,11 @@ func (m Model) updateMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	}
 	press := msg.Action == tea.MouseActionPress && msg.Button == tea.MouseButtonLeft
 	if msg.Y < top {
-		// the chip row: a click on the chip opens / closes the switcher
+		// the chip row: a click on the chip is books.open (Início on the
+		// open book's row, LUMI-144)
 		if press && !m.showPalette && !m.showHelp && m.acct == nil && m.clone == nil && m.popup == nil && m.recur == nil {
 			if _, _, w := m.chipLayout(); msg.X < w {
-				if m.bk != nil {
-					m.closeSwitcher()
-					return m, nil
-				}
-				return m, m.openBooksLevel()
+				return m, m.openBooks()
 			}
 		}
 		return m, nil
@@ -117,7 +114,7 @@ func (m Model) updateMouseBody(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	// mouse buttons 4 / 5 are back / forward where the terminal sends them
 	// (SPEC-NAVEGACAO §1.4): the pane under the pointer first
 	if msg.Action == tea.MouseActionPress && (msg.Button == tea.MouseButtonBackward || msg.Button == tea.MouseButtonForward) &&
-		!m.showPalette && !m.showHelp && m.popup == nil && m.recur == nil && m.bk == nil && m.acct == nil {
+		!m.showPalette && !m.showHelp && m.popup == nil && m.recur == nil && m.acct == nil {
 		return m.navMove(map[tea.MouseButton]int{tea.MouseButtonBackward: -1, tea.MouseButtonForward: 1}[msg.Button])
 	}
 
@@ -140,14 +137,11 @@ func (m Model) updateMouseBody(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		return m.cloneMouse(msg)
 	case m.showConfirm, m.showInput, m.showNav, m.showSearch:
 		return m, nil
-	case m.bk != nil:
-		if msg.Y >= m.contentHeight() {
-			if press {
-				m.closeSwitcher()
-			}
-			return m, nil
+	case m.viewMode == ViewStart && !m.floatExp && m.popup == nil && m.recur == nil && !m.showBookDetails:
+		if press {
+			return m.startMouse(msg.X, msg.Y)
 		}
-		return m.switcherMouse(msg.X, msg.Y, wheel, press)
+		return m, nil
 	case m.hover != nil:
 		if press {
 			m.hover = nil

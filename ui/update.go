@@ -207,12 +207,6 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case booksChangedMsg:
 		return m.onBooksChanged()
 
-	case switcherCountsMsg:
-		if m.bk != nil {
-			m.bk.counts = msg
-		}
-		return m, nil
-
 	case tea.FocusMsg:
 		// back from another window: what changed on disk meanwhile
 		// (a note deleted outside closes, the listing refreshes)
@@ -296,9 +290,6 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if m.showSearch {
 			return m.updateSearch(msg)
-		}
-		if m.bk != nil {
-			return m.updateBooksLevel(msg)
 		}
 		if m.floatExp && m.viewMode != ViewConfig {
 			return m.updateFloatExplorer(msg)

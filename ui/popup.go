@@ -30,6 +30,9 @@ type popItem struct {
 
 type popup struct {
 	title string
+	// note is a read-only line under the title (Início's row menu: the
+	// book's access level).
+	note  string
 	items []popItem
 	cur   int
 	// status: the status picker (modifier keys, symbol letters)
@@ -102,9 +105,12 @@ func (m Model) renderPopup() string {
 			w = max(w, min(48, lipgloss.Width(l)+2))
 		}
 	}
-	w = min(max(w, lipgloss.Width(p.title)+2), max(20, m.width-6))
+	w = min(max(w, lipgloss.Width(p.title)+2, lipgloss.Width(p.note)+2), max(20, m.width-6))
 	var rows []string
 	rows = append(rows, lipgloss.NewStyle().Foreground(t.Primary).Bold(true).Render(p.title))
+	if p.note != "" {
+		rows = append(rows, dim.Render(truncate(p.note, w)))
+	}
 	for i, it := range p.items {
 		k := "  "
 		if it.key != "" {

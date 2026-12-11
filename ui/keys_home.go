@@ -14,7 +14,7 @@ func (m Model) updateHome(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.notePrefix = ""
 		switch pre + key {
 		case "gb":
-			return m, m.openBooksLevel()
+			return m, m.openBooks()
 		case "gs":
 			m.showBookDetails = m.bookMgr != nil
 			return m, nil

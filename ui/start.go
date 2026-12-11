@@ -308,7 +308,6 @@ func (m *Model) enterStart() {
 	}
 	m.viewMode = ViewStart
 	m.floatExp = false
-	m.bk = nil
 	m.hover = nil
 	m.start.recent = recents.Load()
 	startCache.Lock()
@@ -417,22 +416,179 @@ func (m Model) startTodayItems() ([]StartItem, int) {
 	return startToday(items, dayStr(startNow()), startTodayMax)
 }
 
-// startBooks is the books ordered by last opened on this device (registry
-// indexes, shelf order breaks ties), filtered by the `/` query.
-func (m Model) startBooks() []int {
+// startGroup is one header's books on Início (SPEC-PARTE2 §2.1 item 3,
+// §2.2): an account ("user@host", or "Este aparelho" for local books).
+type startGroup struct {
+	key   string // bookGroup: "local" or "user@host"
+	label string
+	idx   []int // registry indexes, last opened first
+}
+
+// startGrouped: Início draws account headers (more than one account on
+// this device, local books counting as one).
+func (m Model) startGrouped() bool {
+	seen := map[string]bool{}
+	for _, b := range m.shelfRegistry() {
+		seen[bookGroup(b)] = true
+	}
+	return len(seen) > 1
+}
+
+// startGroups is Início's list: the books ordered by last opened on this
+// device (registry indexes, shelf order breaks ties), grouped by account
+// when there is more than one (the group of the most recently opened
+// book first, last-opened order inside), filtered by the `/` query (a
+// match on a header keeps its whole group). Without grouping it is one
+// group with no label.
+func (m Model) startGroups() []startGroup {
 	reg := m.shelfRegistry()
 	all := m.startBooksAll()
+	grouped := m.startGrouped()
+	var out []startGroup
+	at := map[string]int{}
+	for _, ix := range all {
+		k := ""
+		if grouped {
+			k = bookGroup(reg[ix])
+		}
+		g, ok := at[k]
+		if !ok {
+			g = len(out)
+			at[k] = g
+			label := ""
+			if grouped {
+				label = i18n.T(i18n.SwThisDevice)
+				if reg[ix].IsBound() {
+					label = k
+				}
+			}
+			out = append(out, startGroup{key: k, label: label})
+		}
+		out[g].idx = append(out[g].idx, ix)
+	}
 	q := m.startQuery()
 	if q == "" {
-		return all
+		return out
 	}
-	var out []int
-	for _, ix := range all {
-		if startMatch(q, reg[ix].Name) {
-			out = append(out, ix)
+	var kept []startGroup
+	for _, g := range out {
+		if g.label != "" && startMatch(q, g.label) {
+			kept = append(kept, g)
+			continue
+		}
+		ng := startGroup{key: g.key, label: g.label}
+		for _, ix := range g.idx {
+			if startMatch(q, reg[ix].Name) {
+				ng.idx = append(ng.idx, ix)
+			}
+		}
+		if len(ng.idx) > 0 {
+			kept = append(kept, ng)
 		}
 	}
+	return kept
+}
+
+// startBooks is the book rows in cursor order (the groups flattened).
+func (m Model) startBooks() []int {
+	var out []int
+	for _, g := range m.startGroups() {
+		out = append(out, g.idx...)
+	}
 	return out
+}
+
+// startCursorBook is the book under Início's cursor.
+func (m Model) startCursorBook() (books.Book, bool) {
+	s := m.start
+	if s == nil || s.sec != secBooks {
+		return books.Book{}, false
+	}
+	flat := m.startBooks()
+	if s.cur[secBooks] >= len(flat) {
+		return books.Book{}, false
+	}
+	return m.shelfRegistry()[flat[s.cur[secBooks]]], true
+}
+
+// startReorder (J / K on a book row) moves the book one place within its
+// account group in the registry order, which is what g1–g9 number; the
+// Início list itself stays ordered by last opened.
+func (m Model) startReorder(d int) (tea.Model, tea.Cmd) {
+	b, ok := m.startCursorBook()
+	if !ok || m.bookMgr == nil {
+		return m, nil
+	}
+	reg := m.shelfRegistry()
+	at := -1
+	for i := range reg {
+		if reg[i].ID == b.ID {
+			at = i
+		}
+	}
+	other := ""
+	for j := at + d; at >= 0 && j >= 0 && j < len(reg); j += d {
+		if bookGroup(reg[j]) == bookGroup(b) {
+			other = reg[j].ID
+			break
+		}
+	}
+	if other == "" {
+		return m, nil
+	}
+	err := m.bookMgr.UpdateRegistry(func(r *books.Registry) bool {
+		x, y := -1, -1
+		for i := range r.Books {
+			switch r.Books[i].ID {
+			case b.ID:
+				x = i
+			case other:
+				y = i
+			}
+		}
+		if x < 0 || y < 0 {
+			return false
+		}
+		r.Books[x], r.Books[y] = r.Books[y], r.Books[x]
+		for i := range r.Books {
+			r.Books[i].Sort = (i + 1) * books.SortStep
+		}
+		return true
+	})
+	if err != nil {
+		return m, m.showToast(i18n.T(i18n.BookToastErr, err.Error()), ToastError, 4*time.Second)
+	}
+	m.startFollowBook(b.ID)
+	return m, nil
+}
+
+// startFollowBook puts the cursor back on book id (after a reorder).
+func (m *Model) startFollowBook(id string) {
+	reg := m.shelfRegistry()
+	for i, ix := range m.startBooks() {
+		if reg[ix].ID == id {
+			m.start.sec, m.start.cur[secBooks] = secBooks, i
+		}
+	}
+}
+
+// startToOpenBook puts the cursor on the open book's row with the filter
+// cleared (books.open: gb, the chip, h at the explorer's book root).
+func (m *Model) startToOpenBook() {
+	s := m.start
+	if s == nil {
+		return
+	}
+	s.query, s.typing, s.prefix, s.count = "", false, "", ""
+	s.hints, s.hintKeys = false, ""
+	reg := m.shelfRegistry()
+	for i, ix := range m.startBooks() {
+		if reg[ix].ID == m.activeBookID && m.activeBookID != "" {
+			s.sec, s.cur[secBooks] = secBooks, i
+			return
+		}
+	}
+	m.clampStart()
 }
 
 // startBooksSwitcher is every book in the switcher's stable order: what
@@ -600,13 +756,10 @@ func (m Model) updateStartKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			startSetFlat(s, counts, 0)
 			return m, nil
 		case "gb":
-			// SPEC-KEYMAP Início: gb goes to the Livros section; with no
-			// books there it opens the books level.
-			if counts[secBooks] > 0 {
-				s.sec, s.cur[secBooks] = secBooks, 0
-				return m, nil
-			}
-			return m, m.openBooksLevel()
+			// books.open from Início (LUMI-144): the filter clears and the
+			// cursor goes back to the open book's row.
+			m.startToOpenBook()
+			return m, nil
 		case "ga":
 			m.openAccounts()
 			return m, nil
@@ -680,8 +833,29 @@ func (m Model) updateStartKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "t":
 		return m.openCalendar("agenda", false)
 	case "a":
-		m.showInput, m.inputMode, m.inputValue = true, "newbook", ""
-		return m, nil
+		return m.runBookAction("new")
+	case "J", "K":
+		// reorder: the book swaps places with its neighbour of the same
+		// account in the stable order (its g<n> number)
+		d := 1
+		if key == "K" {
+			d = -1
+		}
+		return m.startReorder(d)
+	case "c", "L":
+		// a server book without a folder here: clone it in place / link
+		// a folder (the accounts screen's keys; the row says them)
+		if b, ok := m.startCursorBook(); ok && b.IsBound() && b.Path == "" {
+			kind := cloneKindClone
+			if key == "L" {
+				kind = cloneKindLink
+			}
+			return m.beginBookFlow(b, kind)
+		}
+	case "u":
+		return m.runBookAction("link")
+	case "s":
+		return m.runBookAction("accounts")
 	case "-":
 		if m.ws != nil && m.ws.root != nil {
 			m.viewMode = ViewFullNote
