@@ -40,9 +40,10 @@ Uso:
   link      entra neste terminal por um Lumi.app aberto (link de aparelho,
             aprovado no app); sem servidor, todas as contas que
             precisam
-  signout   encerra só a sessão deste terminal; com --mac, encerra as
-            sessões do terminal e do Lumi.app neste Mac
-  remove    sai neste Mac e tira a conta da lista
+  signout   sai da conta só neste terminal; com --mac, sai dela neste
+            Mac (terminal e Lumi.app; em Linux e Windows, neste
+            computador)
+  remove    sai da conta neste Mac (ou computador) e a tira da lista
 `, `lumi accounts — signed-in servers (shared with Lumi.app)
 
 Usage:
@@ -59,9 +60,11 @@ Usage:
   link      sign this terminal in through a running Lumi.app (device link,
             approved in the app); without a server, every account that
             needs it
-  signout   end this terminal's session only; with --mac, end the
-            sessions of the terminal and Lumi.app on this Mac
-  remove    sign out on this Mac and remove the account from the list
+  signout   sign out of the account in this terminal only; with --mac,
+            sign out of it on this Mac (terminal and Lumi.app; on Linux
+            and Windows, on this computer)
+  remove    sign out of the account on this Mac (or computer) and remove
+            it from the list
 `},
 		CliUsageAi: {`lumi ai — tokens de IA, aprovações, política do livro e consentimento
 

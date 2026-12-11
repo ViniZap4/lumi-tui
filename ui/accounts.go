@@ -947,6 +947,8 @@ func (m Model) accountAction(kind string, r acctRow) (tea.Model, tea.Cmd) {
 		}
 	}
 	defer forgetAccountStates()
+	// Named before the row may go (remove), against the accounts it saw.
+	who := account.Display(s.list, r.acct.Server, r.acct.Username)
 	if err := f.Save(); err != nil {
 		s.err = err.Error()
 		return m, nil
@@ -954,10 +956,10 @@ func (m Model) accountAction(kind string, r acctRow) (tea.Model, tea.Cmd) {
 	m.reloadAccounts()
 	switch kind {
 	case "signout":
-		s.info = i18n.T(i18n.AcctSignedOutTerminal, books.Host(r.server), r.acct.Username)
+		s.info = i18n.T(i18n.AcctSignedOutTerminal, who, macTail(i18n.AcctTailAppStays))
 		s.selectAccount(r.server, r.acct.Username)
 	case "signoutmac":
-		s.info = i18n.T(i18n.AcctSignedOutMac, books.Host(r.server), r.acct.Username)
+		s.info = i18n.T(i18n.AcctSignedOutMac, who, signOutScopeIn(), macTail(i18n.AcctTailBothClients))
 		s.selectAccount(r.server, r.acct.Username)
 	case "server":
 		s.info = i18n.T(i18n.AcctServerRemoved, books.Host(r.server))
@@ -1180,10 +1182,14 @@ func (m Model) accountsCard() card {
 		c.text(dim.Render(i18n.T(i18n.AcctEmptyAuto)))
 		c.nl()
 	case s.confirm != "":
+		who := ""
+		if ok {
+			who = account.Display(s.list, r.acct.Server, r.acct.Username)
+		}
 		q := map[string]string{
-			"signout":    i18n.T(i18n.AcctConfirmSignOut),
-			"signoutmac": i18n.T(i18n.AcctConfirmSignOutMac),
-			"remove":     i18n.T(i18n.AcctConfirmRemove),
+			"signout":    i18n.T(i18n.AcctConfirmSignOut, who, macTail(i18n.AcctTailAppStaysNote)),
+			"signoutmac": i18n.T(i18n.AcctConfirmSignOutMac, who, signOutScopeIn(), macTail(i18n.AcctTailBothClients)),
+			"remove":     i18n.T(i18n.AcctConfirmRemove, who, signOutScopeFrom(), macTail(i18n.AcctTailBothClients)),
 			"server":     i18n.T(i18n.AcctConfirmRemoveServer),
 		}[s.confirm]
 		c.text(lipgloss.NewStyle().Foreground(t.Warning).Render(q + "  "))
@@ -1217,7 +1223,7 @@ func (m Model) accountsCard() card {
 			}
 			if r.known {
 				c.gap(3)
-				c.button("S", i18n.T(i18n.AcctBtnSignOutMac), "S")
+				c.button("S", i18n.T(i18n.AcctBtnSignOutMac, signOutScopeIn()), "S")
 				c.gap(3)
 				c.button("d", i18n.T(i18n.AcctBtnRemoveAccount), "d")
 			}
@@ -1424,4 +1430,30 @@ func (m Model) accountsMouse(msg tea.MouseMsg, wheel int, press bool) (tea.Model
 		return m, nil
 	}
 	return m.updateAccounts(pressCardKey(k))
+}
+
+// Sign-out wording (SPEC-LIVROS §8.1, owner decision 2026-12-11): always
+// "Sair de <conta>", naming the scope only when it goes beyond this
+// terminal. The device scope exists on every OS; only macOS has Lumi.app.
+
+func signOutScopeIn() string {
+	if account.OnMac {
+		return i18n.T(i18n.AcctScopeInMac)
+	}
+	return i18n.T(i18n.AcctScopeInComputer)
+}
+
+func signOutScopeFrom() string {
+	if account.OnMac {
+		return i18n.T(i18n.AcctScopeFromMac)
+	}
+	return i18n.T(i18n.AcctScopeFromComputer)
+}
+
+// macTail is a clause about Lumi.app, empty where the app can't run.
+func macTail(k i18n.Key) string {
+	if account.OnMac {
+		return i18n.T(k)
+	}
+	return ""
 }

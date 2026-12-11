@@ -421,7 +421,7 @@ func (m Model) startTodayItems() ([]StartItem, int) {
 type startGroup struct {
 	key   string // bookGroup: "local" or "user@host"
 	label string
-	idx   []int // registry indexes, last opened first
+	idx   []int // registry indexes, manual order
 }
 
 // startGrouped: Início draws account headers (more than one account on
@@ -434,10 +434,10 @@ func (m Model) startGrouped() bool {
 	return len(seen) > 1
 }
 
-// startGroups is Início's list: the books ordered by last opened on this
-// device (registry indexes, shelf order breaks ties), grouped by account
-// when there is more than one (the group of the most recently opened
-// book first, last-opened order inside), filtered by the `/` query (a
+// startGroups is Início's list: the books in the device's manual order
+// (books.yaml, registry indexes), grouped by account when there is more
+// than one (groups in the order of their first book, manual order
+// inside; LUMI-292), filtered by the `/` query (a
 // match on a header keeps its whole group). Without grouping it is one
 // group with no label.
 func (m Model) startGroups() []startGroup {
@@ -511,48 +511,28 @@ func (m Model) startCursorBook() (books.Book, bool) {
 	return m.shelfRegistry()[flat[s.cur[secBooks]]], true
 }
 
-// startReorder (J / K on a book row) moves the book one place within its
-// account group in the registry order, which is what g1–g9 number; the
-// Início list itself stays ordered by last opened.
+// startReorder (J / K on a book row, books.move): the book trades places
+// with its neighbour of the same account group in the registry order
+// (books.yaml), which is also the order Início lists (SPEC-PARTE2 §2.1,
+// LUMI-292). Off while the filter is active; last_opened_at is never
+// touched.
 func (m Model) startReorder(d int) (tea.Model, tea.Cmd) {
 	b, ok := m.startCursorBook()
 	if !ok || m.bookMgr == nil {
 		return m, nil
 	}
-	reg := m.shelfRegistry()
-	at := -1
-	for i := range reg {
-		if reg[i].ID == b.ID {
-			at = i
-		}
+	if m.startQuery() != "" {
+		return m, m.showToast(i18n.T(i18n.StartReorderFiltering), ToastInfo, 2*time.Second)
 	}
-	other := ""
-	for j := at + d; at >= 0 && j >= 0 && j < len(reg); j += d {
-		if bookGroup(reg[j]) == bookGroup(b) {
-			other = reg[j].ID
-			break
-		}
-	}
-	if other == "" {
+	if homeMoveOrder(m.shelfRegistry(), b.ID, d, false) == nil {
 		return m, nil
 	}
 	err := m.bookMgr.UpdateRegistry(func(r *books.Registry) bool {
-		x, y := -1, -1
-		for i := range r.Books {
-			switch r.Books[i].ID {
-			case b.ID:
-				x = i
-			case other:
-				y = i
-			}
-		}
-		if x < 0 || y < 0 {
+		next := homeMoveOrder(r.Books, b.ID, d, false)
+		if next == nil {
 			return false
 		}
-		r.Books[x], r.Books[y] = r.Books[y], r.Books[x]
-		for i := range r.Books {
-			r.Books[i].Sort = (i + 1) * books.SortStep
-		}
+		r.Books = next
 		return true
 	})
 	if err != nil {
@@ -560,6 +540,54 @@ func (m Model) startReorder(d int) (tea.Model, tea.Cmd) {
 	}
 	m.startFollowBook(b.ID)
 	return m, nil
+}
+
+// homeManualOrder is a copy of reg in the manual order: sort, then id.
+func homeManualOrder(reg []books.Book) []books.Book {
+	ord := append([]books.Book(nil), reg...)
+	sort.SliceStable(ord, func(i, j int) bool {
+		if ord[i].Sort != ord[j].Sort {
+			return ord[i].Sort < ord[j].Sort
+		}
+		return ord[i].ID < ord[j].ID
+	})
+	return ord
+}
+
+// homeMoveOrder is books.move, pure (spec/vectors/home): reg in the manual
+// order (sort, then id), the book id swapped with the next (d > 0) or
+// previous book of its account group, sort renumbered in steps of 10.
+// Nil when nothing moves (group edge, unknown id, filtering).
+func homeMoveOrder(reg []books.Book, id string, d int, filtering bool) []books.Book {
+	if filtering || d == 0 {
+		return nil
+	}
+	ord := homeManualOrder(reg)
+	at := -1
+	for i := range ord {
+		if ord[i].ID == id {
+			at = i
+		}
+	}
+	if at < 0 {
+		return nil
+	}
+	if d > 0 {
+		d = 1
+	} else {
+		d = -1
+	}
+	for j := at + d; j >= 0 && j < len(ord); j += d {
+		if bookGroup(ord[j]) != bookGroup(ord[at]) {
+			continue
+		}
+		ord[at], ord[j] = ord[j], ord[at]
+		for i := range ord {
+			ord[i].Sort = (i + 1) * books.SortStep
+		}
+		return ord
+	}
+	return nil
 }
 
 // startFollowBook puts the cursor back on book id (after a reorder).
@@ -592,23 +620,15 @@ func (m *Model) startToOpenBook() {
 }
 
 // startBooksSwitcher is every book in the switcher's stable order: what
-// g1–g9 mean everywhere (the list itself is ordered by last opened).
+// g1–g9 mean everywhere (Início lists this same manual order).
 func (m Model) startBooksSwitcher() []int {
 	return shelfFlat(shelfGroups(m.shelfRegistry()))
 }
 
-// startBooksAll is every book, last opened first.
+// startBooksAll is every book in the device's manual order (books.yaml),
+// grouped by account; never by last opened (SPEC-PARTE2 §2.1, LUMI-292).
 func (m Model) startBooksAll() []int {
-	reg := m.shelfRegistry()
-	all := shelfFlat(shelfGroups(reg))
-	var rec []recents.Entry
-	if m.start != nil {
-		rec = m.start.recent
-	}
-	sort.SliceStable(all, func(i, j int) bool {
-		return bookLastOpen(reg[all[i]], rec).After(bookLastOpen(reg[all[j]], rec))
-	})
-	return all
+	return shelfFlat(shelfGroups(m.shelfRegistry()))
 }
 
 // startRecents is the last notes opened on this device that match the

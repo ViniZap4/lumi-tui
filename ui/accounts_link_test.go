@@ -134,13 +134,13 @@ func TestAccountsCardShowsLinkStates(t *testing.T) {
 	if !strings.Contains(v, "v vincular ao app") || !strings.Contains(v, "v pede a sessão ao app") {
 		t.Fatalf("carol should offer v:\n%s", v)
 	}
-	if strings.Contains(v, "s sair daqui") || !strings.Contains(v, "S sair neste Mac") {
+	if strings.Contains(v, "s sair   S sair neste Mac") || !strings.Contains(v, "S sair neste Mac") {
 		t.Fatalf("no TUI session: S only:\n%s", v)
 	}
 	// ana: linked session → s and S, and the hint says what each does.
 	m = rowOf(t, m, "ana")
 	v = stripAnsi(m.View())
-	if !strings.Contains(v, "s sair daqui") || !strings.Contains(v, "S sair neste Mac") || strings.Contains(v, "v vincular") {
+	if !strings.Contains(v, "s sair   S sair neste Mac") || !strings.Contains(v, "S sair neste Mac") || strings.Contains(v, "v vincular") {
 		t.Fatalf("ana buttons:\n%s", v)
 	}
 	// Book rows keep L = ligar pasta (as in the books level).
@@ -177,7 +177,7 @@ func TestSignOutHereVersusOnThisMac(t *testing.T) {
 	// and the TUI won't ask the app on its own.
 	m = rowOf(t, m, "ana")
 	m = keys(t, m, "s")
-	if !strings.Contains(stripAnsi(m.View()), "Sair só neste terminal?") {
+	if !strings.Contains(stripAnsi(m.View()), "Sair de @ana? (o Lumi.app continua conectado)") {
 		t.Fatal("s asks to sign out here")
 	}
 	m = keys(t, m, "y")
@@ -193,7 +193,7 @@ func TestSignOutHereVersusOnThisMac(t *testing.T) {
 	// S: the whole Mac — device logout, signed_out_at for Lumi.app.
 	m = rowOf(t, m, "bob")
 	m = keys(t, m, "S")
-	if !strings.Contains(stripAnsi(m.View()), "Sair neste Mac (terminal e Lumi.app)?") {
+	if !strings.Contains(stripAnsi(m.View()), "Sair de @bob neste Mac? (terminal e Lumi.app)") {
 		t.Fatal("S asks to sign out on this Mac")
 	}
 	m = keys(t, m, "y")

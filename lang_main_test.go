@@ -4,6 +4,7 @@ import (
 	"os"
 	"testing"
 
+	"github.com/vinizap/lumi/tui-client/account"
 	"github.com/vinizap/lumi/tui-client/i18n"
 )
 
@@ -12,6 +13,9 @@ import (
 func TestMain(m *testing.M) {
 	os.Setenv("LUMI_LANG", "pt-BR")
 	i18n.Set(i18n.PtBR)
+	// Sign-out copy names the Mac on every OS so goldens and CLI checks
+	// match on the Linux CI too.
+	account.OnMac = true
 	os.Exit(m.Run())
 }
 

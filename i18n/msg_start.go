@@ -26,11 +26,13 @@ const (
 	StartDone             Key = "start.done"
 	StartReopened         Key = "start.reopened"
 	StartDailyUnavailable Key = "start.daily_unavailable"
+	StartReorderFiltering Key = "start.reorder_filtering"
 )
 
 func init() {
 	def(map[Key][2]string{
 		StartActNewNote:       {"Nova nota", "New note"},
+		StartReorderFiltering: {"Limpe o filtro para reordenar", "Clear the filter to reorder"},
 		StartActAgenda:        {"Agenda", "Agenda"},
 		StartActCalendar:      {"Calendário", "Calendar"},
 		StartActToday:         {"Hoje", "Today"},

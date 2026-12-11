@@ -1,0 +1,40 @@
+ ◫ 001  this device ▫
+ ≡ notes  P Fluxo                                                                              project · Issues · Board
+ Fluxo · 5 open
+ Issues  Roadmap   List·Board·Tree
+○ Backlog (0)          │○ A fazer (2)          │◐ Fazendo (1)           ╭──────────────────────────────────────────────╮
+  empty                │○ WEB-1                │◐ WEB-2                 │ WEB-6  ○ A fazer                             │
+                       │  Login                │  Cadastro              │ Fatura                                       │
+                       │  !1 ▰▱▱▱ 1/3 · 1 doing│                        │                                              │
+                       │○ WEB-6                │                        │ goes to                                      │
+                       │  Fatura               │                        │ L Fazendo                                    │
+                       │                       │                        │ H reopen (back to where it came from)        │
+                       │                       │                        │                                              │
+                       │                       │                        │ comments                                     │
+                       │                       │                        │ no comments (C comments)                     │
+                       │                       │                        │                                              │
+                       │                       │                        │ properties                                   │
+                       │      ╭──────────────────────────────────────────────────────────╮er                           │
+                       │      │ areas · list                                             │                             │
+                       │      │ › [web] ▏                                                │                             │
+                       │      │ no suggestions                                           │                             │
+                       │      │ Tab adds · ⏎ saves · ⌫ removes the last · Esc cancels    │                             │
+                       │      ╰──────────────────────────────────────────────────────────╯                             │
+                       │                       │                        │ release    —                                 │
+                       │                       │                        │ due        —                                 │
+                       │                       │                        │ labels     #web                              │
+                       │                       │                        │ cliente    Acme                              │
+                       │                       │                        │ revisao    2026-12-01                        │
+                       │                       │                        │ aprovado   ✗                                 │
+                       │                       │                        │ areas      web                               │
+                       │                       │                        │ fase       ideia                             │
+                       │                       │                        │                                              │
+                       │                       │                        │                                              │
+                       │                       │                        │                                              │
+                       │                       │                        │                                              │
+                       │                       │                        │                                              │
+                       │                       │                        │                                              │
+                       │                       │                        │                                              │
+ ↺ return · Reprovado → Fazendo                                         ╰──────────────────────────────────────────────╯
+ j k row   x status / resolve   X cancel task   r reply   ⏎ open thread   C comment   Tab board   q note   ? keys   …
+ PROJECT  P ~/Fluxo.md                                                                                            local

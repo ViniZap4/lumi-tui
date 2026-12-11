@@ -161,6 +161,7 @@ const (
 	LgSignInOpen          Key = "legend.sign_in_open"
 	LgSignOutHere         Key = "legend.sign_out_here"
 	LgSignOutMac          Key = "legend.sign_out_mac"
+	LgSignOutComputer     Key = "legend.sign_out_computer"
 	LgSort                Key = "legend.sort"
 	LgSource              Key = "legend.source"
 	LgSplitPreview        Key = "legend.split_preview"
@@ -350,8 +351,9 @@ func init() {
 		LgShowHidePassword:    {"mostrar/ocultar senha", "show/hide password"},
 		LgSignIn:              {"entrar", "sign in"},
 		LgSignInOpen:          {"entrar / abrir", "sign in / open"},
-		LgSignOutHere:         {"sair aqui", "sign out here"},
+		LgSignOutHere:         {"sair", "sign out"},
 		LgSignOutMac:          {"sair neste Mac", "sign out on this Mac"},
+		LgSignOutComputer:     {"sair neste computador", "sign out on this computer"},
 		LgSort:                {"ordenar", "sort"},
 		LgSource:              {"fonte", "source"},
 		LgSplitPreview:        {"prévia ao lado", "split preview"},

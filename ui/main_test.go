@@ -14,6 +14,7 @@ import (
 
 	"github.com/charmbracelet/lipgloss"
 	"github.com/muesli/termenv"
+	"github.com/vinizap/lumi/tui-client/account"
 	"github.com/vinizap/lumi/tui-client/i18n"
 	"github.com/vinizap/lumi/tui-client/theme"
 	"github.com/vinizap/lumi/tui-client/vim"
@@ -51,6 +52,9 @@ func TestMain(m *testing.M) {
 	// locale; English goldens switch with withLang.
 	os.Setenv("LUMI_LANG", "pt-BR")
 	i18n.Set(i18n.PtBR)
+	// Sign-out copy names the Mac on every OS so goldens and CLI checks
+	// match on the Linux CI too.
+	account.OnMac = true
 	lipgloss.SetColorProfile(termenv.Ascii)
 	// Never touch the real clipboard, terminal or browser from tests.
 	systemClipboard = &vim.MemClipboard{}

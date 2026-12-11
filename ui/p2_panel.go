@@ -33,6 +33,7 @@ type p2Panel struct {
 	draft       map[string]string // per issue (per device, this session)
 	replyTo     string            // comment id the composer answers ("" a new root)
 	expanded    map[string]bool   // resolved threads shown whole, by root id
+	dPend       bool              // the first d of `d d` on a property row
 }
 
 // p2PRow is one row the panel's j/k visit.
@@ -71,7 +72,7 @@ func (v *p2View) panelRows() []p2PRow {
 			}
 		}
 	}
-	for _, f := range panelFields {
+	for _, f := range v.propKeys(r) {
 		out = append(out, p2PRow{kind: "field", field: f})
 	}
 	return out
@@ -125,6 +126,9 @@ func (m Model) p2PanelToggle(v *p2View) (Model, tea.Cmd) {
 func (m Model) p2PanelKey(v *p2View, key string) (Model, tea.Cmd, bool) {
 	if v.panel.composing {
 		return m.p2ComposerKey(v, key)
+	}
+	if mm, cmd, ok := m.p2PropKey(v, key); ok {
+		return mm, cmd, true
 	}
 	switch key {
 	case "j", "down":
@@ -649,8 +653,21 @@ func (m Model) renderP2Panel(v *p2View, w, h int) []string {
 	// propriedades
 	add("")
 	add(head.Render(i18n.T(i18n.QvPanelFields)))
-	for _, f := range panelFields {
-		add(mark(ri, truncateToVisualWidth(dim.Render(padRight(fieldLabel(f), 10))+" "+v.fieldValue(r, f), iw)))
+	for _, f := range v.propKeys(r) {
+		val := ""
+		if hasStr(panelFields, f) {
+			val = v.fieldValue(r, f)
+		} else {
+			val = v.propShow(v.propDesc(r, f), v.propVal(r, f))
+		}
+		if val == "" {
+			val = dim.Render("—")
+		}
+		label := fieldLabel(f)
+		if !hasStr(panelFields, f) {
+			label = truncate(f, 14) // a user key keeps its name
+		}
+		add(mark(ri, truncateToVisualWidth(dim.Render(padRight(label, 10))+" "+val, iw)))
 		ri++
 	}
 	return boxLines(lines, w, h, v.panel.focus, cursorLine)

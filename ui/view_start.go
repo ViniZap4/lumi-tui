@@ -75,7 +75,7 @@ type startHit struct {
 }
 
 // renderStart paints Início (HOME3): the quiet book backdrop's look: a
-// big title, one status line, one list (the books, last opened first;
+// big title, one status line, one list (the books in manual order;
 // notes only under the `/` filter) and the ways out.
 func (m Model) renderStart() string {
 	out, _ := m.startScreen()

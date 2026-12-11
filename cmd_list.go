@@ -212,6 +212,7 @@ func runAccountsSignOut(args []string, remove bool, stdout, stderr io.Writer) in
 		return 1
 	}
 	a := *acc
+	who := account.Display(file.Accounts, a.Server, a.Username)
 	if a.Token != "" {
 		if c, err := account.NewClient(a.Server); err == nil {
 			c.SetToken(a.Token)
@@ -243,13 +244,21 @@ func runAccountsSignOut(args []string, remove bool, stdout, stderr io.Writer) in
 	}
 	// LGPD: the account's notes leave Início's Recentes.
 	_ = recents.ClearAccount(a.Username + "@" + books.Host(a.Server))
+	// SPEC-LIVROS §8.1 (owner decision 2026-12-11): "Saiu de @user", the
+	// scope only when it goes beyond this terminal; "neste computador"
+	// off macOS, where --mac still ends every linked session here.
+	scopeIn, scopeFrom, both, stays := i18n.T(i18n.AcctScopeInComputer), i18n.T(i18n.AcctScopeFromComputer), "", ""
+	if account.OnMac {
+		scopeIn, scopeFrom = i18n.T(i18n.AcctScopeInMac), i18n.T(i18n.AcctScopeFromMac)
+		both, stays = i18n.T(i18n.AcctTailBothClients), i18n.T(i18n.CliAcctTailAppStays)
+	}
 	switch {
 	case remove:
-		fmt.Fprintf(stdout, i18n.T(i18n.CliAcctRemovedMac), a.Username, a.Server)
+		fmt.Fprintf(stdout, i18n.T(i18n.CliAcctRemovedMac), who, scopeFrom, both)
 	case mac:
-		fmt.Fprintf(stdout, i18n.T(i18n.CliAcctSignedOutMac), a.Username, a.Server)
+		fmt.Fprintf(stdout, i18n.T(i18n.CliAcctSignedOutMac), who, scopeIn, both)
 	default:
-		fmt.Fprintf(stdout, i18n.T(i18n.CliAcctSignedOutTerminal), a.Username, a.Server)
+		fmt.Fprintf(stdout, i18n.T(i18n.CliAcctSignedOutTerminal), who, stays)
 	}
 	return 0
 }

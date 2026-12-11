@@ -70,31 +70,41 @@ const (
 	AcctBtnLinkApp          Key = "acct.btn.link_app"
 	AcctBtnSignOutHere      Key = "acct.btn.sign_out_here"
 	AcctBtnSignOutMac       Key = "acct.btn.sign_out_mac"
-	AcctBtnRemoveAccount    Key = "acct.btn.remove_account"
-	AcctBtnCloneBook        Key = "acct.btn.clone_book"
-	AcctBtnLinkFolder       Key = "acct.btn.link_folder"
-	AcctBtnOpenBook         Key = "acct.btn.open_book"
-	AcctBtnAddServer        Key = "acct.btn.add_server"
-	AcctBtnBooks            Key = "acct.btn.books"
-	AcctBtnBack             Key = "acct.btn.back"
-	AcctWebUnset            Key = "acct.web_unset"
-	AcctServerWeb           Key = "acct.server_web"
-	AcctHintApprove         Key = "acct.hint.approve"
-	AcctHintAppOpen         Key = "acct.hint.app_open"
-	AcctHintLinked          Key = "acct.hint.linked"
-	AcctLoginTitle          Key = "acct.login.title"
-	AcctLoginContinue       Key = "acct.login.continue"
-	AcctLoginNeedsAccount   Key = "acct.login.needs_account"
-	AcctFieldServer         Key = "acct.field.server"
-	AcctCheckingServer      Key = "acct.checking_server"
-	AcctOnline              Key = "acct.online"
-	AcctNoTLS               Key = "acct.no_tls"
-	AcctFieldUser           Key = "acct.field.user"
-	AcctFieldPassword       Key = "acct.field.password"
-	AcctSigningIn           Key = "acct.signing_in"
-	AcctShowPassword        Key = "acct.show_password"
-	AcctHidePassword        Key = "acct.hide_password"
-	AcctLoginFoot           Key = "acct.login_foot"
+	// Sign-out scope words (SPEC-LIVROS §8.1, owner decision 2026-12-11):
+	// "neste Mac" on macOS, "neste computador" elsewhere; the tails name
+	// what the scope reaches, only on a Mac (Lumi.app runs only there).
+	AcctScopeInMac        Key = "acct.scope.in_mac"
+	AcctScopeInComputer   Key = "acct.scope.in_computer"
+	AcctScopeFromMac      Key = "acct.scope.from_mac"
+	AcctScopeFromComputer Key = "acct.scope.from_computer"
+	AcctTailBothClients   Key = "acct.tail.both_clients"
+	AcctTailAppStays      Key = "acct.tail.app_stays"
+	AcctTailAppStaysNote  Key = "acct.tail.app_stays_note"
+	AcctBtnRemoveAccount  Key = "acct.btn.remove_account"
+	AcctBtnCloneBook      Key = "acct.btn.clone_book"
+	AcctBtnLinkFolder     Key = "acct.btn.link_folder"
+	AcctBtnOpenBook       Key = "acct.btn.open_book"
+	AcctBtnAddServer      Key = "acct.btn.add_server"
+	AcctBtnBooks          Key = "acct.btn.books"
+	AcctBtnBack           Key = "acct.btn.back"
+	AcctWebUnset          Key = "acct.web_unset"
+	AcctServerWeb         Key = "acct.server_web"
+	AcctHintApprove       Key = "acct.hint.approve"
+	AcctHintAppOpen       Key = "acct.hint.app_open"
+	AcctHintLinked        Key = "acct.hint.linked"
+	AcctLoginTitle        Key = "acct.login.title"
+	AcctLoginContinue     Key = "acct.login.continue"
+	AcctLoginNeedsAccount Key = "acct.login.needs_account"
+	AcctFieldServer       Key = "acct.field.server"
+	AcctCheckingServer    Key = "acct.checking_server"
+	AcctOnline            Key = "acct.online"
+	AcctNoTLS             Key = "acct.no_tls"
+	AcctFieldUser         Key = "acct.field.user"
+	AcctFieldPassword     Key = "acct.field.password"
+	AcctSigningIn         Key = "acct.signing_in"
+	AcctShowPassword      Key = "acct.show_password"
+	AcctHidePassword      Key = "acct.hide_password"
+	AcctLoginFoot         Key = "acct.login_foot"
 )
 
 func init() {
@@ -121,8 +131,8 @@ func init() {
 		AcctDisabled:            {"conta desativada — fale com o administrador", "account disabled — contact the administrator"},
 		AcctRateLimitedIn:       {"muitas tentativas — tente de novo em %s", "too many attempts — try again in %s"},
 		AcctRateLimited:         {"muitas tentativas — tente mais tarde", "too many attempts — try again later"},
-		AcctSignedOutTerminal:   {"saiu do terminal em %s (%s) — o Lumi.app continua conectado", "signed out of the terminal on %s (%s) — Lumi.app stays signed in"},
-		AcctSignedOutMac:        {"saiu de %s (%s) neste Mac (terminal e Lumi.app)", "signed out of %s (%s) on this Mac (terminal and Lumi.app)"},
+		AcctSignedOutTerminal:   {"saiu de %s%s", "signed out of %s%s"},
+		AcctSignedOutMac:        {"saiu de %s %s%s", "signed out of %s %s%s"},
 		AcctServerRemoved:       {"servidor %s removido", "server %s removed"},
 		AcctAccountRemoved:      {"conta removida", "account removed"},
 		AcctAppNotOpen:          {"o Lumi.app não está aberto — abra o app ou entre com senha (⏎)", "Lumi.app is not open — open the app or sign in with a password (⏎)"},
@@ -151,9 +161,9 @@ func init() {
 		AcctBtnSave:             {"salvar", "save"},
 		AcctBtnCancel:           {"cancelar", "cancel"},
 		AcctEmptyAuto:           {"vazio = automático", "empty = automatic"},
-		AcctConfirmSignOut:      {"Sair só neste terminal? (o Lumi.app continua conectado)", "Sign out of this terminal only? (Lumi.app stays signed in)"},
-		AcctConfirmSignOutMac:   {"Sair neste Mac (terminal e Lumi.app)?", "Sign out on this Mac (terminal and Lumi.app)?"},
-		AcctConfirmRemove:       {"Remover esta conta deste aparelho (terminal e Lumi.app)?", "Remove this account from this device (terminal and Lumi.app)?"},
+		AcctConfirmSignOut:      {"Sair de %s?%s", "Sign out of %s?%s"},
+		AcctConfirmSignOutMac:   {"Sair de %s %s?%s", "Sign out of %s %s?%s"},
+		AcctConfirmRemove:       {"Remover %s %s?%s", "Remove %s %s?%s"},
 		AcctConfirmRemoveServer: {"Remover o servidor e todas as suas contas?", "Remove the server and all its accounts?"},
 		AcctBtnYes:              {"sim", "yes"},
 		AcctBtnNo:               {"não", "no"},
@@ -164,8 +174,15 @@ func init() {
 		AcctBtnSignInAgain:      {"entrar de novo", "sign in again"},
 		AcctBtnSignIn:           {"entrar", "sign in"},
 		AcctBtnLinkApp:          {"vincular ao app", "link with the app"},
-		AcctBtnSignOutHere:      {"sair daqui", "sign out here"},
-		AcctBtnSignOutMac:       {"sair neste Mac", "sign out on this Mac"},
+		AcctBtnSignOutHere:      {"sair", "sign out"},
+		AcctBtnSignOutMac:       {"sair %s", "sign out %s"},
+		AcctScopeInMac:          {"neste Mac", "on this Mac"},
+		AcctScopeInComputer:     {"neste computador", "on this computer"},
+		AcctScopeFromMac:        {"deste Mac", "from this Mac"},
+		AcctScopeFromComputer:   {"deste computador", "from this computer"},
+		AcctTailBothClients:     {" (terminal e Lumi.app)", " (terminal and Lumi.app)"},
+		AcctTailAppStays:        {" — o Lumi.app continua conectado", " — Lumi.app stays signed in"},
+		AcctTailAppStaysNote:    {" (o Lumi.app continua conectado)", " (Lumi.app stays signed in)"},
 		AcctBtnRemoveAccount:    {"remover conta", "remove account"},
 		AcctBtnCloneBook:        {"clonar livro", "clone book"},
 		AcctBtnLinkFolder:       {"ligar pasta", "link folder"},

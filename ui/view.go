@@ -65,6 +65,9 @@ func (m Model) View() string {
 	if m.recur != nil {
 		body = m.overlayCenter(body, m.renderRecur(), false)
 	}
+	if m.propEd != nil {
+		body = m.overlayCenter(body, m.renderPropEditor(), false)
+	}
 
 	var rows []string
 	if m.legendVisible() {

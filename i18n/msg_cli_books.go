@@ -19,6 +19,7 @@ const (
 	CliAcctRemovedMac         Key = "cli.acct.removed_mac"
 	CliAcctSignedOutMac       Key = "cli.acct.signed_out_mac"
 	CliAcctSignedOutTerminal  Key = "cli.acct.signed_out_terminal"
+	CliAcctTailAppStays       Key = "cli.acct.tail_app_stays"
 	CliLoginNeedsURL          Key = "cli.login.needs_url"
 	CliLoginSignInTo          Key = "cli.login.sign_in_to"
 	CliLoginUsername          Key = "cli.login.username"
@@ -116,15 +117,16 @@ func init() {
 		CliErrWriteAccountsFile: {`Erro ao gravar o arquivo de contas: %v
 `, `Error writing accounts file: %v
 `},
-		CliAcctRemovedMac: {`%s em %s removida deste Mac (terminal e Lumi.app).
-`, `Removed %s on %s from this Mac (terminal and Lumi.app).
+		CliAcctRemovedMac: {`Removeu %s %s%s.
+`, `Removed %s %s%s.
 `},
-		CliAcctSignedOutMac: {`Saiu de %s em %s neste Mac (terminal e Lumi.app).
-`, `Signed out of %s on %s on this Mac (terminal and Lumi.app).
+		CliAcctSignedOutMac: {`Saiu de %s %s%s.
+`, `Signed out of %s %s%s.
 `},
-		CliAcctSignedOutTerminal: {`Este terminal saiu de %s em %s. O Lumi.app continua conectado.
-`, `Signed this terminal out of %s on %s. Lumi.app stays signed in.
+		CliAcctSignedOutTerminal: {`Saiu de %s.%s
+`, `Signed out of %s.%s
 `},
+		CliAcctTailAppStays: {" O Lumi.app continua conectado.", " Lumi.app stays signed in."},
 		CliLoginNeedsURL: {`Erro: lumi login precisa da URL do servidor.
 
 `, `Error: lumi login requires a server URL.

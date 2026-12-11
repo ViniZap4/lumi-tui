@@ -5,6 +5,7 @@ import (
 
 	"github.com/charmbracelet/lipgloss"
 	"github.com/mattn/go-runewidth"
+	"github.com/vinizap/lumi/tui-client/account"
 	"github.com/vinizap/lumi/tui-client/i18n"
 )
 
@@ -168,7 +169,7 @@ func legendFor(ctx LegendContext, pending string) []LegendItem {
 		return []LegendItem{{"⏎", i18n.LgOpen}, {"⌃w f", i18n.LgOpenInSplit}, {"j k", i18n.LgScroll}, {"Esc", i18n.LgClose}}
 	case CtxAccounts:
 		return []LegendItem{{"j k", i18n.LgMove}, {"⏎", i18n.LgSignInOpen}, {"a", i18n.LgAddServer}, {"n", i18n.LgNewAccount},
-			{"s", i18n.LgSignOutHere}, {"S", i18n.LgSignOutMac}, {"v", i18n.LgLinkLumiApp},
+			{"s", i18n.LgSignOutHere}, {"S", lgSignOutDevice()}, {"v", i18n.LgLinkLumiApp},
 			{"d D", i18n.LgRemoveAccountServer}, {"c L", i18n.LgCloneLinkBookFolder}, {"r", i18n.LgCheckServer},
 			{"w", i18n.LgWebAddress}, {"b", i18n.LgBooks}, {"Esc", i18n.LgBack}}
 	case CtxLogin:
@@ -333,4 +334,11 @@ func padVisual(s string, width int) string {
 		return truncateToVisualWidth(s, width)
 	}
 	return s + strings.Repeat(" ", width-w)
+}
+
+func lgSignOutDevice() i18n.Key {
+	if account.OnMac {
+		return i18n.LgSignOutMac
+	}
+	return i18n.LgSignOutComputer
 }

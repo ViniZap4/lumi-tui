@@ -39,6 +39,10 @@ type p2Detail struct {
 	comments []ops.Comment
 	threads  []ops.CommentThread
 	open     int // open threads
+	// meta is the frontmatter (ops.ReadFrontmatter) and keys its
+	// top-level keys in file order (typed properties, p2_props.go).
+	meta map[string]any
+	keys []string
 }
 
 // readP2Details reads every row's file (root "" = no files on this device).
@@ -67,6 +71,7 @@ var reDueToken = regexp.MustCompile(`(?:📅|\[?due::)\s*(\d{4}-\d{2}-\d{2})`)
 func readP2Detail(text string) *p2Detail {
 	d := &p2Detail{prog: ops.TaskProgress(text, nil, opsToday())}
 	meta := ops.ReadFrontmatter(text)
+	d.meta, d.keys = meta, frontKeys(text)
 	if t, ok := meta["trail"]; ok {
 		d.trail = t
 		if tm, ok := t.(map[string]any); ok {

@@ -24,11 +24,11 @@
                        │                       │                        │ properties                                   │
                        │                       │                        │ status     Revisão                           │
                        │                       │                        │ type       task                              │
-                       │                       │                        │ prio                                         │
-                       │                       │                        │ assignee                                     │
+                       │                       │                        │ prio       —                                 │
+                       │                       │                        │ assignee   —                                 │
                        │                       │                        │ projects   Fluxo                             │
-                       │                       │                        │ cycle                                        │
-                       │                       │                        │ release                                      │
+                       │                       │                        │ cycle      —                                 │
+                       │                       │                        │ release    —                                 │
  ↺ return · Reprovado → Fazendo                                         ╰──────────────────────────────────────────────╯
  j k row   x status / resolve   X cancel task   r reply   ⏎ open thread   C comment   Tab board   q note   ? keys   …
  PROJECT  P ~/Fluxo.md                                                                                            local

@@ -84,6 +84,7 @@ func installHomeServices(mgr *feed.Manager) {
 			return err
 		},
 	}
+	ui.PropsInfo = homePropsInfo
 }
 
 // homeAgenda reads [from, to] (plus overdue) on every book usable here.

@@ -26,5 +26,5 @@
 
 
 
- j k mover   ⏎ entrar / abrir   a adicionar servidor   n nova conta   s sair aqui   b livros   …
+ j k mover   ⏎ entrar / abrir   a adicionar servidor   n nova conta   s sair   w endereço web   …
  CONTAS  ~                                                                             ▫ não ligado

@@ -24,11 +24,11 @@
                        │                       │                        │ propriedades                                 │
                        │                       │                        │ status     A fazer                           │
                        │                       │                        │ tipo       task                              │
-                       │                       │                        │ prio                                         │
-                       │                       │                        │ pessoa                                       │
+                       │                       │                        │ prio       —                                 │
+                       │                       │                        │ pessoa     —                                 │
                        │                       │                        │ projetos   Fluxo                             │
-                       │                       │                        │ ciclo                                        │
-                       │                       │                        │ release                                      │
+                       │                       │                        │ ciclo      —                                 │
+                       │                       │                        │ release    —                                 │
  ↺ volta · Reprovado → Fazendo                                          ╰──────────────────────────────────────────────╯
  j k linha   x status / resolver   X cancelar tarefa   r responder   ⏎ abrir conversa   C comentar   Tab quadro   …
  PROJETO  P ~/Fluxo.md                                                                                            local

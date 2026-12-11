@@ -263,6 +263,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.clone != nil {
 			return m.updateClone(msg)
 		}
+		if m.propEd != nil {
+			return m.updatePropEditor(msg)
+		}
 		if m.popup != nil {
 			return m.updatePopup(msg)
 		}

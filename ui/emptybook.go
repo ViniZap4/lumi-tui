@@ -87,7 +87,7 @@ func (m Model) emptySnapshot() emptySnap {
 		note:     m.ws != nil && m.ws.root != nil && m.viewMode == ViewFullNote,
 		surface:  m.viewMode == ViewSolo,
 		explorer: m.floatExp,
-		modal: m.viewMode == ViewConfig || m.showPalette || m.showHelp || m.popup != nil || m.recur != nil || m.acct != nil ||
+		modal: m.viewMode == ViewConfig || m.showPalette || m.showHelp || m.popup != nil || m.recur != nil || m.propEd != nil || m.acct != nil ||
 			m.showSearch || m.showNav || m.clone != nil || m.showBookDetails || m.showConfirm || m.showInput,
 	}
 }

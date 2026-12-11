@@ -145,6 +145,12 @@ type p2View struct {
 	confirmMove *p2Pending
 	repeat      repeatMove
 	panel       p2Panel
+
+	// Typed properties (SPEC-PROPRIEDADES): the book's `properties:`
+	// schema, its members and its note paths (the note picker).
+	propSchema map[string]any
+	members    []string
+	notes      []string
 }
 
 // p2Project is one entry of project.list.
@@ -317,6 +323,10 @@ type p2LoadedMsg struct {
 	policy   string
 	details  map[string]*p2Detail
 	err      error
+	// typed properties (p2_props.go)
+	propSchema map[string]any
+	members    []string
+	notes      []string
 }
 
 // p2DoneMsg is a write's answer.
@@ -411,6 +421,10 @@ func (m *Model) loadP2(v *p2View) tea.Cmd {
 			cursor = next
 		}
 		out.details = readP2Details(root, out.rows, out.statuses)
+		if pi := PropsInfo; pi != nil {
+			out.propSchema, out.members = pi(bookID, root)
+		}
+		out.notes = bookNotePaths(root)
 		return out
 	}
 }
@@ -439,6 +453,9 @@ func (m Model) onP2Loaded(msg p2LoadedMsg) (tea.Model, tea.Cmd) {
 	v.policy = msg.policy
 	if msg.details != nil {
 		v.details = msg.details
+	}
+	if msg.propSchema != nil || msg.members != nil || msg.notes != nil {
+		v.propSchema, v.members, v.notes = msg.propSchema, msg.members, msg.notes
 	}
 	if v.tab == p2TabRoadmap {
 		v.roadmap = msg.roadmap

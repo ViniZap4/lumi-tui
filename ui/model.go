@@ -294,6 +294,8 @@ type Model struct {
 	popup *popup
 	// recur is the recurrence rule editor (Space t r).
 	recur *recurEditor
+	// propEd is the typed property editor (prop_editor.go).
+	propEd *propEditor
 	// solo is the calendar shown without any note pane (calendar.go);
 	// soloBack the view it returns to.
 	solo     *calView
