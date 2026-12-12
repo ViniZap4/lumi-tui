@@ -31,7 +31,8 @@ import (
 
 // PropsInfo reads a book's property schema (`properties:` of the book
 // settings) and its members' usernames; main sets it (nil in tests that
-// do not need it).
+// do not need it). A nil result means "could not read" (the view keeps
+// what it had); a known-empty one is an empty, non-nil value.
 var PropsInfo func(bookID, root string) (schema map[string]any, members []string)
 
 // propBuiltinExtra are built-in issue fields shown only when the note has them
@@ -404,12 +405,18 @@ func (m Model) p2PropEdit(v *p2View, key string) (Model, tea.Cmd) {
 	if !ok {
 		return m, nil
 	}
+	return m.p2PropEditRow(v, r, key)
+}
+
+// p2PropEditRow opens key's editor on issue r. The editor keeps r's path:
+// its commit writes to that issue whatever the cursor does meanwhile.
+func (m Model) p2PropEditRow(v *p2View, r p2Row, key string) (Model, tea.Cmd) {
 	desc := v.propDesc(r, key)
 	if desc.ReadOnly || desc.Type == ops.PropHidden {
 		m.statusMsg = i18n.T(i18n.PropReadOnly, key)
 		return m, nil
 	}
-	if desc.Source != "builtin" && v.details[r.Path] == nil {
+	if ops.PropRoute(key, true) == ops.RouteMetaSet && v.details[r.Path] == nil {
 		m.statusMsg = i18n.T(i18n.PropNoBook)
 		return m, nil
 	}
@@ -419,21 +426,20 @@ func (m Model) p2PropEdit(v *p2View, key string) (Model, tea.Cmd) {
 	}
 	old := v.propVal(r, key)
 	title := propLabel(key) + " · " + desc.Type
+	path := r.Path
+	commit := func(m Model, val any) (tea.Model, tea.Cmd) { return m.p2PropWriteNow(v, path, key, desc, val, old) }
 	switch desc.Type {
 	case ops.PropCheckbox:
 		b, _ := old.(bool)
 		return m.p2PropWrite(v, r, key, desc, !b, old)
 	case ops.PropDate, ops.PropDatetime:
-		m.propEd = &propEditor{title: title, kind: peDate, box: propString(old), withTime: desc.Type == ops.PropDatetime,
-			commit: func(m Model, val any) (tea.Model, tea.Cmd) { return m.p2PropWriteNow(key, desc, val, old) }}
+		m.propEd = &propEditor{title: title, kind: peDate, box: propString(old), withTime: desc.Type == ops.PropDatetime, commit: commit}
 	case ops.PropText, ops.PropNumber:
-		m.propEd = &propEditor{title: title, kind: peText, box: propString(old), number: desc.Type == ops.PropNumber,
-			commit: func(m Model, val any) (tea.Model, tea.Cmd) { return m.p2PropWriteNow(key, desc, val, old) }}
+		m.propEd = &propEditor{title: title, kind: peText, box: propString(old), number: desc.Type == ops.PropNumber, commit: commit}
 	default:
 		items, strict := v.propSuggestions(key, desc)
 		multi := desc.Multi || desc.Type == ops.PropList || desc.Type == ops.PropTags || desc.Type == ops.PropMultiselect
-		e := &propEditor{title: title, kind: pePick, multi: multi, strict: strict, items: items,
-			commit: func(m Model, val any) (tea.Model, tea.Cmd) { return m.p2PropWriteNow(key, desc, val, old) }}
+		e := &propEditor{title: title, kind: pePick, multi: multi, strict: strict, items: items, commit: commit}
 		cur := propStrings(old)
 		if desc.Type == ops.PropNote {
 			for i, s := range cur {
@@ -461,30 +467,42 @@ func (m Model) p2PropEdit(v *p2View, key string) (Model, tea.Cmd) {
 	return m, nil
 }
 
-// p2PropWriteNow writes from an editor (the focused screen's current issue).
-func (m Model) p2PropWriteNow(key string, desc ops.PropDesc, val, old any) (tea.Model, tea.Cmd) {
-	v := m.focusedP2()
-	if v == nil {
-		return m, nil
-	}
-	r, ok := v.cur()
+// p2PropWriteNow writes from an editor to the issue it opened on (path);
+// when a reload took that issue out of the view, nothing is written.
+func (m Model) p2PropWriteNow(v *p2View, path, key string, desc ops.PropDesc, val, old any) (tea.Model, tea.Cmd) {
+	r, ok := v.rowByPath(path)
 	if !ok {
+		m.statusMsg = i18n.T(i18n.PropRowGone)
 		return m, nil
 	}
 	return m.p2PropWrite(v, r, key, desc, val, old)
 }
 
+// rowByPath is the loaded issue at path (list or tree rows).
+func (v *p2View) rowByPath(path string) (p2Row, bool) {
+	for _, rows := range [][]p2Row{v.rows, v.tree} {
+		for _, r := range rows {
+			if r.Path == path {
+				return r, true
+			}
+		}
+	}
+	return p2Row{}, false
+}
+
 // propWireValue is an editor's value in the shape SPEC-PROPRIEDADES §4
-// writes: `@user` for person keys that are not `assignee`, tags without
-// `#`, notes as `.md` paths; nil clears.
+// writes: the username for a person field issue.set writes (`assignee`),
+// `@user` for other person keys, tags without `#`, notes as `.md` paths;
+// nil clears.
 func propWireValue(key string, desc ops.PropDesc, val any) any {
+	viaIssue := ops.PropRoute(key, true) == ops.RouteIssueSet
 	conv := func(s string) string {
 		switch desc.Type {
 		case ops.PropTags:
 			return strings.TrimPrefix(s, "#")
 		case ops.PropPerson:
 			s = strings.TrimPrefix(s, "@")
-			if desc.Source == "builtin" {
+			if viaIssue {
 				return s
 			}
 			return "@" + s
@@ -510,11 +528,24 @@ func propWireValue(key string, desc ops.PropDesc, val any) any {
 	return val
 }
 
-// p2PropWrite is one write of one key on one issue: issue.set for a
-// built-in field (lists as {add, remove}), note.meta.set otherwise.
+// propTypeNew types the inline text written to a key that has no value
+// and no type yet (SPEC-PROPRIEDADES §9): ops.PropCoerce reads it as
+// inference would (a bool, a number, else the trimmed text). An existing
+// text value stays text.
+func propTypeNew(desc ops.PropDesc, old, val any) any {
+	s, ok := val.(string)
+	if !ok || desc.Source != "default" || len(propStrings(old)) > 0 {
+		return val
+	}
+	return ops.PropCoerce(s)
+}
+
+// p2PropWrite is one write of one key on one issue: issue.set for the
+// built-in fields it takes (ops.PropRoute; lists as {add, remove}),
+// note.meta.set otherwise.
 func (m Model) p2PropWrite(v *p2View, r p2Row, key string, desc ops.PropDesc, val, old any) (Model, tea.Cmd) {
-	val = propWireValue(key, desc, val)
-	if desc.Source == "builtin" {
+	val = propWireValue(key, desc, propTypeNew(desc, old, val))
+	if ops.PropRoute(key, true) == ops.RouteIssueSet {
 		value := val
 		if key == "labels" || key == "projects" {
 			was, now := propStrings(old), propStrings(val)
@@ -576,7 +607,7 @@ func (m Model) p2PropRemove(v *p2View, key string) (Model, tea.Cmd) {
 	if old == nil {
 		return m, nil
 	}
-	if desc.Source != "builtin" && v.details[r.Path] == nil {
+	if ops.PropRoute(key, true) == ops.RouteMetaSet && v.details[r.Path] == nil {
 		m.statusMsg = i18n.T(i18n.PropNoBook)
 		return m, nil
 	}
@@ -636,15 +667,17 @@ func (m Model) p2PropAdd(v *p2View) (Model, tea.Cmd) {
 	for _, k := range used {
 		add(k)
 	}
+	path := r.Path
 	m.propEd = &propEditor{title: i18n.T(i18n.PropAddTitle), kind: peKey, items: items,
 		commit: func(m Model, val any) (tea.Model, tea.Cmd) {
 			k, _ := val.(string)
-			v := m.focusedP2()
-			if v == nil || k == "" {
+			if k == "" {
 				return m, nil
 			}
+			// the panel must still show the issue the key box opened on
 			r, ok := v.cur()
-			if !ok {
+			if !ok || r.Path != path {
+				m.statusMsg = i18n.T(i18n.PropRowGone)
 				return m, nil
 			}
 			if !ops.MetaKeys[k] && !ops.UserPropKey(k) || ops.PropResolve(k, nil, v.propCtx()).Type == ops.PropHidden {
@@ -662,7 +695,7 @@ func (m Model) p2PropAdd(v *p2View) (Model, tea.Cmd) {
 					}
 				}
 			}
-			return m.p2PropEdit(v, k)
+			return m.p2PropEditRow(v, r, k)
 		}}
 	return m, nil
 }

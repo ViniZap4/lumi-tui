@@ -147,10 +147,15 @@ type p2View struct {
 	panel       p2Panel
 
 	// Typed properties (SPEC-PROPRIEDADES): the book's `properties:`
-	// schema, its members and its note paths (the note picker).
+	// schema, its members and its note paths (the note picker). They load
+	// with the first read and again only when marked stale (a settings
+	// feed event for the schema and members, a mirror pull for the notes),
+	// never on every reload after a write.
 	propSchema map[string]any
 	members    []string
 	notes      []string
+	propsStale bool
+	notesStale bool
 }
 
 // p2Project is one entry of project.list.
@@ -164,7 +169,8 @@ type p2Project struct {
 
 func newP2View(root, bookID, projPath string) *p2View {
 	return &p2View{root: root, bookID: bookID, projPath: projPath, lens: "open", colTop: map[int]int{},
-		folded: map[string]bool{}, statuses: ops.DefaultIssueStatuses(), types: ops.DefaultIssueTypes()}
+		folded: map[string]bool{}, statuses: ops.DefaultIssueStatuses(), types: ops.DefaultIssueTypes(),
+		propsStale: true, notesStale: true}
 }
 
 // --- history ---------------------------------------------------------------------
@@ -323,7 +329,10 @@ type p2LoadedMsg struct {
 	policy   string
 	details  map[string]*p2Detail
 	err      error
-	// typed properties (p2_props.go)
+	// typed properties (p2_props.go): read only when the view asked
+	// (propsRead / notesRead); a nil value is one that could not be read
+	propsRead  bool
+	notesRead  bool
 	propSchema map[string]any
 	members    []string
 	notes      []string
@@ -364,6 +373,7 @@ func (m *Model) loadP2(v *p2View) tea.Cmd {
 		return nil
 	}
 	tab, display, proj, query := v.tab, v.display, v.projPath, v.effQuery()
+	withProps, withNotes := v.propsStale, v.notesStale
 	return func() tea.Msg {
 		out := p2LoadedMsg{v: v, gen: gen}
 		args := func(a map[string]any) map[string]any {
@@ -421,11 +431,35 @@ func (m *Model) loadP2(v *p2View) tea.Cmd {
 			cursor = next
 		}
 		out.details = readP2Details(root, out.rows, out.statuses)
-		if pi := PropsInfo; pi != nil {
+		if pi := PropsInfo; pi != nil && withProps {
 			out.propSchema, out.members = pi(bookID, root)
+			out.propsRead = true
 		}
-		out.notes = bookNotePaths(root)
+		if withNotes {
+			out.notes, out.notesRead = bookNotePaths(root), true
+		}
 		return out
+	}
+}
+
+// applyPropSources keeps what a read brought of the property sources: a
+// source the read did not ask for, or could not read (nil), keeps its
+// previous value, so a transient failure never empties the editors.
+func (v *p2View) applyPropSources(msg p2LoadedMsg) {
+	if msg.propsRead {
+		v.propsStale = false
+		if msg.propSchema != nil {
+			v.propSchema = msg.propSchema
+		}
+		if msg.members != nil {
+			v.members = msg.members
+		}
+	}
+	if msg.notesRead {
+		v.notesStale = false
+		if msg.notes != nil {
+			v.notes = msg.notes
+		}
 	}
 }
 
@@ -454,9 +488,7 @@ func (m Model) onP2Loaded(msg p2LoadedMsg) (tea.Model, tea.Cmd) {
 	if msg.details != nil {
 		v.details = msg.details
 	}
-	if msg.propSchema != nil || msg.members != nil || msg.notes != nil {
-		v.propSchema, v.members, v.notes = msg.propSchema, msg.members, msg.notes
-	}
+	v.applyPropSources(msg)
 	if v.tab == p2TabRoadmap {
 		v.roadmap = msg.roadmap
 		return m, nil
@@ -880,6 +912,27 @@ func (m *Model) loadNewP2() tea.Cmd {
 	var cmds []tea.Cmd
 	for _, p := range m.ws.leaves() {
 		if p.p2 != nil && p.p2.gen == 0 {
+			cmds = append(cmds, m.loadP2(p.p2))
+		}
+	}
+	return tea.Batch(cmds...)
+}
+
+// staleP2Props marks the project screens' property sources stale after a
+// feed event (settings: the schema and members; mirror: the note paths)
+// and reloads them; the next read fetches only what is stale.
+func (m *Model) staleP2Props(settings, notes bool) tea.Cmd {
+	if m.ws == nil || (!settings && !notes) {
+		return nil
+	}
+	var cmds []tea.Cmd
+	for _, p := range m.ws.leaves() {
+		if p.p2 == nil {
+			continue
+		}
+		p.p2.propsStale = p.p2.propsStale || settings
+		p.p2.notesStale = p.p2.notesStale || notes
+		if p.p2.gen > 0 {
 			cmds = append(cmds, m.loadP2(p.p2))
 		}
 	}

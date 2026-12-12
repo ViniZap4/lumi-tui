@@ -23,6 +23,7 @@ const (
 	PropRemoved     Key = "prop.removed"
 	PropOnlyOptions Key = "prop.only_options"
 	PropNoBook      Key = "prop.no_book"
+	PropRowGone     Key = "prop.row_gone"
 )
 
 func init() {
@@ -46,5 +47,6 @@ func init() {
 		PropRemoved:     {"%s removida · u desfaz", "%s removed · u undoes"},
 		PropOnlyOptions: {"%s aceita só as opções do esquema", "%s only takes the schema's options"},
 		PropNoBook:      {"Propriedades precisam do arquivo da nota neste aparelho", "Properties need the note's file on this device"},
+		PropRowGone:     {"A issue saiu da lista; nada foi gravado", "The issue left the list; nothing was written"},
 	})
 }

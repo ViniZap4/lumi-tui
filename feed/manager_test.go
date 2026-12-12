@@ -144,6 +144,26 @@ func TestManagerIgnoresEventsFromAlternateAccount(t *testing.T) {
 	}
 }
 
+// A vault.updated naming `settings` bumps the book's SettingsGen (views
+// that cache book settings, such as the property schema, reload); other
+// fields do not.
+func TestManagerSettingsGenBumpsOnSettingsUpdate(t *testing.T) {
+	reg := &books.Registry{}
+	reg.Add(books.Book{ID: "b", Name: "B", Kind: books.KindBound, ServerURL: "https://home", Account: "u", VaultID: vid})
+	m := NewManager(&books.Store{Registry: reg}, nil)
+	m.API = func(account.Account) (ChangesAPI, VaultAPI, error) { return nil, nil, fmt.Errorf("offline") }
+	a := account.Account{Server: "https://home", Username: "u"}
+	m.feeds[acctKey(a.Server, a.Username)] = &feedInfo{}
+	m.handle(a, Update{State: books.FeedOpen, Payload: &VaultUpdated{VaultID: vid, Fields: []string{"name"}}})
+	if v, _ := m.View("b"); v.SettingsGen != 0 {
+		t.Fatalf("a rename bumped SettingsGen: %d", v.SettingsGen)
+	}
+	m.handle(a, Update{State: books.FeedOpen, Payload: &VaultUpdated{VaultID: vid, Fields: []string{"settings"}}})
+	if v, _ := m.View("b"); v.SettingsGen != 1 {
+		t.Fatalf("SettingsGen %d, want 1", v.SettingsGen)
+	}
+}
+
 // The feed-driven safe push: a local edit is merged 3-way with a
 // concurrent remote edit, the pending set drains, and offline the pending
 // count is shown instead of anything being queued.

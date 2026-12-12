@@ -5,6 +5,7 @@ import (
 	"errors"
 	"github.com/vinizap/lumi/tui-client/i18n"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -52,21 +53,22 @@ type feedInfo struct {
 }
 
 type bookInfo struct {
-	catchUp    books.CatchUp
-	revoked    bool
-	reason     string
-	canEdit    bool
-	role       string
-	access     bool // canEdit / role came from the server (hello, vault.access or the listing)
-	mirror     bool // the listing says this server holds a read-only mirror
-	lastSynced time.Time
-	errs       []string
-	dirty      []string
-	pending    []string // notes modified since their base, not yet pushed
-	conflicts  []Conflict
-	running    bool
-	again      bool
-	mirrorGen  uint64
+	catchUp     books.CatchUp
+	revoked     bool
+	reason      string
+	canEdit     bool
+	role        string
+	access      bool // canEdit / role came from the server (hello, vault.access or the listing)
+	mirror      bool // the listing says this server holds a read-only mirror
+	lastSynced  time.Time
+	errs        []string
+	dirty       []string
+	pending     []string // notes modified since their base, not yet pushed
+	conflicts   []Conflict
+	running     bool
+	again       bool
+	mirrorGen   uint64
+	settingsGen uint64
 }
 
 // BookView is a snapshot for the UI.
@@ -94,6 +96,9 @@ type BookView struct {
 	Pending   []string
 	Conflicts []Conflict // last pushes that had to keep both versions
 	MirrorGen uint64     // bumps whenever the mirror changed files
+	// SettingsGen bumps on a `vault.updated` naming `settings` (the book
+	// settings changed: property schema, task statuses, folder styles).
+	SettingsGen uint64
 }
 
 // NewManager builds a manager over a loaded registry and accounts.
@@ -286,7 +291,7 @@ func (m *Manager) View(bookID string) (BookView, bool) {
 	v := BookView{Book: *b, Role: bi.role, CanEdit: bi.canEdit, AccessKnown: bi.access, Mirror: bi.mirror, Cursor: bi.catchUp.Cursor, Head: bi.catchUp.Head,
 		LastSynced: bi.lastSynced, Errors: append([]string(nil), bi.errs...), Dirty: append([]string(nil), bi.dirty...),
 		Pending: append([]string(nil), bi.pending...), Conflicts: append([]Conflict(nil), bi.conflicts...),
-		MirrorGen: bi.mirrorGen}
+		MirrorGen: bi.mirrorGen, SettingsGen: bi.settingsGen}
 	if a, ok := m.accountFor(*b); ok {
 		in.HasAccount = true
 		in.TokenPresent = a.Token != ""
@@ -390,6 +395,9 @@ func (m *Manager) handle(a account.Account, u Update) {
 		}
 	case *VaultUpdated:
 		if b := m.bookForLocked(a, p.VaultID); b != nil {
+			if slices.Contains(p.Fields, "settings") {
+				m.infoLocked(*b).settingsGen++
+			}
 			go m.refreshVault(a, *b)
 		}
 	}

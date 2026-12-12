@@ -8,6 +8,8 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
+	"io/fs"
 	"net/http"
 	"net/url"
 	"os"
@@ -15,13 +17,18 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// localPropertiesSchema reads book.yaml `properties:` (nil when absent or
-// unreadable; entries the resolver does not understand are ignored there).
+// localPropertiesSchema reads book.yaml `properties:`: an empty map when
+// the book has none (or no book.yaml), nil when it cannot be read (the
+// view keeps what it had). Entries the resolver does not understand are
+// ignored there.
 func localPropertiesSchema(root string) map[string]any {
 	if root == "" {
-		return nil
+		return map[string]any{}
 	}
 	b, err := os.ReadFile(bookYAMLPath(root))
+	if errors.Is(err, fs.ErrNotExist) {
+		return map[string]any{}
+	}
 	if err != nil {
 		return nil
 	}
@@ -31,11 +38,20 @@ func localPropertiesSchema(root string) map[string]any {
 	if yaml.Unmarshal(b, &y) != nil {
 		return nil
 	}
-	return y.Properties
+	return orEmpty(y.Properties)
+}
+
+// orEmpty is a read schema, never nil (nil means "could not read").
+func orEmpty(m map[string]any) map[string]any {
+	if m == nil {
+		return map[string]any{}
+	}
+	return m
 }
 
 // homePropsInfo is ui.PropsInfo: the book's property schema and its
-// members' usernames (nil when unknown or unreachable).
+// members' usernames; nil when unreachable (ui.PropsInfo keeps the
+// previous value then), empty when known to be empty.
 func homePropsInfo(bookID, root string) (map[string]any, []string) {
 	t, err := itemTarget(bookID, root, "", "")
 	if err != nil {
@@ -55,7 +71,7 @@ func homePropsInfo(bookID, root string) (map[string]any, []string) {
 			Properties map[string]any `json:"properties"`
 		}
 		if json.Unmarshal(data, &v) == nil {
-			schema = v.Properties
+			schema = orEmpty(v.Properties)
 		}
 	}
 	var members []string
@@ -66,6 +82,7 @@ func homePropsInfo(bookID, root string) (map[string]any, []string) {
 			} `json:"members"`
 		}
 		if json.Unmarshal(data, &v) == nil {
+			members = []string{}
 			for _, m := range v.Members {
 				if m.Username != "" {
 					members = append(members, m.Username)

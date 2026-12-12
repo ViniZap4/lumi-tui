@@ -24,7 +24,7 @@ func (m Model) WithBooks(mgr *feed.Manager, activeID string) Model {
 	m.activeBookID = activeID
 	if mgr != nil {
 		if v, ok := mgr.View(activeID); ok {
-			m.lastMirrorGen = v.MirrorGen
+			m.lastMirrorGen, m.lastSettingsGen = v.MirrorGen, v.SettingsGen
 		}
 	}
 	return m
@@ -47,11 +47,17 @@ func (m Model) onBooksChanged() (tea.Model, tea.Cmd) {
 	for _, n := range m.bookMgr.PopNotices() {
 		cmds = append(cmds, m.showToast(n, ToastInfo, 5*time.Second))
 	}
-	if v, ok := m.bookMgr.View(m.activeBookID); ok && v.MirrorGen != m.lastMirrorGen {
+	v, ok := m.bookMgr.View(m.activeBookID)
+	if ok && v.SettingsGen != m.lastSettingsGen {
+		// The book settings changed (property schema): project screens re-read them.
+		m.lastSettingsGen = v.SettingsGen
+		cmds = append(cmds, m.staleP2Props(true, false))
+	}
+	if ok && v.MirrorGen != m.lastMirrorGen {
 		// The feed pulled server changes into this folder.
 		m.lastMirrorGen = v.MirrorGen
 		m.mo.flash(beatSync) // the sync dot lights once
-		cmds = append(cmds, m.loadItems)
+		cmds = append(cmds, m.loadItems, m.staleP2Props(false, true))
 		if m.showNav {
 			cmds = append(cmds, m.loadNavItems)
 		}

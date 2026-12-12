@@ -181,6 +181,7 @@ type Model struct {
 	activeBookID    string
 	showBookDetails bool
 	lastMirrorGen   uint64
+	lastSettingsGen uint64
 	// noChip: the chip row is not counted (mouse handling works in body
 	// coordinates; chip.go topRows).
 	noChip bool

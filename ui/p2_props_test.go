@@ -32,6 +32,8 @@ func propsBook(t *testing.T) (Model, *p2View, string) {
 	}
 	t.Cleanup(func() { PropsInfo = old })
 	v := m.ws.focus.p2
+	// the files above were written behind the view's back (no feed event)
+	v.propsStale, v.notesStale = true, true
 	m = p2Settle(t, m, m.loadP2(v))
 	flowFocus(t, v, "WEB-6")
 	m = flowKeys(t, m, "tab")
@@ -229,4 +231,110 @@ func TestPropsEditorGolden(t *testing.T) {
 	m = propKey(t, m, "e")
 	withLang(t, i18n.En)
 	golden(t, "p2-props-list-en-120x40", m.View())
+}
+
+// target and epic resolve as built-ins but issue.set refuses them
+// (projects.model 1): they are written through note.meta.set
+// (ops.PropRoute), never as a failing issue.set.
+func TestPropsTargetGoesThroughNoteMetaSet(t *testing.T) {
+	m, _, dir := propsBook(t)
+	m = propKey(t, m, "a", "target", "enter")
+	if m.propEd == nil || m.propEd.kind != peDate {
+		t.Fatalf("target editor %+v", m.propEd)
+	}
+	m = propKey(t, m, "24/12", "enter")
+	if f := web6(t, dir); !strings.Contains(f, "target: 2026-12-24") {
+		t.Fatalf("target:\n%s\nstatus %q", f, m.statusMsg)
+	}
+}
+
+// A new key with no type gets inline text typed on save (ops.PropCoerce,
+// SPEC-PROPRIEDADES §9): a number stays a number, a bool a bool.
+func TestPropsNewKeyIsTypedOnSave(t *testing.T) {
+	m, v, dir := propsBook(t)
+	m = propKey(t, m, "a", "pontos", "enter")
+	if m.propEd == nil || m.propEd.kind != peText {
+		t.Fatalf("pontos editor %+v", m.propEd)
+	}
+	m = propKey(t, m, "3", "enter")
+	m = propKey(t, m, "a", "pago", "enter", "true", "enter")
+	m = propKey(t, m, "a", "versao", "enter", "0042", "enter")
+	f := web6(t, dir)
+	for _, want := range []string{"pontos: 3\n", "pago: true\n", `versao: "0042"`} {
+		if !strings.Contains(f, want) {
+			t.Fatalf("missing %q:\n%s", want, f)
+		}
+	}
+	// an existing text value stays text
+	propRow(t, v, "cliente")
+	m = propKey(t, m, "e", "ctrl+u", "42", "enter")
+	if f := web6(t, dir); !strings.Contains(f, `cliente: "42"`) {
+		t.Fatalf("cliente:\n%s", f)
+	}
+}
+
+// An editor writes to the issue it opened on: the cursor moving
+// meanwhile does not redirect the write, and an issue a reload took out
+// of the view gets nothing (with a quiet notice).
+func TestPropsEditorKeepsItsIssue(t *testing.T) {
+	m, v, dir := propsBook(t)
+	propRow(t, v, "cliente")
+	m = propKey(t, m, "e", "ctrl+u", "Globex")
+	flowFocus(t, v, "WEB-1")
+	m = propKey(t, m, "enter")
+	if f := web6(t, dir); !strings.Contains(f, "cliente: Globex") {
+		t.Fatalf("WEB-6:\n%s", f)
+	}
+	if f := fileOf(t, dir, v, "WEB-1"); strings.Contains(f, "cliente") {
+		t.Fatalf("the write went to WEB-1:\n%s", f)
+	}
+	flowFocus(t, v, "WEB-6")
+	propRow(t, v, "cliente")
+	m = propKey(t, m, "e", "ctrl+u", "Initech")
+	var kept []p2Row
+	for _, r := range v.rows {
+		if r.Key != "WEB-6" {
+			kept = append(kept, r)
+		}
+	}
+	v.rows = kept
+	m = propKey(t, m, "enter")
+	if f := web6(t, dir); strings.Contains(f, "Initech") {
+		t.Fatalf("wrote to an issue that left the view:\n%s", f)
+	}
+	if m.statusMsg != i18n.T(i18n.PropRowGone) {
+		t.Fatalf("status %q", m.statusMsg)
+	}
+}
+
+// The property sources load once per view: a write's reload does not
+// fetch them again, a settings event does, and a failed read keeps what
+// the view had.
+func TestPropsSourcesLoadOnceAndSurviveFailures(t *testing.T) {
+	m, v, dir := propsBook(t)
+	calls := 0
+	ok := true
+	PropsInfo = func(_, _ string) (map[string]any, []string) {
+		calls++
+		if !ok {
+			return nil, nil
+		}
+		return map[string]any{"horas": "number"}, []string{"ana"}
+	}
+	propRow(t, v, "cliente")
+	m = propKey(t, m, "e", "ctrl+u", "Globex", "enter")
+	if !strings.Contains(web6(t, dir), "cliente: Globex") || calls != 0 {
+		t.Fatalf("a write re-read the sources (%d calls)", calls)
+	}
+	ok = false
+	m = p2Settle(t, m, m.staleP2Props(true, false))
+	if calls != 1 || v.propSchema["fase"] == nil || len(v.members) != 2 {
+		t.Fatalf("a failed read replaced the sources: %d %v %v", calls, v.propSchema, v.members)
+	}
+	ok = true
+	m = p2Settle(t, m, m.staleP2Props(true, false))
+	if calls != 2 || v.propSchema["horas"] == nil || v.propSchema["fase"] != nil || strings.Join(v.members, ",") != "ana" {
+		t.Fatalf("settings event: %d %v %v", calls, v.propSchema, v.members)
+	}
+	_ = m
 }
