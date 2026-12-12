@@ -1,27 +1,28 @@
 package ui
 
 // The issue panel on the projects v2 screen (docs/SPEC-QUADRO-VIVO.md
-// §11, SPEC-NAVEGACAO §4): a box beside the board (the board makes room,
-// LUMI-250) with the focused issue's key and status, progress, tasks,
-// caminho, where it goes from here, the comments and the composer, then
-// the properties. `Tab` opens it focused and toggles the focus; its j/k
-// walk one list of rows (tasks, comments, fields) and x / X / r act on
-// the row under the cursor (E18). Every write is an op through
-// Services.ProjectOp, so undo (u) reverts it like any other.
+// §11, §11.1, §10.5; SPEC-NAVEGACAO §4): a box beside the board (the
+// board makes room, LUMI-250) holding the quiet note: the key and title,
+// one properties line (the grid in its place on Space v p / Enter), one
+// flow line, the tasks as body lines, and the conversation line as the
+// box's last line; the conversations sheet rises over its lower half.
+// `Tab` opens it focused and toggles the focus; j/k walk its rows and
+// x / X / r act on the row under the cursor (E18). Every write is an op
+// through Services.ProjectOp, so undo (u) reverts it like any other.
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 
+	"github.com/ViniZap4/lumi-spec/go/notaline"
 	"github.com/ViniZap4/lumi-spec/go/ops"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/vinizap/lumi/tui-client/config"
 	"github.com/vinizap/lumi/tui-client/i18n"
+	"github.com/vinizap/lumi/tui-client/notestate"
 	"github.com/vinizap/lumi/tui-client/theme"
 )
 
@@ -29,23 +30,20 @@ import (
 type p2Panel struct {
 	open, focus bool
 	row         int
-	composing   bool
-	draft       map[string]string // per issue (per device, this session)
-	replyTo     string            // comment id the composer answers ("" a new root)
-	expanded    map[string]bool   // resolved threads shown whole, by root id
-	dPend       bool              // the first d of `d d` on a property row
+	grid        bool      // the properties grid replaces the line (§11.1)
+	sheet       convSheet // the conversations sheet (§10.5)
+	dPend       bool      // the first d of `d d` on a property row
+	card        string    // the issue the panel last showed (panelCard)
 }
 
-// p2PRow is one row the panel's j/k visit.
+// p2PRow is one row the panel's j/k visit: the properties line (or, with
+// the grid open, its fields and `+ propriedade`), the flow line, the
+// tasks, the conversation line.
 type p2PRow struct {
-	kind  string // task | comment | field
+	kind  string // line | field | add | flow | task | comment
 	line  int    // task: its file line
-	id    string // comment: its id
-	field string // field: the issue.set field
+	field string // field: the property key
 }
-
-// panelFields are the property rows.
-var panelFields = []string{"status", "type", "priority", "assignee", "projects", "cycle", "release", "due"}
 
 // panelRows lists the rows of the focused issue.
 func (v *p2View) panelRows() []p2PRow {
@@ -54,26 +52,26 @@ func (v *p2View) panelRows() []p2PRow {
 		return nil
 	}
 	var out []p2PRow
+	switch {
+	case v.panel.grid:
+		for _, f := range v.propKeys(r) {
+			out = append(out, p2PRow{kind: "field", field: f})
+		}
+		out = append(out, p2PRow{kind: "add"})
+	case len(v.propsLine(r).Items) > 0:
+		out = append(out, p2PRow{kind: "line"})
+	}
+	if v.flowText(r) != "" {
+		out = append(out, p2PRow{kind: "flow"})
+	}
 	d := v.details[r.Path]
 	if d != nil {
 		for _, t := range d.tasks {
 			out = append(out, p2PRow{kind: "task", line: t.line})
 		}
-		for _, th := range d.threads {
-			ids := append([]string{th.Root}, th.Replies...)
-			if th.RootMissing {
-				ids = th.Replies
-			}
-			if th.Resolved && !v.panel.expanded[th.Root] {
-				ids = ids[:min(1, len(ids))]
-			}
-			for _, id := range ids {
-				out = append(out, p2PRow{kind: "comment", id: id})
-			}
-		}
 	}
-	for _, f := range v.propKeys(r) {
-		out = append(out, p2PRow{kind: "field", field: f})
+	if v.convSummary(r).Show { // threads, a draft or pending ones (§10.5)
+		out = append(out, p2PRow{kind: "comment"})
 	}
 	return out
 }
@@ -88,24 +86,12 @@ func (v *p2View) panelCur() (p2PRow, bool) {
 	return rows[v.panel.row], true
 }
 
-// commentOf finds a comment and its thread.
-func (d *p2Detail) commentOf(id string) (*ops.Comment, *ops.CommentThread) {
-	if d == nil {
-		return nil, nil
+// conv is the focused issue's comments.
+func (v *p2View) conv(r p2Row) convNote {
+	if d := v.details[r.Path]; d != nil {
+		return d.conv
 	}
-	var c *ops.Comment
-	for i := range d.comments {
-		if d.comments[i].ID == id {
-			c = &d.comments[i]
-		}
-	}
-	for i := range d.threads {
-		t := &d.threads[i]
-		if t.Root == id || hasStr(t.Replies, id) {
-			return c, t
-		}
-	}
-	return c, nil
+	return convNote{}
 }
 
 // --- keys ------------------------------------------------------------------------------------
@@ -121,12 +107,24 @@ func (m Model) p2PanelToggle(v *p2View) (Model, tea.Cmd) {
 	return m, nil
 }
 
+// panelCard runs after every update: when the panel shows another
+// issue, that note's first open sets its read marker and the previous
+// issue's sheet closes (its draft stored). Frames never write.
+func (v *p2View) panelCard() {
+	r, ok := v.cur()
+	if !ok || !v.panel.open || v.panel.card == r.Path {
+		return
+	}
+	v.panel.card = r.Path
+	notestate.Opened(v.noteKey(r.Path), p2Now().Format(markFmt))
+	if s := &v.panel.sheet; s.open && s.note.Note != r.Path {
+		s.close()
+	}
+}
+
 // p2PanelKey runs one key while the panel has the focus; ok=false lets
 // the screen handle it (u, f, q, …).
 func (m Model) p2PanelKey(v *p2View, key string) (Model, tea.Cmd, bool) {
-	if v.panel.composing {
-		return m.p2ComposerKey(v, key)
-	}
 	if mm, cmd, ok := m.p2PropKey(v, key); ok {
 		return mm, cmd, true
 	}
@@ -139,10 +137,19 @@ func (m Model) p2PanelKey(v *p2View, key string) (Model, tea.Cmd, bool) {
 	case "tab":
 		v.panel.focus = false
 	case "esc", "q":
+		if v.panel.grid {
+			return m.p2GridToggle(v), nil, true
+		}
 		// NAVEGACAO §4: Esc / q close the panel, the board keeps the card
 		v.panel.open, v.panel.focus = false, false
 	case "C":
-		v.panel.composing, v.panel.replyTo = true, ""
+		mm, cmd := m.p2SheetOpen(v, true)
+		return mm, cmd, true
+	case "a":
+		if v.panel.grid {
+			mm, cmd := m.p2PropAdd(v)
+			return mm, cmd, true
+		}
 	case "x", "X", "r", "enter":
 		row, ok := v.panelCur()
 		if !ok {
@@ -156,56 +163,34 @@ func (m Model) p2PanelKey(v *p2View, key string) (Model, tea.Cmd, bool) {
 	return m, nil, true
 }
 
-// p2PanelAct is x / X / r / Enter on a panel row (E18).
+// p2PanelAct is x / X / r / a / Enter on a panel row (E18).
 func (m Model) p2PanelAct(v *p2View, row p2PRow, key string) (Model, tea.Cmd) {
 	r, ok := v.cur()
 	if !ok {
 		return m, nil
 	}
-	d := v.details[r.Path]
-	switch row.kind {
-	case "task":
-		t := d.taskOf(row.line)
+	switch row.kind + " " + key {
+	case "task x", "task X":
+		t := v.details[r.Path].taskOf(row.line)
 		if t == nil {
 			return m, nil
 		}
-		switch key {
-		case "x":
-			return m.p2TaskOp(v, r, t, map[string]any{"cycle": true})
-		case "X":
+		if key == "X" {
 			return m.p2TaskOp(v, r, t, map[string]any{"symbol": cancelTarget(t.sym)})
 		}
-	case "comment":
-		c, th := d.commentOf(row.id)
-		if c == nil || th == nil {
-			return m, nil
-		}
-		switch key {
-		case "x":
-			op := "comment.resolve"
-			note := i18n.T(i18n.QvThreadResolved)
-			if th.Resolved {
-				op, note = "comment.reopen", i18n.T(i18n.QvThreadReopened)
-			}
-			return m.p2NoteOp(v, r, op, map[string]any{"id": th.Root}, note)
-		case "r":
-			v.panel.composing, v.panel.replyTo = true, th.Root
-			if th.RootMissing {
-				v.panel.replyTo = c.ID
-			}
-		case "enter":
-			if v.panel.expanded == nil {
-				v.panel.expanded = map[string]bool{}
-			}
-			v.panel.expanded[th.Root] = !v.panel.expanded[th.Root]
-		}
-	case "field":
-		switch key {
-		case "x":
-			return m.p2Toggle(v)
-		case "r":
-			return m.p2Prompt(v, "release", "release"), nil
-		}
+		return m.p2TaskOp(v, r, t, map[string]any{"cycle": true})
+	case "line enter":
+		return m.p2GridToggle(v), nil
+	case "add enter":
+		return m.p2PropAdd(v)
+	case "flow enter", "flow x":
+		return m.p2MovePicker(v, r, nil)
+	case "comment enter":
+		return m.p2SheetOpen(v, false)
+	case "field x":
+		return m.p2Toggle(v)
+	case "field r":
+		return m.p2Prompt(v, "release", "release"), nil
 	}
 	return m, nil
 }
@@ -218,50 +203,85 @@ func cancelTarget(sym string) string {
 	return "-"
 }
 
-// p2ComposerKey is a key while the composer has the focus: every key is
-// text except ⌃s (send) and Esc (leave, keeping the draft).
-func (m Model) p2ComposerKey(v *p2View, key string) (Model, tea.Cmd, bool) {
+// p2GridToggle opens / closes the properties grid in place of the line
+// (Space v p, Enter on the line, Esc); the cursor goes to the line's
+// row. Open or closed is remembered on this device.
+func (m Model) p2GridToggle(v *p2View) Model {
+	v.panel.open, v.panel.focus = true, true
+	v.panel.grid, v.panel.row = !v.panel.grid, 0
+	on := v.panel.grid
+	if m.cfg != nil {
+		m.cfg.PanelProps = on
+	}
+	m.persist(func(c *config.Config) { c.PanelProps = on })
+	return m
+}
+
+// sheetOn: the sheet is open on the focused issue (panelCard closes it
+// when the card under it changes).
+func (v *p2View) sheetOn() bool {
+	s := &v.panel.sheet
+	r, ok := v.cur()
+	return ok && s.open && v.panel.open && s.note.Note == r.Path
+}
+
+// p2SheetOpen opens the sheet on the focused issue, focused; on a bound
+// book comment.list marks what the ledger does not vouch for.
+func (m Model) p2SheetOpen(v *p2View, compose bool) (Model, tea.Cmd) {
 	r, ok := v.cur()
 	if !ok {
-		v.panel.composing = false
-		return m, nil, true
+		return m, nil
 	}
-	if v.panel.draft == nil {
-		v.panel.draft = map[string]string{}
-	}
-	d := v.panel.draft[r.Path]
-	switch key {
-	case "esc":
-		v.panel.composing = false
-	case "ctrl+s":
-		body := strings.TrimSpace(d)
-		if body == "" {
-			return m, nil, true
-		}
-		op, args := "comment.add", map[string]any{"body": body}
-		if v.panel.replyTo != "" {
-			op, args = "comment.reply", map[string]any{"re": v.panel.replyTo, "body": body}
-		}
-		v.panel.composing, v.panel.replyTo = false, ""
-		delete(v.panel.draft, r.Path)
-		mm, cmd := m.p2NoteOp(v, r, op, args, i18n.T(i18n.QvCommentSent))
+	v.panel.open, v.panel.focus = true, true
+	v.panelCard()
+	k := v.noteKey(r.Path)
+	v.panel.sheet.members = v.members
+	v.panel.sheet.openSheet(k, compose, p2Now())
+	do := v.opFn()
+	return m, verifyCmd(k, func(args map[string]any) (any, error) {
+		args[NoteArg] = r.Path
+		res, _, err := do("comment.list", args)
+		return res, err
+	})
+}
+
+// p2SheetKey is a key while the sheet has the keyboard (context
+// `comments`); writes go through the issue's note ops.
+func (m Model) p2SheetKey(v *p2View, msg tea.KeyMsg) (Model, tea.Cmd, bool) {
+	r, _ := v.cur()
+	s := &v.panel.sheet
+	act := s.key(msg, v.conv(r))
+	switch {
+	case act.pass:
+		return m, nil, !sheetPass[msg.String()]
+	case act.save:
+		return m, saveLater(s), true
+	case act.warn != "":
+		m.statusMsg = act.warn
+	case act.undo:
+		mm, cmd := m.p2Undo(v, false)
 		return mm, cmd, true
-	case "enter", "ctrl+j":
-		v.panel.draft[r.Path] = d + "\n"
-	case "backspace", "ctrl+h":
-		if d != "" {
-			_, n := utf8.DecodeLastRuneInString(d)
-			v.panel.draft[r.Path] = d[:len(d)-n]
+	case act.op != "":
+		mm, cmd := m.p2NoteOp(v, r, act.op, act.args, act.note)
+		if sent := s.sendingDraft(); sent != nil && cmd != nil {
+			inner := cmd
+			cmd = func() tea.Msg {
+				msg := inner()
+				if d, ok := msg.(p2DoneMsg); ok {
+					d.sent = sent
+					return d
+				}
+				return msg
+			}
 		}
-	case "space":
-		v.panel.draft[r.Path] = d + " "
-	default:
-		if utf8.RuneCountInString(key) == 1 || strings.HasPrefix(key, "[") {
-			v.panel.draft[r.Path] = d + strings.Trim(key, "[]")
-		}
+		return mm, cmd, true
 	}
 	return m, nil, true
 }
+
+// sheetPass are the keys the sheet leaves to its host: the leader, hint
+// mode, help, panes and the explorer.
+var sheetPass = map[string]bool{" ": true, "f": true, "F": true, "?": true, "ctrl+w": true, "ctrl+c": true, "-": true}
 
 // --- writes ----------------------------------------------------------------------------------
 
@@ -370,15 +390,6 @@ func (m Model) p2CancelTask(v *p2View) (Model, tea.Cmd) {
 	return m.p2TaskOp(v, r, t, map[string]any{"symbol": "-"})
 }
 
-// p2CommentNew is C: the panel opens focused in the composer.
-func (m Model) p2CommentNew(v *p2View) (Model, tea.Cmd) {
-	if _, ok := v.cur(); !ok {
-		return m, nil
-	}
-	v.panel.open, v.panel.focus, v.panel.composing, v.panel.replyTo = true, true, true, ""
-	return m, nil
-}
-
 // --- the recurrence box (§9.3) -----------------------------------------------------------------
 
 // p2Recurrence is Space t r on a card or a panel task row: the presets
@@ -445,238 +456,182 @@ var p2Now = time.Now
 // panelWidth is the panel's width beside a body of w cells.
 func panelWidth(w int) int { return clamp(w*2/5, 30, 48) }
 
-// renderP2Panel paints the panel box (w×h, border included).
+// renderP2Panel paints the panel box (w×h, border included): the key
+// and title, the properties line (or the grid in its place), the flow
+// line, the tasks, and the conversation line as the box's last line;
+// the sheet takes the lower half of the box (all of it under 24 rows).
 func (m Model) renderP2Panel(v *p2View, w, h int) []string {
 	t := theme.Current
 	dim := lipgloss.NewStyle().Foreground(t.TextDim)
-	head := lipgloss.NewStyle().Foreground(t.Secondary).Bold(true)
-	iw := max(8, w-4)
-	var lines []string
-	cursorLine := -1
-	add := func(s string) { lines = append(lines, s) }
+	iw, inner := max(8, w-4), max(1, h-2)
 	r, ok := v.cur()
 	if !ok {
-		add(dim.Render(truncate(i18n.T(i18n.QvPanelNoIssue), iw)))
-		return boxLines(lines, w, h, v.panel.focus, -1)
+		return boxLines([]string{dim.Render(truncate(i18n.T(i18n.QvPanelNoIssue), iw))}, w, h, v.panel.focus, -1)
 	}
-	d := v.details[r.Path]
-	st, _ := v.statusOf(r.Status)
-	pill := toned(stageTone(st), strings.TrimSpace(p2StatusGlyph(st.Category))+" "+v.statusName(r.Status))
-	add(lipgloss.NewStyle().Bold(true).Render(r.ref()) + "  " + pill)
-	for _, l := range wrapText(r.Title, iw) {
-		add(lipgloss.NewStyle().Foreground(t.Primary).Bold(true).Render(l))
-	}
-	if d != nil && d.prog.Total > 0 {
-		add(toned("success", taskBar(d.prog.TaskCounts, 8)) + " " + progressLabel(d.prog.TaskCounts))
-		var extra []string
-		if d.prog.Canceled > 0 {
-			extra = append(extra, dim.Render(i18n.N(i18n.QvCanceledN, d.prog.Canceled, d.prog.Canceled)))
-		}
-		if d.prog.Late > 0 {
-			extra = append(extra, toned("warning", lateGlyph()+" "+i18n.N(i18n.QvLateN, d.prog.Late, d.prog.Late)))
-		}
-		if len(extra) > 0 {
-			add(strings.Join(extra, dim.Render(" · ")))
-		}
-	}
+	sheet := v.sheetOn()
 	rows := v.panelRows()
 	cur := -1
-	if v.panel.focus && !v.panel.composing {
-		cur = clamp(v.panel.row, 0, max(0, len(rows)-1))
+	if v.panel.focus && !sheet && len(rows) > 0 {
+		cur = clamp(v.panel.row, 0, len(rows)-1)
 	}
-	mark := func(i int, s string) string {
+	lines := []string{lipgloss.NewStyle().Bold(true).Render(r.ref())}
+	for _, l := range wrapText(r.Title, iw) {
+		lines = append(lines, lipgloss.NewStyle().Foreground(t.Primary).Bold(true).Render(l))
+	}
+	cursorLine := -1
+	var foot []string
+	for i, row := range rows {
+		var s string
+		switch row.kind {
+		case "line":
+			s = v.propsLineText(r, iw)
+		case "field":
+			s = v.fieldRow(r, row.field)
+		case "add":
+			if p := v.pathRow(r); p != "" {
+				lines = append(lines, truncateToVisualWidth(p, iw))
+			}
+			s = dim.Render(i18n.T(i18n.NotaAddProp))
+		case "flow":
+			s = v.flowText(r)
+		case "task":
+			if i == 0 || rows[i-1].kind != "task" {
+				lines = append(lines, "")
+			}
+			s = taskRow(*v.details[r.Path].taskOf(row.line))
+		case "comment":
+			s = convLine(v.convSummary(r), p2Now(), iw)
+			if i == cur {
+				s = rowCursor(s, iw)
+			}
+			foot = []string{s}
+			continue
+		}
 		if i == cur {
-			cursorLine = len(lines)
-			return lipgloss.NewStyle().Foreground(t.Background).Background(accentColor).Reverse(mono).Bold(true).Render(padRight(truncateToVisualWidth(stripAnsi(s), iw), iw))
+			cursorLine, s = len(lines), rowCursor(s, iw)
 		}
-		return s
+		lines = append(lines, truncateToVisualWidth(s, iw))
 	}
-	ri := 0
-	// tarefas
-	if d != nil && len(d.tasks) > 0 {
-		add("")
-		add(head.Render(i18n.T(i18n.QvPanelTasks)))
-		for _, tk := range d.tasks {
-			g, gc := statusGlyph(tk.sym, tk.mod)
-			g = lipgloss.NewStyle().Foreground(gc).Render(g)
-			text := tk.text
-			if tk.due != "" {
-				text = strings.Join(strings.Fields(reDueToken.ReplaceAllString(text, "")), " ")
-			}
-			if tk.cat == "canceled" {
-				text = lipgloss.NewStyle().Strikethrough(true).Foreground(t.TextDim).Render(text)
-			}
-			s := g + " " + text
-			if tk.due != "" {
-				due := tk.due
-				if tk.late {
-					due = toned("warning", lateGlyph()+" "+due)
-				} else {
-					due = dim.Render(due)
-				}
-				s += " " + due
-			}
-			add(mark(ri, truncateToVisualWidth(s, iw)))
-			ri++
-		}
+	if sheet {
+		foot = v.panel.sheet.render(v.conv(r), iw, sheetHeight(inner), p2Now(), v.panel.focus)
 	}
-	// caminho
-	if d != nil {
-		if tv, ok := ops.TrailDisplay(v.statuses, d.trail); ok && len(tv.Shown) > 0 {
-			add("")
-			add(head.Render(i18n.T(i18n.QvPanelPath)))
-			var parts []string
-			if tv.Before > 0 {
-				parts = append(parts, dim.Render(i18n.T(i18n.QvBefore, tv.Before)))
-			}
-			for i, id := range tv.Shown {
-				name := v.statusName(id)
-				if i > 0 && tv.ReturnHops[i-1] {
-					name = toned("warning", returnGlyph()) + name
-				}
-				parts = append(parts, name)
-			}
-			for _, l := range wrapParts(parts, dim.Render(" → "), iw) {
-				add(l)
-			}
-			if tv.Before > 0 && len(tv.Visits) > 0 {
-				var vs []string
-				for _, x := range tv.Visits {
-					vs = append(vs, v.statusName(x.ID)+" ×"+strconv.Itoa(x.N))
-				}
-				for _, l := range wrapText(strings.Join(vs, " · "), iw) {
-					add(dim.Render(l))
-				}
-			}
-		}
-	}
-	// daqui vai para
-	if v.canonStatus(r) != "" {
-		add("")
-		add(head.Render(i18n.T(i18n.QvPanelGoesTo)))
-		tr, _ := ops.FlowTransitions(v.statuses)
-		ft := tr[r.Status]
-		names := func(ids []string) string {
-			var out []string
-			for _, id := range ids {
-				out = append(out, v.statusName(id))
-			}
-			return strings.Join(out, ", ")
-		}
-		if len(ft.Forward) > 0 {
-			add(truncateToVisualWidth(keyCap("L")+" "+names(ft.Forward), iw))
-		}
-		if len(ft.Branch) > 0 {
-			add(truncateToVisualWidth(keyCap("J")+" "+names(ft.Branch), iw))
-		}
-		switch {
-		case len(ft.Return) > 0:
-			add(truncateToVisualWidth(keyCap("H")+" "+toned("warning", returnGlyph()+" "+names(ft.Return)), iw))
-		case isFirstStep(v.statuses, r.Status):
-			add(dim.Render(i18n.T(i18n.QvFlowStart)))
-		default:
-			add(truncateToVisualWidth(dim.Render(i18n.T(i18n.QvReopenHint)), iw))
-		}
-	}
-	// comentários
-	add("")
-	add(head.Render(i18n.T(i18n.QvPanelComments)))
-	if d == nil || len(d.threads) == 0 {
-		add(dim.Render(truncate(i18n.T(i18n.QvNoComments), iw)))
-	} else {
-		now := p2Now()
-		for _, th := range d.threads {
-			ids := append([]string{th.Root}, th.Replies...)
-			if th.RootMissing {
-				ids = th.Replies
-				add(dim.Render(truncate(i18n.T(i18n.QvRootMissing), iw)))
-			}
-			if th.Resolved && !v.panel.expanded[th.Root] && len(ids) > 0 {
-				c, _ := d.commentOf(ids[0])
-				body := ""
-				author := ""
-				if c != nil {
-					body, author = oneLine(c.Body), c.Author
-				}
-				s := toned("success", "✓") + dim.Render(" "+i18n.N(i18n.QvResolvedLine, len(ids), author, truncate(body, 48), len(ids)))
-				add(mark(ri, truncateToVisualWidth(s, iw)))
-				ri++
-				continue
-			}
-			for k, id := range ids {
-				c, _ := d.commentOf(id)
-				if c == nil {
-					ri++
-					continue
-				}
-				ind := ""
-				if k > 0 {
-					ind = "  "
-				}
-				hdr := ind + lipgloss.NewStyle().Foreground(t.Accent).Bold(true).Render("@"+c.Author)
-				if c.Agent {
-					hdr += " " + toned("info", i18n.T(i18n.QvAgent))
-				}
-				hdr += dim.Render(" · " + commentWhen(c.At, now))
-				if th.Resolved && k == 0 {
-					hdr += " " + toned("success", "✓")
-				}
-				add(mark(ri, truncateToVisualWidth(hdr, iw)))
-				ri++
-				for _, l := range wrapText(c.Body, iw-len(ind)-2) {
-					add(ind + "  " + l)
-				}
-			}
-		}
-	}
-	// the composer
-	if v.panel.composing {
-		add("")
-		who := i18n.T(i18n.QvComposerAs, composerName())
-		if v.panel.replyTo != "" {
-			if c, _ := d.commentOf(v.panel.replyTo); c != nil {
-				who = i18n.T(i18n.QvReplyingTo, c.Author)
-			}
-		}
-		add(dim.Render(truncate(who, iw)))
-		draft := v.panel.draft[r.Path]
-		if draft == "" {
-			add(dim.Render(truncate(i18n.T(i18n.QvComposerHint), iw)))
-		}
-		for _, l := range strings.Split(draft+"▏", "\n") {
-			for _, w := range wrapText(l, iw-2) {
-				add(lipgloss.NewStyle().Foreground(t.Text).Render("> " + w))
-			}
-		}
-		cursorLine = len(lines) - 1
-	}
-	// propriedades
-	add("")
-	add(head.Render(i18n.T(i18n.QvPanelFields)))
-	for _, f := range v.propKeys(r) {
-		val := ""
-		if hasStr(panelFields, f) {
-			val = v.fieldValue(r, f)
-		} else {
-			val = v.propShow(v.propDesc(r, f), v.propVal(r, f))
-		}
-		if val == "" {
-			val = dim.Render("—")
-		}
-		label := fieldLabel(f)
-		if !hasStr(panelFields, f) {
-			label = truncate(f, 14) // a user key keeps its name
-		}
-		add(mark(ri, truncateToVisualWidth(dim.Render(padRight(label, 10))+" "+val, iw)))
-		ri++
-	}
-	return boxLines(lines, w, h, v.panel.focus, cursorLine)
+	return boxLines(append(windowRows(lines, inner-len(foot), cursorLine), foot...), w, h, v.panel.focus, -1)
 }
 
-// isFirstStep: status is in the board's first step.
-func isFirstStep(list []ops.IssueStatus, status string) bool {
-	cols := ops.FlowColumns(list)
-	return len(cols) > 0 && hasStr(cols[0], status)
+// statusLook is how the book's registry shows a status.
+func (v *p2View) statusLook(id string) (string, string, string) {
+	st, _ := v.statusOf(id)
+	return strings.TrimSpace(p2StatusGlyph(st.Category)), v.statusName(id), stageTone(st)
+}
+
+// propsLine composes the issue's properties line (§11.1).
+func (v *p2View) propsLine(r p2Row) notaline.Line {
+	in := notaline.Input{Today: opsToday(), Closed: r.Category == "done" || r.Category == "canceled"}
+	if d := v.details[r.Path]; d != nil {
+		in.Props, in.Tasks = noteProps(d.meta, d.keys, v.propCtx()), lineTasks(d.prog)
+	} else {
+		meta := map[string]any{"status": r.Status}
+		for _, k := range panelFields[1:] {
+			if x := v.propVal(r, k); x != nil {
+				meta[k] = x
+			}
+		}
+		in.Props = noteProps(meta, panelFields, v.propCtx())
+	}
+	return notaline.Compose(in)
+}
+
+// propsLineText is the line fitted to w cells.
+func (v *p2View) propsLineText(r p2Row, w int) string {
+	return propLine(v.propsLine(r), w, func(it notaline.Item) (string, string) { return lineItem(it, opsToday(), v.statusLook) })
+}
+
+// convSummary is the issue's conversation line (§10.5).
+func (v *p2View) convSummary(r p2Row) notaline.Conv {
+	return convSummary(v.noteKey(r.Path), v.conv(r))
+}
+
+// fieldRow is a grid row: `label value`.
+func (v *p2View) fieldRow(r p2Row, f string) string {
+	dim := lipgloss.NewStyle().Foreground(theme.Current.TextDim)
+	val, label := v.propShow(v.propDesc(r, f), v.propVal(r, f)), f // a user key keeps its name
+	if hasStr(panelFields, f) {
+		val, label = v.fieldValue(r, f), fieldLabel(f)
+	}
+	return dim.Render(padRight(truncate(label, 10), 10)) + " " + val
+}
+
+// pathRow is the grid's read-only `Caminho` (the trail of §5.2, returns
+// marked); "" under two stops.
+func (v *p2View) pathRow(r p2Row) string {
+	d := v.details[r.Path]
+	if d == nil {
+		return ""
+	}
+	tv, ok := ops.TrailDisplay(v.statuses, d.trail)
+	if !ok || len(tv.Shown) < 2 {
+		return ""
+	}
+	dim := lipgloss.NewStyle().Foreground(theme.Current.TextDim)
+	var parts []string
+	for i, id := range tv.Shown {
+		name := v.statusName(id)
+		if i > 0 && tv.ReturnHops[i-1] {
+			name = toned("warning", returnGlyph()) + name
+		}
+		parts = append(parts, name)
+	}
+	return dim.Render(padRight(i18n.T(i18n.NotaPath), 10)) + " " + strings.Join(parts, dim.Render(" → "))
+}
+
+// flowText is the flow line under the properties line, `→ Feito L   →
+// Reprovado J   ↺ Fazendo H` ("" outside the flow).
+func (v *p2View) flowText(r p2Row) string {
+	if v.canonStatus(r) == "" {
+		return ""
+	}
+	tr, _ := ops.FlowTransitions(v.statuses)
+	ft := tr[r.Status]
+	names := func(ids []string) string {
+		var out []string
+		for _, id := range ids {
+			out = append(out, v.statusName(id))
+		}
+		return strings.Join(out, ", ")
+	}
+	var parts []string
+	if len(ft.Forward) > 0 {
+		parts = append(parts, lineTone("", "→ "+names(ft.Forward)+" L"))
+	}
+	if len(ft.Branch) > 0 {
+		parts = append(parts, lineTone("", "→ "+names(ft.Branch)+" J"))
+	}
+	if len(ft.Return) > 0 {
+		parts = append(parts, toned("warning", returnGlyph())+lineTone("", " "+names(ft.Return)+" H"))
+	}
+	return strings.Join(parts, "   ")
+}
+
+// taskRow is a task as a body line: its status glyph, the text, the due
+// date (late in the warning tone).
+func taskRow(tk p2Task) string {
+	dim := lipgloss.NewStyle().Foreground(theme.Current.TextDim)
+	g, gc := statusGlyph(tk.sym, tk.mod)
+	text := tk.text
+	if tk.due != "" {
+		text = strings.Join(strings.Fields(reDueToken.ReplaceAllString(text, "")), " ")
+	}
+	if tk.cat == "canceled" {
+		text = dim.Strikethrough(true).Render(text)
+	}
+	s := lipgloss.NewStyle().Foreground(gc).Render(g) + " " + text
+	switch {
+	case tk.late:
+		s += " " + toned("warning", lateGlyph()+" "+tk.due)
+	case tk.due != "":
+		s += " " + dim.Render(tk.due)
+	}
+	return s
 }
 
 // fieldLabel is a property row's name.
@@ -737,21 +692,6 @@ func commentWhen(at string, now time.Time) string {
 	return i18n.Relative(tm, now)
 }
 
-// composerName is who the composer writes as (the executor decides on
-// bound books; this is the local name).
-func composerName() string {
-	if Services.CommentAuthor != nil {
-		if n := strings.TrimSpace(Services.CommentAuthor()); n != "" {
-			return n
-		}
-	}
-	return "eu"
-}
-
-func keyCap(k string) string {
-	return lipgloss.NewStyle().Foreground(theme.Current.Accent).Bold(true).Render(k)
-}
-
 func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
 
 // wrapText splits s into lines of at most w cells (words kept whole when
@@ -783,27 +723,17 @@ func wrapText(s string, w int) []string {
 	return out
 }
 
-// wrapParts joins styled parts with sep, breaking lines between parts
-// (a part wider than w is truncated).
-func wrapParts(parts []string, sep string, w int) []string {
-	var out []string
-	line := ""
-	for _, p := range parts {
-		switch {
-		case line == "":
-			line = p
-		case lipgloss.Width(line)+lipgloss.Width(sep)+lipgloss.Width(p) <= w:
-			line += sep + p
-		default:
-			out = append(out, line+strings.TrimRight(sep, " "))
-			line = p
-		}
+// windowRows is exactly h of lines, scrolled so cursorLine shows.
+func windowRows(lines []string, h, cursorLine int) []string {
+	top := 0
+	if cursorLine >= h {
+		top = cursorLine - h + 1
 	}
-	if line != "" {
-		out = append(out, line)
-	}
+	out := make([]string, max(0, h))
 	for i := range out {
-		out[i] = truncateToVisualWidth(out[i], w)
+		if k := top + i; k < len(lines) {
+			out[i] = lines[k]
+		}
 	}
 	return out
 }
@@ -817,21 +747,9 @@ func boxLines(lines []string, w, h int, focused bool, cursorLine int) []string {
 	}
 	bs := lipgloss.NewStyle().Foreground(bc)
 	iw := max(1, w-4)
-	inner := max(1, h-2)
-	top := 0
-	if cursorLine >= inner {
-		top = cursorLine - inner + 1
-	}
 	out := []string{bs.Render("╭" + strings.Repeat("─", w-2) + "╮")}
-	for i := 0; i < inner; i++ {
-		s := ""
-		if k := top + i; k < len(lines) {
-			s = lines[k]
-		}
+	for _, s := range windowRows(lines, max(1, h-2), cursorLine) {
 		out = append(out, bs.Render("│")+" "+padRight(truncateToVisualWidth(s, iw), iw)+" "+bs.Render("│"))
 	}
-	out = append(out, bs.Render("╰"+strings.Repeat("─", w-2)+"╯"))
-	return out
+	return append(out, bs.Render("╰"+strings.Repeat("─", w-2)+"╯"))
 }
-
-var _ = fmt.Sprintf

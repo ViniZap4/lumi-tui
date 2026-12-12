@@ -38,6 +38,12 @@ func (m Model) updateNote(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m.windowCmd(key)
 	}
 	p := m.ws.focus
+	if sheetPane(p) && p.sheet.open && m.notePrefix == "" {
+		// the sheet has the keyboard (context `comments`, §10.5)
+		if mm, cmd, ok := m.paneSheetKey(p, msg); ok {
+			return mm, cmd
+		}
+	}
 	if mm, cmd, ok := m.navKey(key); ok {
 		return mm, cmd
 	}

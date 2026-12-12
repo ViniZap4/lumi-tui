@@ -32,13 +32,12 @@ type p2Task struct {
 
 // p2Detail is one issue's computed facts.
 type p2Detail struct {
-	prog     ops.Progress
-	tasks    []p2Task
-	trail    any
-	returns  int
-	comments []ops.Comment
-	threads  []ops.CommentThread
-	open     int // open threads
+	prog    ops.Progress
+	tasks   []p2Task
+	trail   any
+	returns int
+	open    int // open threads
+	conv    convNote
 	// meta is the frontmatter (ops.ReadFrontmatter) and keys its
 	// top-level keys in file order (typed properties, p2_props.go).
 	meta map[string]any
@@ -85,8 +84,8 @@ func readP2Detail(text string) *p2Detail {
 			}
 		}
 	}
-	d.comments, d.threads = ops.ParseComments(text)
-	for _, t := range d.threads {
+	d.conv = readConv(text)
+	for _, t := range d.conv.threads {
 		if !t.Resolved {
 			d.open++
 		}
@@ -96,7 +95,7 @@ func readP2Detail(text string) *p2Detail {
 		late[l] = true
 	}
 	inComment := func(line int) bool {
-		for _, c := range d.comments {
+		for _, c := range d.conv.comments {
 			if line >= c.Line && line <= c.EndLine {
 				return true
 			}
@@ -231,12 +230,12 @@ func (d *p2Detail) cardChips(withBar bool) []chip {
 	if d.returns > 0 {
 		out = append(out, chip{returnGlyph() + strconv.Itoa(d.returns), "warning"})
 	}
-	if len(d.threads) > 0 {
+	if len(d.conv.threads) > 0 {
 		tone := "accent"
 		if d.open == 0 {
 			tone = "muted"
 		}
-		out = append(out, chip{commentGlyph() + strconv.Itoa(len(d.comments)), tone})
+		out = append(out, chip{commentGlyph() + strconv.Itoa(len(d.conv.comments)), tone})
 	}
 	if withBar && d.prog.Total > 0 {
 		out = append(out, chip{taskBar(d.prog.TaskCounts, 4) + " " + progressLabel(d.prog.TaskCounts), "success"})

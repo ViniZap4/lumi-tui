@@ -56,13 +56,8 @@ const (
 	QvUnitYear        Key = "qv.unit_year"
 	QvPanelNoIssue    Key = "qv.panel_no_issue"
 	QvPanelTasks      Key = "qv.panel_tasks"
-	QvPanelPath       Key = "qv.panel_path"
 	QvPanelGoesTo     Key = "qv.panel_goes_to"
-	QvPanelComments   Key = "qv.panel_comments"
-	QvPanelFields     Key = "qv.panel_fields"
-	QvBefore          Key = "qv.before"
 	QvReopenHint      Key = "qv.reopen_hint"
-	QvNoComments      Key = "qv.no_comments"
 	QvRootMissing     Key = "qv.root_missing"
 	QvAgent           Key = "qv.agent"
 	QvComposerAs      Key = "qv.composer_as"
@@ -84,10 +79,9 @@ const (
 	QvLgExpand        Key = "qv.lg_expand"
 
 	// plurals
-	QvDoing        Key = "qv.doing"
-	QvCanceledN    Key = "qv.canceled_n"
-	QvLateN        Key = "qv.late_n"
-	QvResolvedLine Key = "qv.resolved_line"
+	QvDoing     Key = "qv.doing"
+	QvCanceledN Key = "qv.canceled_n"
+	QvLateN     Key = "qv.late_n"
 
 	// CLI
 	QvCliNoComments    Key = "qv.cli_no_comments"
@@ -163,16 +157,11 @@ func init() {
 		QvRecurOnBoards:   {"o editor de repetição abre nos cartões do Quadro (aqui, escreva 🔁 every …)", "the repeat editor opens on Quadro cards (here, type 🔁 every …)"},
 		QvPanelNoIssue:    {"nenhuma issue em foco", "no issue in focus"},
 		QvPanelTasks:      {"tarefas", "tasks"},
-		QvPanelPath:       {"caminho", "path"},
 		QvPanelGoesTo:     {"daqui vai para", "goes to"},
-		QvPanelComments:   {"comentários", "comments"},
-		QvPanelFields:     {"propriedades", "properties"},
-		QvBefore:          {"… %d antes", "… %d before"},
 		QvReopenHint:      {"H reabrir (volta para onde veio)", "H reopen (back to where it came from)"},
-		QvNoComments:      {"nenhum comentário (C comenta)", "no comments (C comments)"},
 		QvRootMissing:     {"resposta a um comentário removido", "reply to a removed comment"},
 		QvAgent:           {"agente", "agent"},
-		QvComposerAs:      {"como @%s", "as @%s"},
+		QvComposerAs:      {"nova conversa · como @%s", "new conversation · as @%s"},
 		QvReplyingTo:      {"respondendo a @%s", "replying to @%s"},
 		QvComposerHint:    {"Comentar em markdown… (⌃s envia, Esc sai)", "Comment in markdown… (⌃s sends, Esc leaves)"},
 		QvFieldType:       {"tipo", "type"},
@@ -220,7 +209,6 @@ func init() {
 		QvDoing:          {{"%d fazendo", "%d fazendo"}, {"%d doing", "%d doing"}},
 		QvCanceledN:      {{"%d cancelada", "%d canceladas"}, {"%d canceled", "%d canceled"}},
 		QvLateN:          {{"%d atrasada", "%d atrasadas"}, {"%d overdue", "%d overdue"}},
-		QvResolvedLine:   {{"resolvida · @%s: %s · %d mensagem", "resolvida · @%s: %s · %d mensagens"}, {"resolved · @%s: %s · %d message", "resolved · @%s: %s · %d messages"}},
 		QvCliOpenThreads: {{"%d conversa aberta", "%d conversas abertas"}, {"%d open thread", "%d open threads"}},
 	})
 }

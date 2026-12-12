@@ -31,6 +31,7 @@ func (m Model) Init() tea.Cmd {
 // the motion state in step and schedules a frame only when something
 // moves (motion.go).
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	m.dropWiped() // a key never reaches a sheet a wipe covered
 	tm, cmd := m.update(msg)
 	nm, ok := tm.(Model)
 	if !ok {
@@ -45,6 +46,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmd = tea.Batch(cmd, c)
 	}
 	if c := nm.loadNewP2(); c != nil {
+		cmd = tea.Batch(cmd, c)
+	}
+	if c := nm.quietNote(); c != nil {
 		cmd = tea.Batch(cmd, c)
 	}
 	if k := nm.mo.kick(); k != nil {
@@ -101,6 +105,31 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case p2DoneMsg:
 		return m.onP2Done(msg)
+
+	case sheetDoneMsg:
+		return m.onSheetDone(msg)
+
+	case sheetFlushMsg:
+		m.onSheetFlush(msg)
+		return m, nil
+
+	case sheetVerifyMsg:
+		if s := m.sheetOf(msg.note); s != nil {
+			s.unverif = msg.unverified
+		}
+		return m, nil
+
+	case commentsHeadingMsg:
+		if m.headings != nil {
+			m.headings[msg.book] = msg.heading
+		}
+		return m, nil
+
+	case sheetMembersMsg:
+		if p := m.paneOf(msg.path); p != nil {
+			p.sheet.members = msg.members
+		}
+		return m, nil
 
 	case startToggledMsg:
 		return m.onStartToggled(msg)

@@ -1,10 +1,10 @@
  ◫ 001  this device ▫
  ≡ notes  ▤ One  ╭────────────────────────────────────────────────────────────────╮         reading
-      one        │ keys                                                           │
-      ━━━━━━━━━━━│ Home                                                           │━━━━━━━━━━━
-                 │   ␣gh  :inicio          go to Home (books, recent notes, …     │
-      See two and│   j k  5j  gg G         move across Today, Recent, Books,…     │
-                 │   ⌃d ⌃u  Tab ⇧Tab       half page / next / previous secti…     │
+      +1         │ keys                                                           │
+      one        │ Home                                                           │
+      ━━━━━━━━━━━│   ␣gh  :inicio          go to Home (books, recent notes, …     │━━━━━━━━━━━
+                 │   j k  5j  gg G         move across Today, Recent, Books,…     │
+      See two and│   ⌃d ⌃u  Tab ⇧Tab       half page / next / previous secti…     │
                  │   ⏎ l  x                open / check a Today item              │
                  │   /  n N  Esc           filter / next, previous match / c…     │
                  │   b  o                  Recent of one book (cycle; on Boo…     │

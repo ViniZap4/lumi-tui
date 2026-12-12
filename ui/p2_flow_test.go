@@ -9,6 +9,7 @@ import (
 
 	"github.com/ViniZap4/lumi-spec/go/ops"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/vinizap/lumi/tui-client/config"
 	"github.com/vinizap/lumi/tui-client/i18n"
 )
 
@@ -56,6 +57,12 @@ func flowBook(t *testing.T, w, h int) (Model, *p2Fake, string) {
 	m.width, m.height = w, h
 	m.cfg.ReduceMotion = true
 	m = p2Open(t, m, "Fluxo")
+	// the remembered display is keyed by book and project, the same in
+	// every flowBook: leave none behind for the next test
+	key := m.ws.focus.p2.displayKey()
+	t.Cleanup(func() { m.persist(func(c *config.Config) { delete(c.ProjectDisplay, key) }) })
+	// the grid's open state is remembered per device: start closed
+	m.cfg.PanelProps, m.ws.focus.p2.panel.grid = false, false
 	m = keys(t, m, "2")
 	m = p2Settle(t, m, m.loadP2(m.ws.focus.p2))
 	return m, f, dir
@@ -233,24 +240,23 @@ func TestFlowAdvanceFollowsAndPanel(t *testing.T) {
 	if !strings.Contains(m.statusMsg, "Regra: uma tarefa começou → Fazendo") {
 		t.Fatalf("rule toast %q", m.statusMsg)
 	}
-	// C, type, ⌃s: a comment by the local author
+	// C, type, ⌃s: a comment by the local author; the sheet moves to
+	// its thread
 	m = flowKeys(t, m, "C", "o", "k", "ctrl+s")
 	if f := fileOf(t, dir, v, "WEB-1"); !strings.Contains(f, "> [!comment] @ana · ") || !strings.Contains(f, "> ok") {
 		t.Fatalf("comment:\n%s", f)
 	}
-	// on the panel (still focused after sending): x on the comment row
-	// resolves its thread
-	if !v.panel.focus {
-		t.Fatal("the panel lost the focus")
+	if !v.sheetOn() || v.panel.sheet.thread != "c1" || v.panel.sheet.composing {
+		t.Fatalf("the sheet did not land in the thread: %+v", v.panel.sheet)
 	}
-	for i, r := range v.panelRows() {
-		if r.kind == "comment" {
-			v.panel.row = i
-		}
-	}
+	// x in the thread resolves it; Esc closes the sheet, the panel keeps the focus
 	m = flowKeys(t, m, "x")
 	if f := fileOf(t, dir, v, "WEB-1"); !strings.Contains(f, "[!comment]- @ana") {
 		t.Fatalf("resolve:\n%s", f)
+	}
+	m = flowKeys(t, m, "esc")
+	if v.sheetOn() || !v.panel.focus {
+		t.Fatal("Esc did not return to the panel")
 	}
 	// X on a task row cancels it
 	for i, r := range v.panelRows() {
@@ -265,20 +271,31 @@ func TestFlowAdvanceFollowsAndPanel(t *testing.T) {
 	}
 }
 
-// The panel of an issue with a trail and a thread: caminho (returns
-// marked), where it goes (L / J / H), the comments, in pt-BR and English.
+// The panel of an issue with a trail and a thread (the quiet note,
+// §10.5, §11.1): one properties line, one flow line and the
+// conversation line; the grid holds the trail's Caminho row, the sheet
+// the thread.
 func TestFlowPanelPathAndComments(t *testing.T) {
 	m, _, _ := flowBook(t, 120, 34)
 	v := m.ws.focus.p2
 	flowFocus(t, v, "WEB-3")
 	m = flowKeys(t, m, "tab")
-	out := stripAnsi(m.View())
-	for _, want := range []string{"caminho", "↺Fazendo → Revisão", "L Feito", "J Reprovado", "@ana", "@bia", "Movi para Revisão."} {
-		if !strings.Contains(out, want) && !strings.Contains(strings.ReplaceAll(out, "↺ ", "↺"), want) {
-			t.Errorf("panel lacks %q:\n%s", want, out)
+	has := func(where string, wants ...string) {
+		t.Helper()
+		out := stripAnsi(m.View())
+		for _, want := range wants {
+			if !strings.Contains(out, want) {
+				t.Errorf("%s lacks %q:\n%s", where, want, out)
+			}
 		}
 	}
+	has("panel", "◐ Revisão", "→ Feito L", "→ Reprovado J", "1 conversa · @bia ontem")
 	golden(t, "p2-flow-panel-path-120x34", m.View())
 	withLang(t, i18n.En)
 	golden(t, "p2-flow-panel-path-en-120x34", m.View())
+	withLang(t, i18n.PtBR)
+	m = flowKeys(t, m, "enter") // the line opens the grid
+	has("grid", "Caminho    A fazer → Fazendo", "+ propriedade")
+	m = flowKeys(t, m, "esc", "j", "j", "enter", "enter") // the conversation line opens the sheet; Enter the thread
+	has("sheet", "‹ Conversas", "@ana", "Movi para Revisão.", "@bia", "Vi, obrigado.", "r responder · x resolver")
 }

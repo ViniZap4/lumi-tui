@@ -1,0 +1,34 @@
+ ◫ 002  este aparelho ▫
+ ≡ notas  P Fluxo                                                                             projeto · Issues · Quadro
+ Fluxo · 4 abertas
+ Issues  Roadmap   Lista·Quadro·Árvore
+◐ Fazendo (1)          │◐ Revisão (1)          │● Feito (0)             ╭──────────────────────────────────────────────╮
+◐ WEB-2                │◐ WEB-3                │  vazio                 │ WEB-3                                        │
+  Cadastro             │  Sessão               │                        │ Sessão                                       │
+                       │  ↺1 ❝2                │                        │ ◐ Revisão · +1                               │
+                       │├─ ◐ Reprovado (1) ↓ ─…│                        │ → Feito L   → Reprovado J                    │
+                       │◐ WEB-4                │                        │                                              │
+                       │  Token                │                        │                                              │
+                       │                       │                        │                                              │
+                       │                       │                        │                                              │
+                       │                       │                        │                                              │
+                       │                       │                        │                                              │
+                       │                       │                        │                                              │
+                       │                       │                        │                                              │
+                       │                       │                        │                                              │
+                       │                       │                        │                                              │
+                       │                       │                        │                                              │
+                       │                       │                        │                                              │
+                       │                       │                        │                                              │
+                       │                       │                        │                                              │
+                       │                       │                        │                                              │
+                       │                       │                        │                                              │
+                       │                       │                        │                                              │
+                       │                       │                        │                                              │
+                       │                       │                        │                                              │
+                       │                       │                        │                                              │
+                       │                       │                        │                                              │
+                       │                       │                        │ 1 conversa · @bia ontem                      │
+ ↺ volta · Reprovado → Fazendo                                          ╰──────────────────────────────────────────────╯
+ j k linha   ⏎ abrir   x status / resolver   X cancelar tarefa   C comentar   ␣vp propriedades   ␣vc conversas   …
+ PROJETO  P ~/Fluxo.md                                                                                            local

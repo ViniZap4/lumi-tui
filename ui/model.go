@@ -88,6 +88,8 @@ type Item struct {
 
 // Model is the main Bubbletea model for the TUI.
 type Model struct {
+	// headings are the books' comments.heading by book (note_sheet.go)
+	headings map[string]string
 	// Core state
 	rootDir    string
 	currentDir string
@@ -372,6 +374,7 @@ func newBaseModel(rootDir string) Model {
 		empty:              &emptyBookGuard{},
 		trans:              newTransCache(),
 		mo:                 newMotion(cfg.ReduceMotion),
+		headings:           map[string]string{},
 	}
 	return m
 }

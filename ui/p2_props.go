@@ -1,7 +1,8 @@
 package ui
 
-// Typed properties in the issue panel (docs/SPEC-PROPRIEDADES.md; the
-// TUI's "top line": compact `label value` rows, no rail). Every row has
+// Typed properties in the issue panel (docs/SPEC-PROPRIEDADES.md §7;
+// the grid of SPEC-QUADRO-VIVO §11.1: `label value` rows of the set
+// properties, opened in place of the properties line). Every row has
 // a type from the shared resolver (lumi-spec ops.PropResolve: built-in
 // issue fields, the book's `properties:` schema, well-known keys,
 // inference) and `e` / Enter opens the editor that type asks for
@@ -23,6 +24,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ViniZap4/lumi-spec/go/notaline"
 	"github.com/ViniZap4/lumi-spec/go/ops"
 	tea "github.com/charmbracelet/bubbletea"
 
@@ -35,9 +37,13 @@ import (
 // what it had); a known-empty one is an empty, non-nil value.
 var PropsInfo func(bookID, root string) (schema map[string]any, members []string)
 
-// propBuiltinExtra are built-in issue fields shown only when the note has them
-// (panelFields are always shown).
-var propBuiltinExtra = []string{"start", "target", "labels", "parent", "epic", "est"}
+// panelFields are the built-in issue fields with their own labels and
+// issue.list values, then propBuiltinExtra the other built-ins: the
+// grid's first rows, in this order, when set (SPEC-PROPRIEDADES §7).
+var (
+	panelFields      = []string{"status", "type", "priority", "assignee", "projects", "cycle", "release", "due"}
+	propBuiltinExtra = []string{"start", "target", "labels", "parent", "epic", "est"}
+)
 
 // propNoUnset are the built-ins `d d` refuses (SPEC-PROPRIEDADES §9).
 var propNoUnset = map[string]bool{"title": true, "type": true, "status": true, "projects": true}
@@ -108,6 +114,8 @@ func (v *p2View) propVal(r p2Row, k string) any {
 		return d.meta[k]
 	}
 	switch k {
+	case "status":
+		return nilIfEmpty(r.Status)
 	case "type":
 		return nilIfEmpty(r.Type)
 	case "priority":
@@ -142,25 +150,23 @@ func (v *p2View) propDesc(r p2Row, k string) ops.PropDesc {
 	return ops.PropResolve(k, v.propVal(r, k), v.propCtx())
 }
 
-// propKeys are the issue's property rows: the always-shown built-ins,
-// the other built-ins the note has, then its other keys in file order
-// (hidden keys never show).
+// propKeys are the grid's rows (SPEC-QUADRO-VIVO §11.1): the set
+// built-ins in their order, then the note's other set keys in file order;
+// hidden keys and empty values never show (`a` reaches the rest).
 func (v *p2View) propKeys(r p2Row) []string {
-	out := append([]string(nil), panelFields...)
-	d := v.details[r.Path]
-	if d == nil {
-		return out
-	}
-	for _, k := range propBuiltinExtra {
-		if _, ok := d.meta[k]; ok {
+	var out []string
+	add := func(k string) {
+		if !hasStr(out, k) && !notaline.Empty(v.propVal(r, k)) && v.propDesc(r, k).Type != ops.PropHidden {
 			out = append(out, k)
 		}
 	}
-	for _, k := range d.keys {
-		if hasStr(out, k) || v.propDesc(r, k).Type == ops.PropHidden {
-			continue
+	for _, k := range append(append([]string(nil), panelFields...), propBuiltinExtra...) {
+		add(k)
+	}
+	if d := v.details[r.Path]; d != nil {
+		for _, k := range d.keys {
+			add(k)
 		}
-		out = append(out, k)
 	}
 	return out
 }
@@ -616,9 +622,10 @@ func (m Model) p2PropRemove(v *p2View, key string) (Model, tea.Cmd) {
 	return mm, cmd
 }
 
-// p2PropAdd is `a` on the property rows: a key box with suggestions (the
-// schema's keys the note lacks, then keys other issues use), then that
-// key's typed editor.
+// p2PropAdd is `a` on the grid: a key box with suggestions (the empty
+// built-ins first, so hiding them loses nothing, then the schema's keys
+// the note lacks, then keys other issues use), then that key's typed
+// editor.
 func (m Model) p2PropAdd(v *p2View) (Model, tea.Cmd) {
 	r, ok := v.cur()
 	if !ok {
@@ -637,6 +644,9 @@ func (m Model) p2PropAdd(v *p2View) (Model, tea.Cmd) {
 		}
 		seen[k] = true
 		items = append(items, propSugg{value: k, label: k})
+	}
+	for _, k := range append(append([]string(nil), panelFields...), propBuiltinExtra...) {
+		add(k)
 	}
 	var schemaKeys []string
 	for k := range v.propSchema {

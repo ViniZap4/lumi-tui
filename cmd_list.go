@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/vinizap/lumi/tui-client/i18n"
+	"github.com/vinizap/lumi/tui-client/notestate"
 	"io"
 	"net/url"
 	"time"
@@ -244,6 +245,7 @@ func runAccountsSignOut(args []string, remove bool, stdout, stderr io.Writer) in
 	}
 	// LGPD: the account's notes leave Início's Recentes.
 	_ = recents.ClearAccount(a.Username + "@" + books.Host(a.Server))
+	_ = notestate.WipeAccount(a.Server, a.Username) // comment drafts, read markers
 	// SPEC-LIVROS §8.1 (owner decision 2026-12-11): "Saiu de @user", the
 	// scope only when it goes beyond this terminal; "neste computador"
 	// off macOS, where --mac still ends every linked session here.

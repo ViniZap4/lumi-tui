@@ -69,7 +69,8 @@ func (m Model) readerDoc(p *notePane) (*readerDoc, int) {
 	_, w, h := m.paneRect(p)
 	p.rd = m.buildDoc(p, p.rd, readerWidth(w), true)
 	m.applyAnchor(p, p.rd, readerWidth(w), imagesAsText())
-	return p.rd, max(1, h-1)
+	top, foot := m.readerChrome(p, w, h-1)
+	return p.rd, max(1, h-1-len(top)-len(foot))
 }
 
 // previewDoc is the source+preview's rendered side.
@@ -111,12 +112,14 @@ func renderBodyT(c *proseCache, body, notePath string, width int, renderImages b
 
 func (m Model) buildDoc(p *notePane, old *readerDoc, width int, images bool) *readerDoc {
 	t := theme.Current
-	key := fmt.Sprintf("%s|%d|%d|%v|%s|%s", p.buf.path, p.buf.eng.Gen(), width, images, t.Background, t.Text)
+	heading := m.commentsHeading()
+	key := fmt.Sprintf("%s|%d|%d|%v|%s|%s|%s", p.buf.path, p.buf.eng.Gen(), width, images, t.Background, t.Text, heading)
 	gen := imageGen.Load() // before rendering: a render landing meanwhile re-lays out
 	if old != nil && old.key == key && m.transFresh(old.deps) && (!old.imgs || old.imgGen == gen) {
 		return old
 	}
-	body := p.buf.eng.Text()
+	// the conversation line replaces the comments section (§10.5)
+	body, hidden := withoutComments(p.buf.eng.Text(), heading)
 	images = images && imagesAsText()
 	var tr *transcluder
 	if strings.Contains(body, "![[") {
@@ -136,7 +139,7 @@ func (m Model) buildDoc(p *notePane, old *readerDoc, width int, images bool) *re
 	}
 	d.links = findLinks(body)
 	d.pos = linkPositions(d.plain, d.links)
-	d.tasks = mapTasks(d.plain, body)
+	d.tasks = mapTasks(d.plain, p.buf.eng.Text(), hidden)
 	d.mermaid = mermaidBlocks(d.plain)
 	text := strings.Join(texts, "\n")
 	if old != nil {
@@ -185,8 +188,9 @@ func linkPositions(plain [][]rune, links []noteLink) []linkPos {
 	return pos
 }
 
-// sourceTasks lists the source lines holding a task (fenced code skipped).
-func sourceTasks(body string) []int {
+// sourceTasks lists the source lines holding a task (fenced code and
+// the hidden lines skipped).
+func sourceTasks(body string, hidden []bool) []int {
 	var out []int
 	inFence := false
 	for i, l := range strings.Split(body, "\n") {
@@ -195,7 +199,7 @@ func sourceTasks(body string) []int {
 			inFence = !inFence
 			continue
 		}
-		if !inFence && reTask.MatchString(l) {
+		if !inFence && reTask.MatchString(l) && (i >= len(hidden) || !hidden[i]) {
 			out = append(out, i)
 		}
 	}
@@ -203,9 +207,9 @@ func sourceTasks(body string) []int {
 }
 
 // mapTasks pairs the rendered task lines (☐ / ☑ markers) with the
-// source tasks in order.
-func mapTasks(plain [][]rune, body string) []int {
-	src := sourceTasks(body)
+// source tasks in order (hidden: the source lines not rendered).
+func mapTasks(plain [][]rune, body string, hidden []bool) []int {
+	src := sourceTasks(body, hidden)
 	out := make([]int, len(plain))
 	k := 0
 	for i, l := range plain {
@@ -428,6 +432,13 @@ func (m Model) proseHostKey(p *notePane, d *readerDoc, key string, h int) (Model
 			return mm, cmd, true
 		}
 		return m, nil, false // vim: next line
+	case "C":
+		// SPEC-QUADRO-VIVO §10.5: the sheet opens with the composer
+		if p.view == viewReader {
+			mm, cmd := m.paneSheetOpen(p, true)
+			return mm, cmd, true
+		}
+		return m, nil, false
 	case "X":
 		// SPEC-QUADRO-VIVO §9.2: cancel / reopen the task under the cursor
 		if _, ok := m.focusTaskLine(p); ok {

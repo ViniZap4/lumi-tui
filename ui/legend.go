@@ -194,7 +194,7 @@ func legendFor(ctx LegendContext, pending string) []LegendItem {
 	case CtxReader:
 		return []LegendItem{
 			{"h j k l", i18n.LgCursor}, {"v V ⌃v", i18n.LgSelect}, {"y yy", i18n.LgCopy}, {"⏎ gf", i18n.LgFollowLink},
-			{"Tab", i18n.LgNextLink}, {"K", i18n.LgLinkCard}, {"x", i18n.LgToggleTask}, {"i", i18n.LgEdit}, {"-", i18n.LgExplorer},
+			{"Tab", i18n.LgNextLink}, {"K", i18n.LgLinkCard}, {"x", i18n.LgToggleTask}, {"C", i18n.QvLgComment}, {"i", i18n.LgEdit}, {"-", i18n.LgExplorer},
 			{"/ n", i18n.LgSearch}, {"w b e", i18n.LgWord}, {"gg G", i18n.LgTopEnd}, {"d u", i18n.LgHalfPage}, {"q", i18n.LgClose},
 			{"⌃w f F", i18n.LgLinkInSplit}, {"gx", i18n.LgOpenURL}, {"E", i18n.LgOtherEditor}, {"zv", i18n.LgNextView},
 			{"⌃w", i18n.LgPanes}, {"space", i18n.LgCommands}, {"?", i18n.LgKeys}, {"[ ]", i18n.LgPrevNextBook}, {",", i18n.LgSettings},

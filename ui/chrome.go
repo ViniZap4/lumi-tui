@@ -243,6 +243,9 @@ func (m Model) renderLegendRow() string {
 		}
 		return renderLegendLine(projLegend(pv.tab, pv.plan), m.width)
 	}
+	if s := m.activeSheet(); s != nil && m.legendContext() != CtxPalette && !m.showHelp {
+		return renderLegendLine(sheetLegend(s), m.width)
+	}
 	if v := m.focusedP2(); v != nil && m.legendContext() == CtxProject {
 		if v.hints.on {
 			return renderLegendLine(hintLegend, m.width)

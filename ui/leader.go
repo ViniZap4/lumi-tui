@@ -40,6 +40,8 @@ var leaderSequences = func() map[string]string {
 		"nt": "template:new", "it": "template:insert", "tn": "task:promote", "tt": "task:toggle",
 		// SPEC-QUADRO-VIVO §9.2–§9.3: cancel / reopen, the recurrence box
 		"tc": "task:cancel", "tr": "task:recurrence",
+		// SPEC-QUADRO-VIVO §10.5, §11.1: the conversations sheet, the properties grid
+		"vc": "comment:sheet", "vp": "props:grid",
 	}
 	for k, v := range projectLeaderViews {
 		seq["P"+k] = "proj:" + v
@@ -107,6 +109,12 @@ func (m Model) runLeaderCommand(id string) (tea.Model, tea.Cmd, bool) {
 		return mm, cmd, true
 	}
 	switch {
+	case id == "comment:sheet":
+		mm, cmd := m.commentSheet(false)
+		return mm, cmd, true
+	case id == "props:grid":
+		mm, cmd := m.propsGrid()
+		return mm, cmd, true
 	case id == "nav:back" || id == "nav:forward":
 		mm, cmd := m.navMove(map[string]int{"nav:back": -1, "nav:forward": 1}[id])
 		return mm, cmd, true

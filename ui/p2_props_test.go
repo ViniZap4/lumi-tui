@@ -36,7 +36,10 @@ func propsBook(t *testing.T) (Model, *p2View, string) {
 	v.propsStale, v.notesStale = true, true
 	m = p2Settle(t, m, m.loadP2(v))
 	flowFocus(t, v, "WEB-6")
-	m = flowKeys(t, m, "tab")
+	m = flowKeys(t, m, "tab", "enter") // Enter on the properties line opens the grid
+	if !v.panel.grid {
+		t.Fatal("Enter on the line did not open the grid")
+	}
 	return m, v, dir
 }
 
@@ -89,9 +92,8 @@ func web6(t *testing.T, dir string) string {
 func TestPropsRowsAreTypedInFileOrder(t *testing.T) {
 	m, v, _ := propsBook(t)
 	r, _ := v.cur()
-	keys := v.propKeys(r)
-	got := strings.Join(keys[len(panelFields):], ",")
-	if got != "labels,cliente,revisao,aprovado,areas,fase" {
+	// set rows only: the built-ins in their order, then the file's keys
+	if got := strings.Join(v.propKeys(r), ","); got != "status,type,projects,labels,cliente,revisao,aprovado,areas,fase" {
 		t.Fatalf("rows %s", got)
 	}
 	for k, want := range map[string]string{"cliente": ops.PropText, "revisao": ops.PropDate, "aprovado": ops.PropCheckbox, "areas": ops.PropList, "fase": ops.PropSelect, "labels": ops.PropTags} {

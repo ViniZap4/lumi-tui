@@ -36,6 +36,13 @@ func (m Model) updateP2Pane(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return mm, cmd
 		}
 	}
+	if m.notePrefix == "" && v.prefix == "" && !v.hints.on && v.tab == p2TabIssues && m.activeSheet() != nil {
+		// the sheet has the keyboard (context `comments`): typed text
+		// keeps its runes, a paste arrives whole
+		if mm, cmd, ok := m.p2SheetKey(v, msg); ok {
+			return mm, cmd
+		}
+	}
 	if mm, cmd, ok := m.p2Key(v, key); ok {
 		return mm, cmd
 	}
@@ -207,7 +214,7 @@ func (m Model) p2Key(v *p2View, key string) (Model, tea.Cmd, bool) {
 		mm, cmd := m.p2CancelTask(v)
 		return mm, cmd, true
 	case "C":
-		mm, cmd := m.p2CommentNew(v)
+		mm, cmd := m.p2SheetOpen(v, true)
 		return mm, cmd, true
 	case "tab":
 		mm, cmd := m.p2PanelToggle(v)

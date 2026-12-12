@@ -19,13 +19,13 @@ type kmP2Snap struct {
 	visual, drawer, confirm, hints bool
 	undo, redo, rcur, zoom, folded int
 	prefix                         string
-	panel, composing               bool
+	panel                          bool
 }
 
 func kmSnapshotP2(v *p2View) kmP2Snap {
 	s := kmP2Snap{tab: v.tab, display: v.display, lens: v.lens, group: v.group, query: v.query, visual: v.visual, drawer: v.drawer,
 		confirm: v.confirm, hints: v.hints.on, undo: len(v.undo), redo: len(v.redo), rcur: v.rcur, zoom: v.zoom, folded: len(v.folded),
-		prefix: v.prefix, rows: len(v.rows), panel: v.panel.open, composing: v.panel.composing}
+		prefix: v.prefix, rows: len(v.rows), panel: v.panel.open}
 	if v.tab == p2TabRoadmap {
 		s.idx = v.rcur
 	}
@@ -171,9 +171,6 @@ var kmP2Checks = map[string]kmCheckFn{
 	"task.cancel": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
 		return want(a.p2.undo == b.p2.undo+1, "no task cancelled")
 	},
-	"comment.new": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
-		return want(a.p2.panel && a.p2.composing, "no composer")
-	},
 	"panel.toggle": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
 		return want(a.p2.panel != b.p2.panel, "panel unchanged")
 	},
@@ -182,17 +179,6 @@ var kmP2Checks = map[string]kmCheckFn{
 	},
 	"comment.resolve.toggle": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
 		return want(a.p2.undo == b.p2.undo+1, "thread unchanged")
-	},
-	"comment.send": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
-		return want(a.p2.undo == b.p2.undo+1 && !a.p2.composing, "not sent")
-	},
-	"comment.reply": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
-		v := kmP2(m)
-		return want(a.p2.composing && v != nil && v.panel.replyTo != "", "no reply composer")
-	},
-	"comment.expand": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
-		v := kmP2(m)
-		return want(v != nil && len(v.panel.expanded) > 0, "thread not expanded")
 	},
 	"panel.close": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
 		return want(!a.p2.panel, "panel still open")
@@ -278,7 +264,8 @@ func kmPanelFixture(t *testing.T, m Model, state map[string]any) Model {
 	}
 	abs := filepath.Join(v.root, filepath.FromSlash(r.Path))
 	b, _ := os.ReadFile(abs)
-	text := string(b) + "\n- [ ] uma tarefa\n\n## Comentários\n\n> [!comment] @ana · 2026-12-05 10:00 ^c1\n> Olá\n"
+	text := string(b) + "\n- [ ] uma tarefa\n\n## Comentários\n\n> [!comment] @ana · 2026-12-05 10:00 ^c1\n> Olá\n\n" +
+		"> [!comment] @bia · 2026-12-05 11:00 ^c2\n> Outra\n\n> [!comment] @bia · 2026-12-05 12:00 ^c3\n> Mais uma\n"
 	_ = os.WriteFile(abs, []byte(text), 0o644)
 	if v.details == nil {
 		v.details = map[string]*p2Detail{}
@@ -293,9 +280,20 @@ func kmPanelFixture(t *testing.T, m Model, state map[string]any) Model {
 			}
 		}
 	}
-	if c, _ := state["composer"].(bool); c {
-		v.panel.composing = true
-		v.panel.draft = map[string]string{r.Path: "oi"}
+	if row, _ := state["row"].(string); row == "field" {
+		v.panel.grid = true // the property rows are the grid's
+		for i, pr := range v.panelRows() {
+			if pr.kind == "field" {
+				v.panel.row = i
+				break
+			}
+		}
+	}
+	if c, ok := state["composer"].(bool); ok {
+		m, _ = m.p2SheetOpen(v, c)
+		if c {
+			v.panel.sheet.setBody("oi")
+		}
 	}
 	return m
 }
@@ -361,7 +359,7 @@ func btoi(b bool) int {
 // kmWaitFor lets a command that writes finish before the check; the
 // others (timers) answer after the usual short wait.
 func kmWaitFor(c kmCase) func() {
-	if (c.Context != "projects2" && c.Context != "panel") || c.expect.Command == nil {
+	if (c.Context != "projects2" && c.Context != "panel" && c.Context != "comments") || c.expect.Command == nil {
 		return func() {}
 	}
 	switch *c.expect.Command {

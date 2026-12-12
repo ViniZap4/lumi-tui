@@ -3,31 +3,31 @@
  Fluxo · 5 abertas
  Issues  Roadmap   Lista·Quadro·Árvore
 ○ Backlog (0)          │○ A fazer (2)          │◐ Fazendo (1)           ╭──────────────────────────────────────────────╮
-  vazio                │○ WEB-1                │◐ WEB-2                 │ WEB-6  ○ A fazer                             │
+  vazio                │○ WEB-1                │◐ WEB-2                 │ WEB-6                                        │
                        │  Login                │  Cadastro              │ Fatura                                       │
-                       │  !1 ▰▱▱▱ 1/3          │                        │                                              │
-                       │○ WEB-6                │                        │ daqui vai para                               │
-                       │  Fatura               │                        │ L Fazendo                                    │
-                       │                       │                        │ H reabrir (volta para onde veio)             │
-                       │                       │                        │                                              │
-                       │                       │                        │ comentários                                  │
-                       │                       │                        │ nenhum comentário (C comenta)                │
-                       │                       │                        │                                              │
-                       │                       │                        │ propriedades                                 │
-                       │      ╭──────────────────────────────────────────────────────────╮er                           │
-                       │      │ revisao · date                                           │                             │
-                       │      │ › amanhã▏                                                │                             │
-                       │      │ → quarta-feira, 9 de dezembro  2026-12-09                │                             │
-                       │      │ hoje, amanhã, sex, +3, 2s, 24/12 · ⏎ grava · vazio limpa │                             │
-                       │      │ · Esc cancela                                            │                             │
-                       │      ╰──────────────────────────────────────────────────────────╯                             │
-                       │                       │                        │ prazo      —                                 │
+                       │  !1 ▰▱▱▱ 1/3          │                        │ status     A fazer                           │
+                       │○ WEB-6                │                        │ tipo       task                              │
+                       │  Fatura               │                        │ projetos   Fluxo                             │
                        │                       │                        │ labels     #web                              │
                        │                       │                        │ cliente    Acme                              │
                        │                       │                        │ revisao    2026-12-01                        │
                        │                       │                        │ aprovado   ✗                                 │
                        │                       │                        │ areas      web                               │
                        │                       │                        │ fase       ideia                             │
+                       │      ╭──────────────────────────────────────────────────────────╮                             │
+                       │      │ revisao · date                                           │                             │
+                       │      │ › amanhã▏                                                │                             │
+                       │      │ → quarta-feira, 9 de dezembro  2026-12-09                │                             │
+                       │      │ hoje, amanhã, sex, +3, 2s, 24/12 · ⏎ grava · vazio limpa │                             │
+                       │      │ · Esc cancela                                            │                             │
+                       │      ╰──────────────────────────────────────────────────────────╯                             │
+                       │                       │                        │                                              │
+                       │                       │                        │                                              │
+                       │                       │                        │                                              │
+                       │                       │                        │                                              │
+                       │                       │                        │                                              │
+                       │                       │                        │                                              │
+                       │                       │                        │                                              │
                        │                       │                        │                                              │
                        │                       │                        │                                              │
                        │                       │                        │                                              │
@@ -36,5 +36,5 @@
                        │                       │                        │                                              │
                        │                       │                        │                                              │
  ↺ volta · Reprovado → Fazendo                                          ╰──────────────────────────────────────────────╯
- j k linha   x status / resolver   X cancelar tarefa   r responder   ⏎ abrir conversa   C comentar   Tab quadro   …
+ j k linha   ⏎ abrir   x status / resolver   X cancelar tarefa   C comentar   ␣vp propriedades   ␣vc conversas   …
  PROJETO  P ~/Fluxo.md                                                                                            local

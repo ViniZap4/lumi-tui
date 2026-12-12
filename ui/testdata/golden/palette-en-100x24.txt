@@ -1,10 +1,10 @@
  ◫ 001  this device ▫
  ≡ note╭────────────────────────────────────────────────────────────────────────────────────╮eading
-      o│ › ▏                                                                                │
-      ━│ ────────────────────────────────────────────────────────────────────────────────   │━
-       │ cmd   Home                                                           ␣gh :inicio   │
-      S│ cmd   Agenda                                                         ␣da :agenda   │
-       │ cmd   Calendar                                                   ␣dc :calendario   │
+      +│ › ▏                                                                                │
+      o│ ────────────────────────────────────────────────────────────────────────────────   │
+      ━│ cmd   Home                                                           ␣gh :inicio   │━
+       │ cmd   Agenda                                                         ␣da :agenda   │
+      S│ cmd   Calendar                                                   ␣dc :calendario   │
        │ cmd   Today's note                                                     ␣dh :hoje   │
        │ cmd   Project                                                       ␣Pp :projeto   │
        │ cmd   Backlog                                                       ␣Pb :backlog   │

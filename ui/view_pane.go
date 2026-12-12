@@ -258,6 +258,7 @@ func (m Model) renderPane(p *notePane, w, h int, origin bool) []string {
 	case viewCanvas:
 		body = m.renderCanvas(p, w, bodyH)
 	}
+	body = m.sheetOver(p, body, w, bodyH)
 	return fitBlock(append([]string{header}, body...), w, h)
 }
 
@@ -291,12 +292,14 @@ func runeIndex(hay, needle []rune, from int) int {
 	return -1
 }
 
-// renderReader draws the reader: the prose with its read-only cursor.
+// renderReader draws the reader: the properties line, the prose with
+// its read-only cursor, then the conversation line or the sheet.
 func (m Model) renderReader(p *notePane, w, h int) []string {
-	d, _ := m.readerDoc(p)
-	out := m.renderProse(d, h, readerMargin(w), m.ws.focus == p)
+	top, foot := m.readerChrome(p, w, h)
+	d, ph := m.readerDoc(p)
+	out := append(top, m.renderProse(d, ph, readerMargin(w), m.ws.focus == p && !p.sheet.open)...)
 	p.scroll = d.eng.Top
-	return out
+	return append(windowRows(out, h-len(foot), -1), foot...)
 }
 
 // renderPreview is the rendered side of source+preview. Unfocused it

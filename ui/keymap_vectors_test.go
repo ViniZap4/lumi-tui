@@ -28,6 +28,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/vinizap/lumi/tui-client/books"
 	"github.com/vinizap/lumi/tui-client/feed"
+	"github.com/vinizap/lumi/tui-client/i18n"
 	"github.com/vinizap/lumi/tui-client/recents"
 	"github.com/vinizap/lumi/tui-client/vim"
 )
@@ -378,7 +379,7 @@ func kmSetup(t *testing.T, ctx string, state map[string]any) kmFix {
 		if m.ws == nil || m.ws.focus == nil || m.ws.focus.p2 == nil {
 			fx.skip = fmt.Sprintf("the project note did not open the v2 screen (items=%d dir=%s ctx=%s)", len(m.items), filepath.Base(m.currentDir), kmContextOf(m))
 		}
-	case "panel":
+	case "panel", "comments":
 		m = kmSetupP2(t, m, a)
 		for i := 0; i < 20 && len(m.items) < 9; i++ {
 			m = kmSettle(m, m.loadItems)
@@ -386,7 +387,7 @@ func kmSetup(t *testing.T, ctx string, state map[string]any) kmFix {
 		open("Zproj")
 		m = kmFinishP2(m, map[string]any{"tab": "board"})
 		m = kmPanelFixture(t, m, state)
-		if kmContextOf(m) != "panel" {
+		if kmContextOf(m) != ctx {
 			fx.skip = "the panel did not open (" + kmContextOf(m) + ")"
 		}
 	case "settings":
@@ -465,6 +466,8 @@ func kmContextOf(m Model) string {
 	}
 	p := m.ws.focus
 	switch {
+	case m.activeSheet() != nil:
+		return "comments"
 	case p.p2 != nil && p.p2.panel.open && p.p2.panel.focus:
 		return "panel"
 	case p.p2 != nil:
@@ -553,6 +556,10 @@ type kmSnap struct {
 	navCur, navLen            int
 	p2                        kmP2Snap
 	fs                        string // the folder style picker: open line tone icon inherit
+	// the conversations sheet and the properties grid (SPEC-QUADRO-VIVO §10.5, §11.1)
+	sheet, composing, grid bool
+	sthread, reply         string
+	scur                   int
 }
 
 func kmSnapshot(m Model) kmSnap {
@@ -613,7 +620,13 @@ func kmSnapshot(m Model) kmSnap {
 		}
 		if p.p2 != nil {
 			s.p2 = kmSnapshotP2(p.p2)
+			s.grid = p.p2.panel.grid
 		}
+		sh, open := &p.sheet, p.sheet.open
+		if p.p2 != nil {
+			sh, open = &p.p2.panel.sheet, p.p2.sheetOn()
+		}
+		s.sheet, s.composing, s.sthread, s.reply, s.scur = open, open && sh.composing, sh.thread, sh.draft.ReplyTo, sh.cur
 		if pv := p.proj; pv != nil {
 			s.proj, s.projTab, s.projCur, s.projCol, s.projVisual, s.projZoom = pv, pv.tab, pv.cur[pv.tab], pv.col, pv.visual, pv.zoom == 1
 			s.projSort, s.projDesc, s.projGroup, s.projChart, s.projTable, s.projPlan = pv.sortCol, pv.sortDesc, pv.groupCol, pv.chart, pv.table, pv.plan
@@ -675,6 +688,10 @@ func kmCheck(c kmCase, fx kmFix, b kmSnap, a Model) (bool, string) {
 		// takes the letter as text)
 		if b.ctx == "palette" {
 			as.paletteQuery = b.paletteQuery
+		}
+		if b.ctx == "editor.normal" {
+			// unbound for lumi: the key stays vim's (km.editor.normal.C.nota)
+			as.text, as.edLine, as.ctx = b.text, b.edLine, b.ctx
 		}
 		if d := kmDiff(b, as); d != "" {
 			return false, "an unbound key changed " + d
@@ -827,6 +844,9 @@ var kmChecks = map[string]kmCheckFn{
 			if pv := m.ws.focus.proj; pv != nil {
 				on = on || pv.hints.on
 			}
+			if v := m.ws.focus.p2; v != nil {
+				on = on || v.hints.on
+			}
 		}
 		return want(on, "hint mode not on")
 	},
@@ -885,9 +905,40 @@ var kmChecks = map[string]kmCheckFn{
 	"task.toggle": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
 		return want(strings.Contains(strings.Join(*fx.calls, ","), "toggle") || a.text != b.text, "no toggle")
 	},
-	"scroll.line":   kmScroll(1),
-	"scroll.half":   kmScroll(0),
-	"scroll.page":   kmScroll(-1),
+	"scroll.line": kmScroll(1),
+	"scroll.half": kmScroll(0),
+	"scroll.page": kmScroll(-1),
+	// the quiet note (SPEC-QUADRO-VIVO §10.5, §11.1)
+	"comment.sheet.toggle": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		return want(a.sheet != b.sheet, "sheet open %v → %v", b.sheet, a.sheet)
+	},
+	"comment.sheet.close": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		return want(b.sheet && !a.sheet, "sheet still open")
+	},
+	"comment.new": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		return want(a.sheet && a.composing && a.reply == "", "no new-thread composer")
+	},
+	"comment.reply": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		return want(a.composing && a.reply != "", "no reply composer")
+	},
+	"comment.expand": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		return want(a.sthread != "" && b.sthread == "", "no thread opened")
+	},
+	"comment.back": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		return want(b.sthread != "" && a.sthread == "" && a.sheet, "still in the thread")
+	},
+	"comment.compose.leave": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		return want(a.sheet && !a.composing && b.composing, "composer still open")
+	},
+	"comment.send": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		return want(!a.composing && m.statusMsg == i18n.T(i18n.QvCommentSent), "not sent (%q)", m.statusMsg)
+	},
+	"comment.resolve.toggle": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		return want(m.statusMsg == i18n.T(i18n.QvThreadResolved) || m.statusMsg == i18n.T(i18n.QvThreadReopened), "thread unchanged (%q)", m.statusMsg)
+	},
+	"issue.props.toggle": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		return want(a.grid != b.grid, "grid unchanged")
+	},
 	"cursor.down":   kmCursor(1),
 	"cursor.up":     kmCursor(-1),
 	"cursor.top":    kmCursorEnd(true),
@@ -1326,6 +1377,8 @@ func kmLine(s kmSnap) int {
 		return s.p2.idx
 	case "calendar":
 		return s.calAg
+	case "comments":
+		return s.scur
 	}
 	return s.cursor
 }
@@ -1453,6 +1506,9 @@ func kmPrep(t *testing.T, c kmCase, m Model) Model {
 	if ctx == "projects2" {
 		m = kmPrepP2(m, cmd, args)
 	}
+	if ctx == "comments" && cmd == "comment.back" {
+		m = kmKeys(m, "enter") // into a thread
+	}
 	if strings.Contains(strings.Join(c.Keys, " "), "K") && ctx == "project" {
 		up = up || cmd == "cursor.up"
 	}
@@ -1460,7 +1516,7 @@ func kmPrep(t *testing.T, c kmCase, m Model) Model {
 		switch ctx {
 		case "reader", "preview", "editor.normal":
 			m = kmKeys(m, "G")
-		case "home", "board.read", "board.edit", "project", "canvas.read", "palette":
+		case "home", "board.read", "board.edit", "project", "canvas.read", "palette", "comments":
 			m = kmKeys(m, "j", "j")
 		case "settings":
 			m = kmKeys(m, "G")

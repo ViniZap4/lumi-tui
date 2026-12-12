@@ -656,11 +656,11 @@ func p2Legend(v *p2View) []LegendItem {
 			{"1–4", i18n.LgTabs}, {"]v [v", i18n.LgTab}, {"⏎ o", i18n.LgOpen}, {"/", i18n.LgFilter}, {"q", i18n.LgNote}, {"?", i18n.LgKeys}}
 	}
 	if v.panel.open && v.panel.focus {
-		if v.panel.composing {
-			return []LegendItem{{"⌃s", i18n.QvLgSend}, {"Esc", i18n.QvLgLeave}}
+		if v.sheetOn() {
+			return sheetLegend(&v.panel.sheet)
 		}
-		return []LegendItem{{"j k", i18n.QvLgRow}, {"x", i18n.QvLgRowAct}, {"X", i18n.QvLgCancelTask}, {"r", i18n.QvLgReply}, {"⏎", i18n.QvLgExpand},
-			{"C", i18n.QvLgComment}, {"Tab", i18n.QvLgBoard}, {"u ⌃r", i18n.LgUndoRedoRepeat}, {"q", i18n.LgNote}, {"?", i18n.LgKeys}}
+		return []LegendItem{{"j k", i18n.QvLgRow}, {"⏎", i18n.LgOpen}, {"x", i18n.QvLgRowAct}, {"X", i18n.QvLgCancelTask}, {"C", i18n.QvLgComment},
+			{"␣vp", i18n.NotaLgProps}, {"␣vc", i18n.NotaLgConv}, {"Tab", i18n.QvLgBoard}, {"u ⌃r", i18n.LgUndoRedoRepeat}, {"q", i18n.LgNote}, {"?", i18n.LgKeys}}
 	}
 	first := []LegendItem{{"j k", i18n.LgMove}, {"⏎ o", i18n.LgOpen}, {"v", i18n.P2LgDisplay}, {"/", i18n.LgFilter}, {"a", i18n.P2LgCapture}, {"x", i18n.QvLgAdvance}, {"H L", i18n.QvLgFlow}, {"Tab", i18n.QvLgPanel}, {"C", i18n.QvLgComment}}
 	switch v.display {

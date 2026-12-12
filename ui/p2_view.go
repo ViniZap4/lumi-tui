@@ -31,6 +31,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/vinizap/lumi/tui-client/i18n"
 	"github.com/vinizap/lumi/tui-client/kindstyle"
+	"github.com/vinizap/lumi/tui-client/notestate"
 )
 
 // The displays of Issues, and the two tabs.
@@ -145,6 +146,7 @@ type p2View struct {
 	confirmMove *p2Pending
 	repeat      repeatMove
 	panel       p2Panel
+	nk          notestate.Key // this device's key of the book's notes (drafts, read markers)
 
 	// Typed properties (SPEC-PROPRIEDADES): the book's `properties:`
 	// schema, its members and its note paths (the note picker). They load
@@ -273,6 +275,7 @@ func (m *Model) attachProjectV2(p *notePane) bool {
 		v.title = n.Title
 	}
 	v.overview = noteScopeAll(p.buf.path)
+	v.nk, v.panel.grid = m.noteKey(""), m.cfg != nil && m.cfg.PanelProps
 	if d := m.projectDisplay(v); d != "" {
 		for i, id := range p2DisplayIDs {
 			if id == d {
@@ -344,8 +347,9 @@ type p2DoneMsg struct {
 	changeset string
 	focus     string // the issue to focus after the reload ("" keep)
 	err       error
-	note      string // a status line to show
-	undo      bool   // the write was an undo or redo
+	note      string     // a status line to show
+	undo      bool       // the write was an undo or redo
+	sent      *sentDraft // a comment send: its draft goes only when it lands
 }
 
 func toP2Rows(res any) (rows []p2Row, total int, next string) {
@@ -514,6 +518,7 @@ func (m Model) onP2Done(msg p2DoneMsg) (tea.Model, tea.Cmd) {
 	if v == nil {
 		return m, nil
 	}
+	m.draftSent(msg.sent, msg.err)
 	if n, ok := msg.err.(*p2Note); ok {
 		// a write that succeeded with something to say (a follow rule)
 		msg.err, msg.note = nil, n.text

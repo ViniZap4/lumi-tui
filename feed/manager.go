@@ -12,6 +12,7 @@ import (
 
 	"github.com/vinizap/lumi/tui-client/account"
 	"github.com/vinizap/lumi/tui-client/books"
+	"github.com/vinizap/lumi/tui-client/notestate"
 )
 
 // Manager runs one feed per account and keeps the per-book inputs of
@@ -391,6 +392,7 @@ func (m *Manager) handle(a account.Account, u Update) {
 		if b := m.bookForLocked(a, p.VaultID); b != nil {
 			bi := m.infoLocked(*b)
 			bi.revoked, bi.reason = true, p.Reason
+			_ = notestate.WipeBook(b.ServerURL, b.Account, b.ID) // drafts, read markers (LGPD)
 			m.notices = append(m.notices, i18n.T(i18n.CliFeedLostAccess, b.Name))
 		}
 	case *VaultUpdated:

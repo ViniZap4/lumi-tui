@@ -87,6 +87,9 @@ type Config struct {
 	// each project on this device (`project_display: book/project=board …`,
 	// SPEC-NAVEGACAO §2); a view preference, never in the project note.
 	ProjectDisplay map[string]string
+	// PanelProps: the issue panel opens with its properties grid instead
+	// of the quiet line (SPEC-QUADRO-VIVO §11.1; `panel_props: grid`).
+	PanelProps bool
 }
 
 // Icon sets (config `icons`).
@@ -353,6 +356,8 @@ func parseLegacy(cfg *Config, data string) map[string]string {
 			}
 		case "project_display":
 			cfg.ProjectDisplay = parseProjectDisplay(value)
+		case "panel_props":
+			cfg.PanelProps = value == "grid"
 		}
 	}
 	return raw
@@ -460,6 +465,9 @@ project_display: %s
 
 	if c.ShowProjectFolders {
 		content += "\n# List Issues, Ciclos and Releases at a model 2 book's root\nshow_project_folders: true\n"
+	}
+	if c.PanelProps {
+		content += "\n# The issue panel opens with its properties grid (else the line)\npanel_props: grid\n"
 	}
 	if c.CommentsAuthor != "" {
 		content += "\n# The name comments are signed with on local books (empty = the login name)\ncomments.author: " + c.CommentsAuthor + "\n"

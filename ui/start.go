@@ -2,6 +2,7 @@ package ui
 
 import (
 	"github.com/vinizap/lumi/tui-client/i18n"
+	"github.com/vinizap/lumi/tui-client/notestate"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -96,6 +97,9 @@ type HomeServices struct {
 	// FlowPolicy is the book's issues.flow_policy (SPEC-QUADRO-VIVO §4.1:
 	// free, confirm or block; "" = free). Nil = free.
 	FlowPolicy func(bookID, root string) string
+	// CommentsHeading is the book's comments.heading ("" = the default,
+	// SPEC-QUADRO-VIVO §10.1): the section readers hide. Nil = default.
+	CommentsHeading func(bookID, root string) string
 	// CommentAuthor is the name local comments are signed with
 	// (comments.author, else the login name; SPEC-QUADRO-VIVO §10.2).
 	CommentAuthor func() string
@@ -1225,6 +1229,8 @@ func ClearRecentsForAccount(username, server string) {
 	_ = recents.ClearAccount(username + "@" + books.Host(server))
 	// the command bar's full-text cache goes too (SPEC-COMMAND-BAR §11)
 	forgetBarDocs()
+	// and the comment drafts and read markers (SPEC-QUADRO-VIVO §10.5)
+	_ = notestate.WipeAccount(server, username)
 }
 
 // shortDayMonth is a YYYY-MM-DD date as "04/12" (pt-BR) / "12/04" (en);

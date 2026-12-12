@@ -328,6 +328,9 @@ func remoteProjectsSettings(t *opTarget) *projectsSettings {
 		Issues struct {
 			FlowPolicy string `json:"flow_policy"`
 		} `json:"issues"`
+		Comments struct {
+			Heading string `json:"heading"`
+		} `json:"comments"`
 		IssueStatuses []ops.IssueStatus `json:"issue_statuses"`
 		IssueTypes    []ops.IssueType   `json:"issue_types"`
 	}
@@ -338,7 +341,7 @@ func remoteProjectsSettings(t *opTarget) *projectsSettings {
 	if m == 0 {
 		m = v.Flat
 	}
-	out := &projectsSettings{FlowPolicy: v.Issues.FlowPolicy}
+	out := &projectsSettings{FlowPolicy: v.Issues.FlowPolicy, CommentsHeading: v.Comments.Heading}
 	out.Cfg.Model = 1
 	if m == 2 {
 		out.Cfg.Model = 2

@@ -3,32 +3,32 @@
  Fluxo · 4 abertas
  Issues  Roadmap   Lista·Quadro·Árvore
 ◐ Fazendo (1)          │◐ Revisão (1)          │● Feito (0)             ╭──────────────────────────────────────────────╮
-◐ WEB-2                │◐ WEB-3                │  vazio                 │ WEB-3  ◐ Revisão                             │
+◐ WEB-2                │◐ WEB-3                │  vazio                 │ WEB-3                                        │
   Cadastro             │  Sessão               │                        │ Sessão                                       │
-                       │  ↺1 ❝2                │                        │                                              │
-                       │├─ ◐ Reprovado (1) ↓ ─…│                        │ caminho                                      │
-                       │◐ WEB-4                │                        │ A fazer → Fazendo → Revisão → Reprovado →    │
-                       │  Token                │                        │ ↺Fazendo → Revisão                           │
+                       │  ↺1 ❝2                │                        │ ◐ Revisão · +1                               │
+                       │├─ ◐ Reprovado (1) ↓ ─…│                        │ → Feito L   → Reprovado J                    │
+                       │◐ WEB-4                │                        │                                              │
+                       │  Token                │                        │                                              │
                        │                       │                        │                                              │
-                       │                       │                        │ daqui vai para                               │
-                       │                       │                        │ L Feito                                      │
-                       │                       │                        │ J Reprovado                                  │
-                       │                       │                        │ H reabrir (volta para onde veio)             │
                        │                       │                        │                                              │
-                       │                       │                        │ comentários                                  │
-                       │                       │                        │ @ana · ontem                                 │
-                       │                       │                        │   Movi para Revisão.                         │
-                       │                       │                        │   @bia · ontem                               │
-                       │                       │                        │     Vi, obrigado.                            │
                        │                       │                        │                                              │
-                       │                       │                        │ propriedades                                 │
-                       │                       │                        │ status     Revisão                           │
-                       │                       │                        │ tipo       task                              │
-                       │                       │                        │ prio       —                                 │
-                       │                       │                        │ pessoa     —                                 │
-                       │                       │                        │ projetos   Fluxo                             │
-                       │                       │                        │ ciclo      —                                 │
-                       │                       │                        │ release    —                                 │
+                       │                       │                        │                                              │
+                       │                       │                        │                                              │
+                       │                       │                        │                                              │
+                       │                       │                        │                                              │
+                       │                       │                        │                                              │
+                       │                       │                        │                                              │
+                       │                       │                        │                                              │
+                       │                       │                        │                                              │
+                       │                       │                        │                                              │
+                       │                       │                        │                                              │
+                       │                       │                        │                                              │
+                       │                       │                        │                                              │
+                       │                       │                        │                                              │
+                       │                       │                        │                                              │
+                       │                       │                        │                                              │
+                       │                       │                        │                                              │
+                       │                       │                        │ 1 conversa · @bia ontem                      │
  ↺ volta · Reprovado → Fazendo                                          ╰──────────────────────────────────────────────╯
- j k linha   x status / resolver   X cancelar tarefa   r responder   ⏎ abrir conversa   C comentar   Tab quadro   …
+ j k linha   ⏎ abrir   x status / resolver   X cancelar tarefa   C comentar   ␣vp propriedades   ␣vc conversas   …
  PROJETO  P ~/Fluxo.md                                                                                            local

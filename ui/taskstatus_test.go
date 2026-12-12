@@ -22,7 +22,7 @@ func TestProseTaskStatuses(t *testing.T) {
 	for _, l := range strings.Split(out, "\n") {
 		plain = append(plain, []rune(l))
 	}
-	got := mapTasks(plain, md)
+	got := mapTasks(plain, md, nil)
 	var lines []int
 	for _, x := range got {
 		if x >= 0 {

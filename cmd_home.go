@@ -67,8 +67,11 @@ func installHomeServices(mgr *feed.Manager) {
 			}
 			return res, cs, err
 		},
-		ProjectsInfo:   homeProjectsInfo,
-		FlowPolicy:     homeFlowPolicy,
+		ProjectsInfo: homeProjectsInfo,
+		FlowPolicy:   homeFlowPolicy,
+		CommentsHeading: func(bookID, root string) string {
+			return homeSettings(bookID, root).CommentsHeading
+		},
 		ProjectFolders: projectFolderNames,
 		CommentAuthor:  localCommentAuthor,
 		Undo:           homeUndo,
@@ -359,18 +362,22 @@ func homeProjectsInfo(bookID, root string) (int, []ops.IssueStatus, []ops.IssueT
 }
 
 // homeFlowPolicy is the book's issues.flow_policy ("" = free).
-func homeFlowPolicy(bookID, root string) string {
+func homeFlowPolicy(bookID, root string) string { return homeSettings(bookID, root).FlowPolicy }
+
+// homeSettings are a book's projects settings: the local book.yaml, or
+// the server's book settings (zero when unreadable).
+func homeSettings(bookID, root string) projectsSettings {
 	t, err := itemTarget(bookID, root, "", "")
 	if err != nil {
-		return ""
+		return projectsSettings{}
 	}
 	if !t.remote() {
-		return localProjectsSettings(t.root).FlowPolicy
+		return localProjectsSettings(t.root)
 	}
 	if s := remoteProjectsSettings(t); s != nil {
-		return s.FlowPolicy
+		return *s
 	}
-	return ""
+	return projectsSettings{}
 }
 
 // homeUndo reverts a changeset of the screen and answers the id that

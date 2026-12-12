@@ -101,6 +101,10 @@ type notePane struct {
 	// p2 is the projects v2 screen of a `lumi: project` note on a model 2
 	// book (p2_view.go).
 	p2 *p2View
+	// sheet is the note's conversations sheet and nl its quiet lines,
+	// read once per buffer version (note_sheet.go).
+	sheet convSheet
+	nl    paneLines
 }
 
 type layoutNode struct {
@@ -295,6 +299,7 @@ func (m *Model) openNoteIn(note *domain.Note, how string) tea.Cmd {
 	m.viewMode = ViewFullNote
 	m.fullNote = note
 	m.attachProject(p)
+	m.noteOpened(p)
 	m.saveLayout()
 	return cmd
 }
@@ -715,6 +720,7 @@ func (m *Model) restoreLayout(focusPath string) bool {
 				v = m.defaultView(b)
 			}
 			p := &notePane{buf: b, view: v, link: -1, cur: vim.Pos{Line: sp.Line}}
+			m.noteOpened(p)
 			if filepath.ToSlash(sp.Path) == filepath.ToSlash(sl.Focus) && m.ws.focus == nil {
 				m.ws.focus = p
 			}

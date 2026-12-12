@@ -1,0 +1,34 @@
+ ◫ 002  this device ▫
+ ≡ notes  P Fluxo                                                                              project · Issues · Board
+ Fluxo · 4 open
+ Issues  Roadmap   List·Board·Tree
+◐ Fazendo (1)          │◐ Revisão (1)          │● Feito (0)             ╭──────────────────────────────────────────────╮
+◐ WEB-2                │◐ WEB-3                │  empty                 │ WEB-3                                        │
+  Cadastro             │  Sessão               │                        │ Sessão                                       │
+                       │  ↺1 ❝2                │                        │ ◐ Revisão · +1                               │
+                       │├─ ◐ Reprovado (1) ↓ ─…│                        │ → Feito L   → Reprovado J                    │
+                       │◐ WEB-4                │                        │                                              │
+                       │  Token                │                        │                                              │
+                       │                       │                        │                                              │
+                       │                       │                        │                                              │
+                       │                       │                        │                                              │
+                       │                       │                        │                                              │
+                       │                       │                        │                                              │
+                       │                       │                        │                                              │
+                       │                       │                        │                                              │
+                       │                       │                        │ ──────────────────────────────────────────── │
+                       │                       │                        │ Conversations                                │
+                       │                       │                        │ @ana Movi para Revisão.      ↳ 1 · yesterday │
+                       │                       │                        │                                              │
+                       │                       │                        │                                              │
+                       │                       │                        │                                              │
+                       │                       │                        │                                              │
+                       │                       │                        │                                              │
+                       │                       │                        │                                              │
+                       │                       │                        │                                              │
+                       │                       │                        │                                              │
+                       │                       │                        │                                              │
+                       │                       │                        │                                              │
+ ↺ return · Reprovado → Fazendo                                         ╰──────────────────────────────────────────────╯
+ j k thread   ⏎ l open thread   h back to conversations   x resolve / reopen   r reply   C comment   u undo   …
+ PROJECT  P ~/Fluxo.md                                                                                            local

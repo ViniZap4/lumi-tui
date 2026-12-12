@@ -1,4 +1,5 @@
  ≡ notas  ▤ Guide  #docs                                                                    leitura
+      #docs · 1/2
       Field guide
       ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
@@ -24,6 +25,5 @@
       │ func main() { println("hi") }                                                       go
 
       ────────────────────────
-      ¹ The footnote text.
  h j k l cursor   v V ⌃v selecionar   y yy copiar   ⏎ gf seguir link   Tab próximo link   …
- LEITURA  ▤ ~/guide.md · Ln 1 Col 1 · 100%                                                    local
+ LEITURA  ▤ ~/guide.md · Ln 1 Col 1 · 0%                                                      local
