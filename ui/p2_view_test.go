@@ -8,7 +8,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ViniZap4/lumi-spec/go/projnav"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/vinizap/lumi/tui-client/config"
 )
 
 // The projects v2 screen (SPEC-PROJECTS-V2 §6) over a model 2 book, with
@@ -35,6 +37,14 @@ func p2Book(t *testing.T, nIssues int) (Model, *p2Fake, string) {
 	m := newTreeModel(t, dir)
 	m.width, m.height = 100, 30
 	m.cfg.ReduceMotion = true
+	// the remembered views live in the (shared) test config: every book
+	// starts and leaves with none
+	forget := func() {
+		m.cfg.ProjectDisplay = map[string]string{}
+		m.persist(func(c *config.Config) { c.ProjectDisplay = map[string]string{} })
+	}
+	forget()
+	t.Cleanup(forget)
 	return m, f, dir
 }
 
@@ -93,11 +103,16 @@ func TestP2OpensListAndLoads(t *testing.T) {
 	if !v.loaded || len(v.rows) != 4 {
 		t.Fatalf("loaded=%v rows=%d err=%q", v.loaded, len(v.rows), v.err)
 	}
+	if v.viewID() != projnav.ViewBoard {
+		t.Fatalf("opened on %s, want Quadro (the default)", v.viewID())
+	}
 	if m.legendContext() != CtxProject {
 		t.Fatalf("legend context %v", m.legendContext())
 	}
+	m = keys(t, m, "2")
+	m = p2Settle(t, m, nil)
 	out := stripAnsi(m.View())
-	for _, want := range []string{"Issues", "Roadmap", "Lista", "Quadro", "Árvore", "WEB-1", "Tarefa 3"} {
+	for _, want := range []string{"1 Quadro", "2 Lista", "3 Árvore", "4 Ciclo", "5 Roadmap", "6 Relatórios", "4 abertas", "+ Nova", "/ filtrar", "WEB-1", "Tarefa 3"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("view lacks %q:\n%s", want, out)
 		}
@@ -109,28 +124,26 @@ func TestP2DisplaysAndPersist(t *testing.T) {
 	m, _, _ := p2Book(t, 4)
 	m = p2Open(t, m, "App")
 	v := m.ws.focus.p2
-	m = keys(t, m, "v")
 	if v.display != p2Board {
-		t.Fatalf("v → %d", v.display)
+		t.Fatalf("opened on display %d", v.display)
 	}
-	m = p2Settle(t, m, nil)
 	out := stripAnsi(m.View())
 	if !strings.Contains(out, "│") {
 		t.Fatalf("board has no columns:\n%s", out)
 	}
 	golden(t, "p2-board-100x30", m.View())
-	if m.cfg.ProjectDisplayFor(v.displayKey()) != "board" {
-		t.Fatalf("display not remembered: %q", m.cfg.ProjectDisplayFor(v.displayKey()))
-	}
-	m = keys(t, m, "v")
+	m = keys(t, m, "3")
 	m = p2Settle(t, m, nil)
 	if v.display != p2Tree {
-		t.Fatalf("second v → %d", v.display)
+		t.Fatalf("3 → %d", v.display)
+	}
+	if m.cfg.ProjectDisplayFor(v.displayKey()) != "tree" {
+		t.Fatalf("view not remembered: %q", m.cfg.ProjectDisplayFor(v.displayKey()))
 	}
 	golden(t, "p2-tree-100x30", m.View())
-	m = keys(t, m, "1")
+	m = keys(t, m, "2")
 	if v.display != p2List {
-		t.Fatalf("1 → %d", v.display)
+		t.Fatalf("2 → %d", v.display)
 	}
 }
 
@@ -138,7 +151,7 @@ func TestP2DisplaysAndPersist(t *testing.T) {
 func TestP2BoardScrollFollowsFocus(t *testing.T) {
 	m, _, _ := p2Book(t, 40)
 	m = p2Open(t, m, "App")
-	m = keys(t, m, "2")
+	m = keys(t, m, "1")
 	m = p2Settle(t, m, nil)
 	v := m.ws.focus.p2
 	v.lens = "all"

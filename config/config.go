@@ -8,6 +8,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/ViniZap4/lumi-spec/go/projnav"
 )
 
 type Config struct {
@@ -83,9 +85,10 @@ type Config struct {
 	// (Nerd Font glyphs only when LUMI_NERD_FONT=1, else the built-in
 	// glyphs), "nerd" or "ascii". Each icon takes 2 cells in every mode.
 	Icons string
-	// ProjectDisplay remembers the Issues display (list | board | tree) of
-	// each project on this device (`project_display: book/project=board …`,
-	// SPEC-NAVEGACAO §2); a view preference, never in the project note.
+	// ProjectDisplay remembers the view (board | list | tree | cycle |
+	// roadmap | reports) of each project on this device
+	// (`project_display: book/project=board …`, SPEC-NAVEGACAO-PROJETOS
+	// §2); a view preference, never in the project note.
 	ProjectDisplay map[string]string
 	// PanelProps: the issue panel opens with its properties grid instead
 	// of the quiet line (SPEC-QUADRO-VIVO §11.1; `panel_props: grid`).
@@ -509,7 +512,9 @@ func parseProjectDisplay(v string) map[string]string {
 	out := map[string]string{}
 	for _, f := range strings.Fields(v) {
 		k, d, ok := strings.Cut(f, "=")
-		if ok && (d == "list" || d == "board" || d == "tree") {
+		// the six view ids (SPEC-NAVEGACAO-PROJETOS §2; stored values
+		// list|board|tree|roadmap keep their meaning)
+		if ok && projnav.Digit(projnav.View(d)) > 0 {
 			out[strings.ReplaceAll(k, "%20", " ")] = d
 		}
 	}

@@ -1,7 +1,7 @@
  ◫ 001  este aparelho ▫
- ≡ notas  P App                                                           projeto · Issues · Quadro
- App · 40 abertas
- Issues  Roadmap   Lista·Quadro·Árvore  / status:all
+ ≡ notas  P App                                                                    projeto · Quadro
+ App  1 Quadro  2 Lista  3 Árvore  4 Ciclo  5 Roadmap  6 Relatórios              40 abertas  + Nova
+ /  lente all ×  40 issues
 ○ Backlog (2)           │▲ ○ A fazer (38)        │◐ Fazendo (0)           │◐ Revisão (0)
 ○ WEB-1                 │○ WEB-30                │  vazio                 │  vazio
   Tarefa 1              │  Tarefa 30             │                        │
@@ -26,5 +26,5 @@
                         │○ WEB-40                │                        │
                         │  Tarefa 40             │                        │
                         │                        │                        │
- h l coluna   j k mover   ⏎ o abrir   v exibição   / filtrar   a capturar   x avançar tarefa   …
+ h l coluna   x avançar tarefa   Tab painel   a nova   / filtrar   ? teclas
  PROJETO  P ~/App.md                                                                          local

@@ -3,6 +3,7 @@ package ui
 import (
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -40,6 +41,12 @@ func TestNotaReaderGoldens(t *testing.T) {
 	oldNow := p2Now
 	p2Now = func() time.Time { return time.Date(2026, 12, 11, 22, 0, 0, 0, time.Local) }
 	t.Cleanup(func() { p2Now = oldNow })
+	// the local author is read once per process (localMe): an earlier
+	// test with a fake author must not sign this composer
+	oldAuthor := Services.CommentAuthor
+	Services.CommentAuthor = nil
+	meOnce, meName = sync.Once{}, ""
+	t.Cleanup(func() { Services.CommentAuthor, meOnce, meName = oldAuthor, sync.Once{}, "" })
 	dir := notesVault(t)
 	mustWrite(t, filepath.Join(dir, "conversa.md"), "---\ntitle: Conversa\ntags:\n  - sync\nstatus: doing\ndue: 2020-01-01\n---\n\n# Conversa\n\n- [x] feito\n- [ ] falta\n\n"+
 		"## Comentários\n\n> [!comment] @ana · 2026-12-07 21:02 ^c1\n> Olhem o @bia.\n\n> [!comment] @bia · 2026-12-07 21:20 · re ^c1 ^c2\n> Vi, obrigado.\n")

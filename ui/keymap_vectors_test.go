@@ -49,6 +49,7 @@ type kmExpect struct {
 	Command *string        `json:"command"`
 	Args    map[string]any `json:"args"`
 	Pending string         `json:"pending"`
+	Notice  string         `json:"notice"` // the pt-BR notice of a transitional key
 }
 
 // kmVectors is spec/vectors/keymap.
@@ -72,7 +73,7 @@ func (c kmCase) forTUI() (runs, gating bool) {
 	if len(c.Clients) > 0 && !contains(c.Clients, "tui") {
 		return false, false
 	}
-	if c.Change == "" {
+	if c.Change == "" || kmTUIGates(c) {
 		return true, true
 	}
 	cf := c.ChangesFor
@@ -80,6 +81,34 @@ func (c kmCase) forTUI() (runs, gating bool) {
 		cf = []string{"web", "apple", "tui"}
 	}
 	return true, !contains(cf, "tui")
+}
+
+// kmTUIGatesN1 are the PNAV cases the TUI gates since its N1 (switcher +
+// focus, SPEC-NAVEGACAO-PROJETOS §10) while `changes_for` still lists it:
+// they must pass here now, and drop `tui` from `changes_for` upstream.
+var kmTUIGatesN1 = map[string]bool{
+	"km.projects2.1": true, "km.projects2.2": true, "km.projects2.3": true, "km.projects2.4": true, "km.projects2.5": true, "km.projects2.6": true,
+	"km.projects2.3.board": true, "km.projects2.2j": true, "km.projects2.7j": true, "km.projects2.71j": true,
+	"km.projects2.99999j": true, "km.projects2.board.7l": true,
+	"km.projects2.v.tablist": true, "km.projects2.v.tabboard": true, "km.projects2.v.tabtree": true, "km.projects2.v.tabcycle": true,
+	"km.projects2.v.tabroadmap": true, "km.projects2.v.tabreports": true, "km.projects2.R": true,
+	"km.projects2._Space_Pb": true, "km.projects2._Space_Pc": true, "km.projects2._Space_Pg": true,
+	"km.projects2._Space_Pob": true, "km.projects2._Space_Poc": true, "km.projects2._Space_Pog": true,
+	"km.projects2._3cEsc3e_.selection": true, "km.projects2._3cEsc3e_.selectionPanel": true, "km.projects2._3cEsc3e_.panel": true,
+	"km.projects2._3cEsc3e_.nothing": true, "km.projects2._3cTab3e_.reports": true,
+	"km.projects2.g42": true, "km.projects2.g4_3cEsc3e_j": true, "km.projects2.g4j": true, "km.projects2.g_3cCR3e_": true, "km.projects2.g0": true,
+	"km.projects2._5d_": true, "km.reader._3cSpace3e_Pb.v1": true, "km.projects2._3cSpace3e_vs": true,
+	"km.panel.h": true, "km.panel.l": true, "km.panel.H": true, "km.panel.L": true, "km.panel.v": true, "km.panel.1": true, "km.panel.6": true,
+	"km.panel._5d_c": true, "km.panel.ga.comment": true,
+}
+
+// kmTUIGates: a PNAV case the TUI's N1 gates (the list above, every
+// shell `Space P` case of a v2 book, and the view picker's cases).
+func kmTUIGates(c kmCase) bool {
+	if c.Change != "PNAV" {
+		return false
+	}
+	return kmTUIGatesN1[c.ID] || kmTUIGatesPicker[c.ID] || strings.Contains(c.ID, "._3cSpace3e_P") && strings.HasSuffix(c.ID, ".v2")
 }
 
 func contains(xs []string, s string) bool {
@@ -253,6 +282,7 @@ func kmSetup(t *testing.T, ctx string, state map[string]any) kmFix {
 	t.Helper()
 	t.Setenv("HOME", t.TempDir())
 	a := kmBook(t)
+
 	reg := &books.Registry{}
 	reg.Add(books.Book{ID: "a", Name: "Alpha", Kind: books.KindLocal, Path: a})
 	for i := 1; i < 9; i++ {
@@ -268,6 +298,10 @@ func kmSetup(t *testing.T, ctx string, state map[string]any) kmFix {
 		{BookID: "a", Book: "Alpha", Root: a, Note: "two.md", Kind: "task", Title: "outra", Date: "2026-12-02", Due: "2026-12-02", Addr: map[string]any{"h": "t2", "n": 0}},
 	})
 	ops := pinItemOps(t)
+	if pm, _ := state["projects_model"].(float64); pm == 2 && ctx != "projects2" && ctx != "panel" && ctx != "comments" && ctx != "picker" {
+		// a v2 book: its projects and issues, the ops planners behind Services
+		kmSetupP2(t, Model{}, a)
+	}
 	_ = recents.Opened(recents.Entry{BookID: "a", Book: "Alpha", Root: a, Path: "two.md", Title: "Two", At: time.Now()})
 	fx := kmFix{books: append([]books.Book(nil), reg.Books...), root: a, calls: calls, ops: ops}
 	if ctx == "home" {
@@ -379,6 +413,18 @@ func kmSetup(t *testing.T, ctx string, state map[string]any) kmFix {
 		if m.ws == nil || m.ws.focus == nil || m.ws.focus.p2 == nil {
 			fx.skip = fmt.Sprintf("the project note did not open the v2 screen (items=%d dir=%s ctx=%s)", len(m.items), filepath.Base(m.currentDir), kmContextOf(m))
 		}
+	case "picker":
+		// the view picker (`v`), the first picker the TUI ships (N1)
+		m = kmSetupP2(t, m, a)
+		for i := 0; i < 20 && len(m.items) < 9; i++ {
+			m = kmSettle(m, m.loadItems)
+		}
+		open("Zproj")
+		m = kmFinishP2(m, map[string]any{"tab": "list"})
+		m = kmKeys(m, "v")
+		if q, _ := state["query"].(bool); q {
+			m = kmKeys(m, "a")
+		}
 	case "panel", "comments":
 		m = kmSetupP2(t, m, a)
 		for i := 0; i < 20 && len(m.items) < 9; i++ {
@@ -448,6 +494,8 @@ func kmToTask(t *testing.T, m Model) Model {
 // kmContextOf names where m is in the vectors' terms.
 func kmContextOf(m Model) string {
 	switch {
+	case m.popup != nil && m.popup.picker:
+		return "picker"
 	case m.showPalette:
 		return "palette"
 	case m.viewMode == ViewConfig:
@@ -560,6 +608,9 @@ type kmSnap struct {
 	sheet, composing, grid bool
 	sthread, reply         string
 	scur                   int
+	// the picker (SPEC-NAVEGACAO-PROJETOS §6.4)
+	popCur   int
+	popQuery string
 }
 
 func kmSnapshot(m Model) kmSnap {
@@ -571,6 +622,9 @@ func kmSnapshot(m Model) kmSnap {
 		status: m.statusMsg, paletteCursor: m.paletteCursor, acct: m.acct != nil, solo: m.solo != nil}
 	if p := m.fsPick; p != nil {
 		s.fs = fmt.Sprint(true, p.line, p.tone, p.icon, p.inherit)
+	}
+	if p := m.popup; p != nil {
+		s.popCur, s.popQuery = p.cur, p.query
 	}
 	if m.nav != nil && m.nav.win != nil && (m.viewMode == ViewStart || m.viewMode == ViewConfig) {
 		s.navCur, s.navLen = m.nav.win.cur, len(m.nav.win.entries)
@@ -689,6 +743,9 @@ func kmCheck(c kmCase, fx kmFix, b kmSnap, a Model) (bool, string) {
 		if b.ctx == "palette" {
 			as.paletteQuery = b.paletteQuery
 		}
+		if b.ctx == "picker" {
+			as.popQuery = b.popQuery // text in the query
+		}
 		if b.ctx == "editor.normal" {
 			// unbound for lumi: the key stays vim's (km.editor.normal.C.nota)
 			as.text, as.edLine, as.ctx = b.text, b.edLine, b.ctx
@@ -701,6 +758,14 @@ func kmCheck(c kmCase, fx kmFix, b kmSnap, a Model) (bool, string) {
 	cmd := *e.Command
 	if b.ctx == "folderstyle" {
 		if chk, ok := kmFsChecks[cmd]; ok {
+			if why := chk(c, fx, b, as, a); why != "" {
+				return false, why
+			}
+			return true, ""
+		}
+	}
+	if b.ctx == "picker" {
+		if chk, ok := kmPickerChecks[cmd]; ok {
 			if why := chk(c, fx, b, as, a); why != "" {
 				return false, why
 			}
@@ -880,6 +945,9 @@ var kmChecks = map[string]kmCheckFn{
 		return want(strings.Contains(strings.Join(*fx.calls, ","), "daily") || a.note != b.note, "no daily.open")
 	},
 	"project.open": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		if pm, _ := c.State["projects_model"].(float64); pm == 2 {
+			return kmP2OpenCheck(c, fx, b, a, m)
+		}
 		if m.ws == nil || m.ws.focus == nil || m.ws.focus.proj == nil {
 			// the fixture book's only project lives in proj/: a toast
 			// asks to pick or open one when none is in view

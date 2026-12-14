@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/ViniZap4/lumi-spec/go/ops"
+	"github.com/ViniZap4/lumi-spec/go/projnav"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/vinizap/lumi/tui-client/config"
 	"github.com/vinizap/lumi/tui-client/filesystem"
@@ -27,8 +28,19 @@ func (v *p2View) opFn() p2Op {
 	}
 }
 
-// updateP2Pane routes a key to the focused pane's project screen.
+// updateP2Pane routes a key to the focused pane's project screen; a key
+// that moved the cursor makes it the person's cursor issue (§2).
 func (m Model) updateP2Pane(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	v := m.ws.focus.p2
+	before := v.focus
+	mm, cmd := m.updateP2Key(msg)
+	if v.focus != before && v.focus != "" {
+		v.shared = v.focus
+	}
+	return mm, cmd
+}
+
+func (m Model) updateP2Key(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	key := msg.String()
 	v := m.ws.focus.p2
 	if m.notePrefix != "" && v.prefix == "" {
@@ -65,8 +77,35 @@ func (m Model) p2Key(v *p2View, key string) (Model, tea.Cmd, bool) {
 		return mm, cmd, true
 	}
 	if v.panel.open && v.panel.focus && v.tab == p2TabIssues && v.prefix == "" {
+		// SPEC-NAVEGACAO-PROJETOS §3.1: the focused zone owns its keys; a
+		// key the panel does not bind is refused there, never passed on
+		// to the board behind it (a refused prefix takes its next key)
+		if pre := v.swallow; pre != "" {
+			v.swallow = ""
+			if pre == "g" && p2ShellG[key] {
+				// the shell's g layer (g b, g s) is not the board's: it passes
+				m.notePrefix = "g"
+				if mm, cmd, ok := m.commonNoteKey(key); ok {
+					return mm, cmd, true
+				}
+				m.notePrefix = ""
+			}
+			m.p2Refuse(v, i18n.T(i18n.PnavPanelRefuse, pre+" "+keyGlyph(key)))
+			return m, nil, true
+		}
 		if mm, cmd, ok := m.p2PanelKey(v, key); ok {
 			return mm, cmd, true
+		}
+		if key == "g" {
+			v.swallow = "g" // pending: g b / g s go to the shell, g a and the rest refuse
+			return m, nil, true
+		}
+		if !p2PanelPass[key] {
+			if p2PanelPrefix[key] {
+				v.swallow = key
+			}
+			m.p2Refuse(v, i18n.T(i18n.PnavPanelRefuse, keyGlyph(key)))
+			return m, nil, true
 		}
 	}
 	if pm := v.confirmMove; pm != nil {
@@ -88,54 +127,10 @@ func (m Model) p2Key(v *p2View, key string) (Model, tea.Cmd, bool) {
 		return m, nil, true
 	}
 	if v.prefix != "" {
-		pre := v.prefix
-		v.prefix = ""
-		switch pre + key {
-		case "gg":
-			v.count = ""
-			v.focusEnd(false)
-			return m, nil, true
-		case "gS":
-			mm, cmd := m.p2StatusPick(v)
-			return mm, cmd, true
-		case "gt":
-			mm, cmd := m.p2Advance(v)
-			return mm, cmd, true
-		case "]v", "[v":
-			d := 1
-			if pre == "[" {
-				d = -1
-			}
-			mm, cmd := m.p2Step(v, d)
-			return mm, cmd, true
-		case "dd":
-			if len(v.selection()) == 0 {
-				return m, nil, true
-			}
-			v.confirm = true
-			m.statusMsg = i18n.N(i18n.P2CancelConfirm, len(v.selection()))
-			return m, nil, true
-		case "yy":
-			mm, cmd := m.p2Yank(v)
-			return mm, cmd, true
-		case "zo", "zc", "za":
-			v.fold(key)
-			return m, nil, true
-		case "sb", "sc", "sm", "so", "sn", "sa":
-			mm, cmd := m.p2Lens(v, map[string]string{"b": "backlog", "c": "cycle", "m": "mine", "o": "open", "n": "none", "a": "all"}[key])
-			return mm, cmd, true
-		case "sg":
-			v.group = (v.group + 1) % p2GroupCount
-			m.statusMsg = i18n.T(i18n.P2GroupedBy, v.groupName())
-			return m, nil, true
-		}
-		if pre == "g" {
-			m.notePrefix = "g"
-			mm, cmd, ok := m.commonNoteKey(key)
-			return mm, cmd, ok
-		}
-		return m, nil, true // an unknown second key drops the prefix
+		return m.p2PrefixKey(v, key)
 	}
+	// E12: `1`–`6` pick a view at once in every view; a count starts with
+	// `7`–`9` and later digits (0 included) continue it, capped at 9999
 	if len(key) == 1 && key[0] >= '0' && key[0] <= '9' {
 		if v.count != "" {
 			if len(v.count) < 4 {
@@ -144,10 +139,11 @@ func (m Model) p2Key(v *p2View, key string) (Model, tea.Cmd, bool) {
 			return m, nil, true
 		}
 		switch {
-		case key[0] >= '1' && key[0] <= '4':
-			mm, cmd := m.p2Tab(v, int(key[0]-'1'))
+		case key[0] >= '1' && key[0] <= '6':
+			id, _ := projnav.ByDigit(int(key[0] - '0'))
+			mm, cmd := m.p2SetView(v, id)
 			return mm, cmd, true
-		case key[0] >= '5':
+		case key[0] >= '7':
 			v.count = key
 		}
 		return m, nil, true
@@ -158,9 +154,42 @@ func (m Model) p2Key(v *p2View, key string) (Model, tea.Cmd, bool) {
 		n = max(1, n)
 	}
 	v.count = ""
-	roadmap := v.tab == p2TabRoadmap
-	if roadmap {
+	// the keys every view shares
+	switch key {
+	case "v":
+		m.p2ViewPicker(v)
+		return m, nil, true
+	case "R":
+		// transitional alias of 6 for one release, with its notice
+		mm, cmd := m.p2SetView(v, projnav.ViewReports)
+		mm.statusMsg = i18n.T(i18n.PnavRNotice)
+		return mm, cmd, true
+	case "g", "]", "[":
+		v.prefix = key
+		return m, nil, true
+	case ":":
+		m.showInput, m.inputMode, m.inputValue = true, "p2cmd", ""
+		return m, nil, true
+	case "esc":
+		// §3.3, the ladder: the selection, then the panel, then nothing
+		// (consumed silently; Esc never clears the filter nor leaves)
+		switch {
+		case v.visual:
+			v.visual = false
+		case v.panel.open:
+			v.panel.open, v.panel.focus = false, false
+		}
+		return m, nil, true
+	case "q":
+		m.ws.focus.p2, m.ws.focus.projOff = nil, true
+		m.statusMsg = i18n.T(i18n.ProjViewIs, m.ws.focus.modeLabel())
+		return m, nil, true
+	}
+	switch v.tab {
+	case p2TabRoadmap:
 		return m.p2RoadmapKey(v, key, n)
+	case p2TabCycle, p2TabReports:
+		return m.p2SoonKey(v, key)
 	}
 	switch key {
 	case "j", "down":
@@ -173,25 +202,13 @@ func (m Model) p2Key(v *p2View, key string) (Model, tea.Cmd, bool) {
 		v.moveBy(max(1, m.contentHeight()/2))
 	case "ctrl+u":
 		v.moveBy(-max(1, m.contentHeight()/2))
-	case "h", "left":
-		switch v.display {
-		case p2Board:
-			for i := 0; i < n; i++ {
-				v.moveCol(-1)
-			}
-		case p2Tree:
-			v.fold("zc")
+	case "h", "left", "l", "right":
+		d := 1
+		if key == "h" || key == "left" {
+			d = -1
 		}
-	case "l", "right":
-		switch v.display {
-		case p2Board:
-			for i := 0; i < n; i++ {
-				v.moveCol(1)
-			}
-		case p2Tree:
-			v.fold("zo")
-		}
-	case "g", "]", "[", "d", "y", "z", "s":
+		m.p2Sideways(v, d, n)
+	case "d", "y", "z", "s":
 		v.prefix = key
 	case "/":
 		m.showInput, m.inputMode, m.inputValue = true, "p2filter", v.query
@@ -203,9 +220,6 @@ func (m Model) p2Key(v *p2View, key string) (Model, tea.Cmd, bool) {
 		v.moveWrap(d)
 	case "enter", "o":
 		mm, cmd := m.p2Open(v, key == "o")
-		return mm, cmd, true
-	case "v":
-		mm, cmd := m.p2SetDisplay(v, (v.display+1)%p2DisplayCount)
 		return mm, cmd, true
 	case "x":
 		mm, cmd := m.p2Advance(v)
@@ -275,29 +289,12 @@ func (m Model) p2Key(v *p2View, key string) (Model, tea.Cmd, bool) {
 	case "V":
 		v.visual = !v.visual
 		v.vAnchor = v.focus
-	case "R":
-		v.drawer = !v.drawer
 	case "u":
 		mm, cmd := m.p2Undo(v, false)
 		return mm, cmd, true
 	case "ctrl+r":
 		mm, cmd := m.p2Undo(v, true)
 		return mm, cmd, true
-	case ":":
-		m.showInput, m.inputMode, m.inputValue = true, "p2cmd", ""
-	case "esc":
-		switch {
-		case v.visual:
-			v.visual = false
-		case v.query != "":
-			v.query = ""
-			return m, m.loadP2(v), true
-		case v.panel.open:
-			v.panel.open, v.panel.focus = false, false
-		}
-	case "q":
-		m.ws.focus.p2, m.ws.focus.projOff = nil, true
-		m.statusMsg = i18n.T(i18n.ProjViewIs, m.ws.focus.modeLabel())
 	case "f", "F":
 		if len(v.hintTargets()) == 0 {
 			m.statusMsg = i18n.T(i18n.ProjNothingToOpen)
@@ -308,6 +305,227 @@ func (m Model) p2Key(v *p2View, key string) (Model, tea.Cmd, bool) {
 		return m, nil, false
 	}
 	return m, nil, true
+}
+
+// p2PanelPass are the keys the focused panel leaves to the screen and
+// the shell: the global layer and the verbs on the panel's own issue
+// (SPEC-NAVEGACAO-PROJETOS §3.1). Anything else is refused there.
+var p2PanelPass = map[string]bool{
+	" ": true, "?": true, ",": true, ":": true, "-": true, "/": true, "f": true, "F": true, "u": true, "ctrl+r": true,
+	"e": true, "i": true, "a": true, "A": true, "o": true, "m": true, "t": true, "p": true, "c": true, ">": true, "<": true,
+	"y": true, "q": true, "ctrl+w": true, "ctrl+h": true, "ctrl+j": true, "ctrl+k": true, "ctrl+l": true, "ctrl+c": true,
+	"ctrl+o": true, "shift+tab": true,
+}
+
+// p2ShellG are the shell's `g` chords the focused panel lets through
+// (§3.1: prefixes belong to the shell); `g a` and the board's refuse.
+var p2ShellG = map[string]bool{"b": true, "s": true}
+
+// p2PanelPrefix are the refused keys that start a chord on the board: the
+// chord's second key is refused with them (`] c`, `g a`).
+var p2PanelPrefix = map[string]bool{"]": true, "[": true, "s": true, "z": true, "d": true}
+
+// p2Refuse is a key the focused zone refuses (§3.1, §3.2 edges): consumed,
+// with a margin notice (the terminal has no shake; the notice is the
+// Reduce Motion form of it).
+func (m *Model) p2Refuse(v *p2View, notice string) {
+	v.refused++
+	m.statusMsg = notice
+}
+
+// p2Sideways is h / l: Quadro columns, Árvore folds; the first and last
+// column and a Lista root refuse with their notice.
+func (m *Model) p2Sideways(v *p2View, d, n int) {
+	switch v.display {
+	case p2Board:
+		l := v.layout()
+		from, _ := v.focusColumn(l)
+		for i := 0; i < n; i++ {
+			v.moveCol(d)
+		}
+		if to, _ := v.focusColumn(v.layout()); to == from && from >= 0 {
+			m.p2Refuse(v, i18n.T(map[bool]i18n.Key{true: i18n.PnavFirstColumn, false: i18n.PnavLastColumn}[d < 0]))
+		}
+	case p2Tree:
+		v.fold(map[bool]string{true: "zc", false: "zo"}[d < 0])
+	default:
+		if d < 0 {
+			m.p2Refuse(v, i18n.T(i18n.PnavTopLevel))
+		}
+	}
+}
+
+// p2PrefixKey is the second key of a chord (`g`, `]`, `[`, `d`, `y`, `z`,
+// `s`) and the `g`-digits machine (§6.3, D4): after `g` a digit 1–9
+// starts a cycle number, `Enter` jumps, `Esc` drops it and any other key
+// drops it and is handled alone. An unknown second key drops the prefix
+// and is handled alone (§3.1: prefixes belong to the shell).
+func (m Model) p2PrefixKey(v *p2View, key string) (Model, tea.Cmd, bool) {
+	pre := v.prefix
+	if pre == "g" || len(v.gkeys) > 0 {
+		seq := v.gkeys
+		if len(seq) == 0 {
+			seq = []string{"g"}
+		}
+		res := projnav.GotoKeys(append(append([]string(nil), seq...), vimKeyName(key)))
+		switch res.Result {
+		case "pending":
+			v.gkeys, v.prefix = append(seq, vimKeyName(key)), res.Text
+			return m, nil, true
+		case "goto":
+			v.gkeys, v.prefix = nil, ""
+			mm, cmd := m.p2CycleSoon(v)
+			return mm, cmd, true
+		case "cancel":
+			v.gkeys, v.prefix = nil, ""
+			return m, nil, true
+		case "drop":
+			v.gkeys, v.prefix = nil, ""
+			return m.p2Key(v, key)
+		}
+		v.gkeys = nil
+	}
+	v.prefix = ""
+	switch pre + key {
+	case "gg":
+		v.count = ""
+		if v.tab == p2TabRoadmap {
+			v.rcur = 0
+		} else {
+			v.focusEnd(false)
+		}
+		return m, nil, true
+	case "ga", "[c", "]c", "[C", "]C":
+		// the sprint ruler and cycle.active are N3: Ciclo answers in place
+		mm, cmd := m.p2CycleSoon(v)
+		return mm, cmd, true
+	case "]v", "[v":
+		d := 1
+		if pre == "[" {
+			d = -1
+		}
+		mm, cmd := m.p2SetView(v, projnav.StepView(v.viewID(), d))
+		return mm, cmd, true
+	}
+	if v.tab == p2TabIssues {
+		switch pre + key {
+		case "gS":
+			mm, cmd := m.p2StatusPick(v)
+			return mm, cmd, true
+		case "gt":
+			mm, cmd := m.p2Advance(v)
+			return mm, cmd, true
+		case "dd":
+			if len(v.selection()) == 0 {
+				return m, nil, true
+			}
+			v.confirm = true
+			m.statusMsg = i18n.N(i18n.P2CancelConfirm, len(v.selection()))
+			return m, nil, true
+		case "yy":
+			mm, cmd := m.p2Yank(v)
+			return mm, cmd, true
+		case "zo", "zc", "za":
+			v.fold(key)
+			return m, nil, true
+		case "sb", "sc", "sm", "so", "sn", "sa":
+			mm, cmd := m.p2Lens(v, map[string]string{"b": "backlog", "c": "cycle", "m": "mine", "o": "open", "n": "none", "a": "all"}[key])
+			return mm, cmd, true
+		case "sg":
+			v.group = (v.group + 1) % p2GroupCount
+			m.statusMsg = i18n.T(i18n.P2GroupedBy, v.groupName())
+			return m, nil, true
+		}
+	}
+	if pre == "g" {
+		// the shell's g layer (g b, g s)
+		m.notePrefix = "g"
+		if mm, cmd, ok := m.commonNoteKey(key); ok {
+			return mm, cmd, true
+		}
+		m.notePrefix = ""
+	}
+	if key == "esc" {
+		return m, nil, true // Esc only drops the chord
+	}
+	return m.p2Key(v, key)
+}
+
+// vimKeyName is a Bubbletea key in the vectors' Vim notation.
+func vimKeyName(key string) string {
+	switch key {
+	case "enter":
+		return "<CR>"
+	case "esc":
+		return "<Esc>"
+	case " ":
+		return "<Space>"
+	case "tab":
+		return "<Tab>"
+	}
+	return key
+}
+
+// p2CycleSoon answers a cycle key before Ciclo lands (N3): the notice,
+// in place (never a toast).
+func (m Model) p2CycleSoon(v *p2View) (Model, tea.Cmd) {
+	m.statusMsg = i18n.T(i18n.PnavSoon, p2ViewLabel(projnav.ViewCycle))
+	return m, nil
+}
+
+// p2SoonKey is a key on a view that is not built yet (Ciclo, Relatórios):
+// the shared keys above still work, Tab has no issue to open and the rest
+// goes to the shell.
+func (m Model) p2SoonKey(v *p2View, key string) (Model, tea.Cmd, bool) {
+	switch key {
+	case "tab", "shift+tab":
+		// Relatórios has no issue; Ciclo has one once it lands (N3): until
+		// then its body has no cursor, so Tab says the view is coming
+		notice := i18n.T(i18n.PnavNoIssueHere)
+		if v.tab == p2TabCycle {
+			notice = i18n.T(i18n.PnavSoon, p2ViewLabel(projnav.ViewCycle))
+		}
+		m.p2Refuse(v, notice)
+		return m, nil, true
+	case "/":
+		m.showInput, m.inputMode, m.inputValue = true, "p2filter", v.query
+		if v.tab == p2TabReports {
+			m.statusMsg = i18n.T(i18n.PnavFilterNoRep)
+		}
+		return m, nil, true
+	}
+	if p2SoonPass[key] {
+		return m, nil, false
+	}
+	return m, nil, true // the body has nothing to act on: consumed quietly
+}
+
+// p2SoonPass are the shell keys an "em breve" body leaves to the host.
+var p2SoonPass = map[string]bool{" ": true, "?": true, ",": true, "-": true, "f": true, "F": true, "ctrl+w": true,
+	"ctrl+h": true, "ctrl+j": true, "ctrl+k": true, "ctrl+l": true, "ctrl+c": true, "ctrl+o": true}
+
+// p2ViewPicker is `v`: the six views with their digits, then Visão geral
+// (context `picker`; the digit picks at once).
+func (m *Model) p2ViewPicker(v *p2View) {
+	pop := &popup{title: i18n.T(i18n.PnavPickerTitle), picker: true}
+	for i, id := range projnav.Views {
+		pop.items = append(pop.items, popItem{key: strconv.Itoa(i + 1), label: p2ViewLabel(id), value: string(id)})
+		if id == v.viewID() {
+			pop.cur = i
+		}
+	}
+	pop.items = append(pop.items, popItem{label: i18n.T(i18n.PnavViewOverview), value: "overview"})
+	pop.run = func(m Model, it popItem, _ string) (tea.Model, tea.Cmd) {
+		p := m.focusedP2()
+		if p == nil {
+			return m, nil
+		}
+		if it.value == "overview" {
+			return m.openProject2("overview", false)
+		}
+		return m.p2SetView(p, projnav.View(it.value))
+	}
+	m.openPopup(pop)
 }
 
 // moveWrap is n / N: the next / previous row, wrapping.
@@ -362,47 +580,37 @@ func (v *p2View) groupName() string {
 	return i18n.T([]i18n.Key{i18n.P2GroupStatus, i18n.P2GroupFlat, i18n.P2GroupProject, i18n.P2GroupType, i18n.P2GroupCycle}[v.group])
 }
 
-// --- tabs and displays -----------------------------------------------------------
+// --- views ------------------------------------------------------------------------
 
-// p2Tab is `1`…`4`: Lista, Quadro, Árvore, Roadmap.
-func (m Model) p2Tab(v *p2View, i int) (Model, tea.Cmd) {
-	if i == 3 {
-		return m.p2SetTab(v, p2TabRoadmap, v.display)
-	}
-	return m.p2SetTab(v, p2TabIssues, i)
-}
-
-// p2Step is `]v` / `[v`: the next / previous of the four views.
-func (m Model) p2Step(v *p2View, d int) (Model, tea.Cmd) {
-	cur := v.display
-	if v.tab == p2TabRoadmap {
-		cur = 3
-	}
-	return m.p2Tab(v, (cur+d+4)%4)
-}
-
-func (m Model) p2SetDisplay(v *p2View, d int) (Model, tea.Cmd) {
-	return m.p2SetTab(v, p2TabIssues, d)
-}
-
-func (m Model) p2SetTab(v *p2View, tab, display int) (Model, tea.Cmd) {
+// p2SetView switches the screen to view id (SPEC-NAVEGACAO-PROJETOS §2):
+// the cursor issue, filter, lens, grouping and the open panel survive;
+// the view is remembered per project on this device and the pane's
+// history entry is updated, never pushed (§5). Ciclo and Relatórios show
+// their "em breve" body until N3.
+func (m Model) p2SetView(v *p2View, id projnav.View) (Model, tea.Cmd) {
+	tab, display := p2TabOf(id, v.display)
 	if tab == v.tab && display == v.display {
 		return m, nil
 	}
-	treeChanged := (display == p2Tree) != (v.display == p2Tree)
 	v.tab, v.display, v.visual = tab, display, false
-	if tab == p2TabIssues {
-		key, id := v.displayKey(), p2DisplayIDs[display]
-		if m.cfg != nil {
-			m.cfg.SetProjectDisplay(key, id)
-		}
-		m.persist(func(c *config.Config) { c.SetProjectDisplay(key, id) })
-		m.statusMsg = i18n.T(i18n.P2IssuesDisplay, i18n.T([]i18n.Key{i18n.P2DisplayList, i18n.P2DisplayBoard, i18n.P2DisplayTree}[display]))
+	if tab != p2TabIssues {
+		v.panel.focus = false // no panel there: the body keeps the keys
 	}
-	if tab == p2TabIssues && !treeChanged && v.loaded && v.roadmap == nil {
-		return m, nil // the same rows, another arrangement
+	key, s := v.displayKey(), string(id)
+	if m.cfg != nil {
+		m.cfg.SetProjectDisplay(key, s)
 	}
-	return m, m.loadP2(v)
+	m.persist(func(c *config.Config) { c.SetProjectDisplay(key, s) })
+	switch {
+	case tab == p2TabRoadmap:
+		return m, m.loadP2(v)
+	case tab != p2TabIssues:
+		return m, nil // the issue rows stay for the way back
+	case !v.loaded || v.shape != map[bool]string{true: "tree", false: "flat"}[display == p2Tree]:
+		return m, m.loadP2(v)
+	}
+	v.fixFocus()
+	return m, nil // the same rows, another arrangement
 }
 
 func (m Model) p2Lens(v *p2View, lens string) (Model, tea.Cmd) {
@@ -848,6 +1056,22 @@ func firstNonEmptyStr(xs ...string) string {
 
 // p2Command is `:`: `filter <q>`, `display list|board|tree`, `issue new <line>`.
 func (m Model) p2Command(v *p2View, line string) (tea.Model, tea.Cmd) {
+	// the shared command words (§6.3, §8): :ciclo / :cycle, :nota / :note,
+	// :regras / :rules, :adotar / :adopt
+	if c, ok := projnav.ParseCommand(line); ok {
+		switch c.ID {
+		case "project.note":
+			return m.p2NoteSource()
+		case "project.tab":
+			return m.p2SetView(v, projnav.ViewCycle)
+		}
+		mm, cmd := m.p2CycleSoon(v)
+		if c.ID == "project.rules" || c.ID == "project.adopt" {
+			word, _, _ := strings.Cut(strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), ":")), " ")
+			mm.statusMsg = i18n.T(i18n.PnavSoon, ":"+word)
+		}
+		return mm, cmd
+	}
 	word, rest, _ := strings.Cut(line, " ")
 	rest = strings.TrimSpace(rest)
 	switch strings.ToLower(word) {
@@ -856,10 +1080,10 @@ func (m Model) p2Command(v *p2View, line string) (tea.Model, tea.Cmd) {
 		return m, m.loadP2(v)
 	case "display", "exibir", "lista", "quadro", "arvore", "árvore", "board", "tree", "list":
 		name := strings.ToLower(firstNonEmptyStr(rest, word))
-		for i, alias := range [][]string{{"list", "lista"}, {"board", "quadro"}, {"tree", "arvore", "árvore"}} {
+		for id, alias := range map[projnav.View][]string{projnav.ViewList: {"list", "lista"}, projnav.ViewBoard: {"board", "quadro"}, projnav.ViewTree: {"tree", "arvore", "árvore"}} {
 			for _, a := range alias {
 				if name == a {
-					return m.p2SetDisplay(v, i)
+					return m.p2SetView(v, id)
 				}
 			}
 		}
@@ -870,6 +1094,19 @@ func (m Model) p2Command(v *p2View, line string) (tea.Model, tea.Cmd) {
 		}
 	}
 	m.statusMsg = i18n.T(i18n.CoreUnknownCommand, line)
+	return m, nil
+}
+
+// p2NoteSource is `Space v s` / `:nota`: the project note's source in the
+// pane (the screen steps aside; q in the note's reader brings it back
+// through the project keys as before).
+func (m Model) p2NoteSource() (Model, tea.Cmd) {
+	if m.ws == nil || m.ws.focus == nil || m.ws.focus.p2 == nil {
+		return m, nil
+	}
+	p := m.ws.focus
+	p.p2, p.projOff = nil, true
+	m.setView(p, viewSource)
 	return m, nil
 }
 
@@ -1075,9 +1312,6 @@ func (m Model) openProject2(view string, split bool) (tea.Model, tea.Cmd) {
 	pop.run = func(m Model, it popItem, _ string) (tea.Model, tea.Cmd) {
 		for _, pr := range list {
 			if pr.Path == it.value {
-				if view == "pick" {
-					return m.showP2(pr, "list", split)
-				}
 				return m.showP2(pr, view, split)
 			}
 		}
@@ -1108,8 +1342,21 @@ func (m Model) p2Projects() ([]p2Project, error) {
 	return l.Projects, nil
 }
 
-// showP2 opens project pr in the focused pane (or beside) at view.
+// showP2 opens project pr in the focused pane (or beside) at view: a
+// view id, "pick" / "overview" for the remembered view (else Quadro,
+// Lista for the overview). Opening the project the pane already shows is
+// a view change, not a navigation: the rest and the panel stay (§5).
 func (m Model) showP2(pr p2Project, view string, split bool) (tea.Model, tea.Cmd) {
+	id, explicit := projnav.Parse(view, "")
+	if cur := m.focusedP2(); cur != nil && !split && cur.projPath == pr.Path && m.viewMode == ViewFullNote {
+		if m.floatExp {
+			m.closeOverlay()
+		}
+		if !explicit {
+			return m, nil
+		}
+		return m.p2SetView(cur, id)
+	}
 	note, err := filesystem.ReadNote(m.absOf(pr.Path))
 	if err != nil || note == nil {
 		return m, m.showToast(i18n.T(i18n.ProjMdNotFound), ToastError, 3*time.Second)
@@ -1136,17 +1383,8 @@ func (m Model) showP2(pr p2Project, view string, split bool) (tea.Model, tea.Cmd
 		}
 	}
 	v := p.p2
-	switch view {
-	case "board":
-		v.tab, v.display = p2TabIssues, p2Board
-	case "tree":
-		v.tab, v.display = p2TabIssues, p2Tree
-	case "roadmap":
-		v.tab = p2TabRoadmap
-	case "backlog":
-		v.tab, v.display, v.lens = p2TabIssues, p2List, "backlog"
-	default:
-		v.tab, v.display = p2TabIssues, p2List
+	if explicit {
+		v.tab, v.display = p2TabOf(id, v.display)
 	}
 	return m, tea.Batch(cmd, m.loadP2(v), m.shapeCmd())
 }

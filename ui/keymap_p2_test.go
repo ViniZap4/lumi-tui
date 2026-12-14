@@ -7,6 +7,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/ViniZap4/lumi-spec/go/projnav"
+	tea "github.com/charmbracelet/bubbletea"
 )
 
 // The keymap vectors' projects2 context (SPEC-KEYMAP §4.9–§4.10) over a
@@ -16,20 +19,22 @@ type kmP2Snap struct {
 	tab, display, idx, rows        int
 	lens, status, query            string
 	group                          int
-	visual, drawer, confirm, hints bool
+	visual, confirm, hints         bool
 	undo, redo, rcur, zoom, folded int
 	prefix                         string
-	panel                          bool
+	panel, panelFocus              bool
+	refused                        int
+	focus                          string
 }
 
 func kmSnapshotP2(v *p2View) kmP2Snap {
-	s := kmP2Snap{tab: v.tab, display: v.display, lens: v.lens, group: v.group, query: v.query, visual: v.visual, drawer: v.drawer,
+	s := kmP2Snap{tab: v.tab, display: v.display, lens: v.lens, group: v.group, query: v.query, visual: v.visual,
 		confirm: v.confirm, hints: v.hints.on, undo: len(v.undo), redo: len(v.redo), rcur: v.rcur, zoom: v.zoom, folded: len(v.folded),
-		prefix: v.prefix, rows: len(v.rows), panel: v.panel.open}
+		prefix: v.prefix, rows: len(v.rows), panel: v.panel.open, panelFocus: v.panel.focus, refused: v.refused, focus: v.focus}
 	if v.tab == p2TabRoadmap {
 		s.idx = v.rcur
 	}
-	if r, ok := v.cur(); ok && v.tab != p2TabRoadmap {
+	if r, ok := v.cur(); ok {
 		s.status = r.Status
 		l := v.layout()
 		for i, k := range l.order {
@@ -83,20 +88,22 @@ func kmFinishP2(m Model, state map[string]any) Model {
 			m = kmKeys(m, k)
 			m = kmSettle(m, nil)
 		}
+		if sel, _ := state["selection"].(bool); sel {
+			m = kmKeys(m, "V")
+		}
+		if pn, _ := state["panel"].(bool); pn {
+			v.panel.open, v.panel.focus = true, false // open, the body keeps the keys
+		}
 	}
 	return m
 }
 
+// tabKeys are the digits that put the screen on the case's view.
 func tabKeys(state map[string]any) []string {
-	switch state["tab"] {
-	case "list":
-		return []string{"1"}
-	case "board":
-		return []string{"2"}
-	case "tree":
-		return []string{"3"}
-	case "roadmap":
-		return []string{"4"}
+	if id, ok := state["tab"].(string); ok {
+		if d := projnav.Digit(projnav.View(id)); d > 0 {
+			return []string{fmt.Sprint(d)}
+		}
 	}
 	return nil
 }
@@ -108,7 +115,8 @@ func kmP2(m Model) *p2View {
 	return nil
 }
 
-var kmP2Tabs = map[string][2]int{"list": {p2TabIssues, p2List}, "board": {p2TabIssues, p2Board}, "tree": {p2TabIssues, p2Tree}, "roadmap": {p2TabRoadmap, -1}}
+var kmP2Tabs = map[string][2]int{"list": {p2TabIssues, p2List}, "board": {p2TabIssues, p2Board}, "tree": {p2TabIssues, p2Tree},
+	"roadmap": {p2TabRoadmap, -1}, "cycle": {p2TabCycle, -1}, "reports": {p2TabReports, -1}}
 
 var kmP2Checks = map[string]kmCheckFn{
 	"project.tab": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
@@ -116,7 +124,46 @@ var kmP2Checks = map[string]kmCheckFn{
 		if a.p2.tab != w[0] || (w[1] >= 0 && a.p2.display != w[1]) {
 			return fmt.Sprintf("tab/display %d/%d, want %v", a.p2.tab, a.p2.display, w)
 		}
+		if a.p2.focus != b.p2.focus || a.p2.query != b.p2.query || a.p2.lens != b.p2.lens || a.p2.panel != b.p2.panel {
+			return "a view change lost the shared state"
+		}
+		if a.navLen != b.navLen {
+			return fmt.Sprintf("a view change pushed a history entry (%d → %d)", b.navLen, a.navLen)
+		}
+		if n := c.expect.Notice; n != "" && m.statusMsg != n {
+			return fmt.Sprintf("notice %q, want %q", m.statusMsg, n)
+		}
 		return ""
+	},
+	"project.views": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		if m.popup == nil || !m.popup.picker || len(m.popup.items) != 7 {
+			return "no view picker"
+		}
+		cur := m.popup.items[m.popup.cur].value
+		return want(cur == string(kmP2(m).viewID()), "the picker opened on %q", cur)
+	},
+	// SPEC-NAVEGACAO-PROJETOS §3.1, §3.3: consumed with a notice / silently
+	"refuse": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		if a.p2.refused <= b.p2.refused || m.statusMsg == "" {
+			return "not refused"
+		}
+		a.p2.refused, a.status = b.p2.refused, b.status
+		if d := kmDiff(b, a); d != "" {
+			return "a refused key changed " + d
+		}
+		return ""
+	},
+	"noop": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		if d := kmDiff(b, a); d != "" {
+			return "Esc changed " + d
+		}
+		return want(m.statusMsg == "", "a notice (%q)", m.statusMsg)
+	},
+	"mode.escape": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		return want(b.p2.visual && !a.p2.visual && a.p2.panel == b.p2.panel, "selection %v → %v, panel %v → %v", b.p2.visual, a.p2.visual, b.p2.panel, a.p2.panel)
+	},
+	"project.note": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		return want(kmP2(m) == nil && a.view == viewSource && a.note == b.note, "not the project note's source")
 	},
 	"project.tab.next": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
 		return want(a.p2.tab != b.p2.tab || a.p2.display != b.p2.display, "the view did not change")
@@ -136,8 +183,7 @@ var kmP2Checks = map[string]kmCheckFn{
 	"project.fold": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
 		return want(a.p2.folded != b.p2.folded || argS(c.expect.Args, "op") == "open", "fold unchanged")
 	},
-	"project.select":  func(c kmCase, fx kmFix, b, a kmSnap, m Model) string { return want(a.p2.visual, "not visual") },
-	"project.reports": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string { return want(a.p2.drawer, "no drawer") },
+	"project.select": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string { return want(a.p2.visual, "not visual") },
 	"explorer.filter": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
 		return want(a.input && a.inputMode == "p2filter", "no filter prompt")
 	},
@@ -181,7 +227,7 @@ var kmP2Checks = map[string]kmCheckFn{
 		return want(a.p2.undo == b.p2.undo+1, "thread unchanged")
 	},
 	"panel.close": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
-		return want(!a.p2.panel, "panel still open")
+		return want(!a.p2.panel && a.p2.visual == b.p2.visual, "panel still open")
 	},
 	"panel.focus": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
 		return want(a.ctx != b.ctx, "focus unchanged (%s)", a.ctx)
@@ -223,25 +269,7 @@ var kmP2Checks = map[string]kmCheckFn{
 		}
 		return want(a.note != b.note, "no issue note opened")
 	},
-	"project.open": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
-		v := kmP2(m)
-		if v == nil {
-			return want(a.popup || m.statusMsg != "", "no project screen")
-		}
-		if w := argS(c.expect.Args, "view"); w != "" {
-			t := kmP2Tabs[w]
-			if v.tab != t[0] || (t[1] >= 0 && v.display != t[1]) {
-				return fmt.Sprintf("view %d/%d, want %v", v.tab, v.display, t)
-			}
-		}
-		if l := argS(c.expect.Args, "lens"); l != "" && v.lens != l {
-			return "lens " + v.lens
-		}
-		if argS(c.expect.Args, "split") == "vertical" && a.panes != b.panes+1 {
-			return "not beside"
-		}
-		return ""
-	},
+	"project.open":  kmP2OpenCheck,
 	"project.today": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string { return want(m.statusMsg != "", "no today") },
 	"project.zoom": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
 		return want(a.p2.zoom != b.p2.zoom || m.statusMsg != b.status, "zoom unchanged")
@@ -298,6 +326,39 @@ func kmPanelFixture(t *testing.T, m Model, state map[string]any) Model {
 	return m
 }
 
+// kmP2OpenCheck is project.open on a v2 book (from the screen or from
+// any shell context with projects_model: 2): a project picker answered
+// with its first row, then the screen on the expected view, scope and
+// side.
+func kmP2OpenCheck(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+	if c.expect.Args["pick"] == true {
+		return want(m.popup != nil, "no project picker")
+	}
+	if m.popup != nil {
+		next, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+		m = kmSettle(next.(Model), cmd)
+	}
+	v := kmP2(m)
+	if v == nil {
+		return fmt.Sprintf("no project screen (%q)", m.statusMsg+m.toastMsg)
+	}
+	if w := argS(c.expect.Args, "view"); w != "" {
+		if got := string(v.viewID()); got != w {
+			return fmt.Sprintf("view %s, want %s", got, w)
+		}
+	}
+	if argS(c.expect.Args, "scope") == "all" && !v.overview {
+		return "not the overview"
+	}
+	if l := argS(c.expect.Args, "lens"); l != "" && v.lens != l {
+		return "lens " + v.lens
+	}
+	if argS(c.expect.Args, "split") == "vertical" && len(m.ws.leaves()) != b.panes+1 {
+		return "not beside"
+	}
+	return ""
+}
+
 func kmP2Prompt(mode string) kmCheckFn {
 	return func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
 		return want(a.input && a.inputMode == mode, "no %s prompt (%q)", mode, a.inputMode)
@@ -314,6 +375,8 @@ func kmPrepP2(m Model, cmd string, args map[string]any) Model {
 	switch {
 	case cmd == "cursor.up" || cmd == "cursor.top" || (cmd == "scroll.half" && argN(args, 1) < 0):
 		m = kmKeys(m, "j", "j")
+	case cmd == "cursor.left" && v.display == p2Board && v.tab == p2TabIssues:
+		m = kmKeys(m, "l") // a column with one to its left
 	case cmd == "board.card.move":
 		// the second / first row of the "todo" group (room above, below
 		// and a status before and after)
@@ -369,4 +432,35 @@ func kmWaitFor(c kmCase) func() {
 		return func() { kmDrainWait = old }
 	}
 	return func() {}
+}
+
+// kmTUIGatesPicker are the `picker` cases the view picker gates (N1); the
+// folds (`h`, `l`, `<CR>` on a quarter header) wait for the cycle picker.
+var kmTUIGatesPicker = map[string]bool{
+	"km.picker.j.empty": true, "km.picker.j.query": true, "km.picker.q.query": true, "km.picker._3cC2dj3e_.query": true,
+	"km.picker._3cC2dn3e_.query": true, "km.picker._3cUp3e_.query": true, "km.picker.G.empty": true, "km.picker._3cCR3e_": true,
+	"km.picker._3cEsc3e_.query": true, "km.picker._3cEsc3e_.empty": true, "km.picker._3cBS3e_.query": true, "km.picker.q.empty": true,
+}
+
+// kmPickerChecks map the `picker` context's commands to the popup.
+var kmPickerChecks = map[string]kmCheckFn{
+	"palette.next": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		return want(m.popup != nil && a.popCur != b.popCur && a.popQuery == b.popQuery, "cursor %d → %d", b.popCur, a.popCur)
+	},
+	"palette.prev": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		return want(m.popup != nil && a.popCur != b.popCur && a.popQuery == b.popQuery, "cursor %d → %d", b.popCur, a.popCur)
+	},
+	"cursor.bottom": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		return want(m.popup != nil && a.popCur == len(m.popup.items)-1, "cursor %d", a.popCur)
+	},
+	"palette.run": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		v := kmP2(m)
+		return want(m.popup == nil && v != nil && v.viewID() == projnav.ViewList, "the picked view did not open")
+	},
+	"picker.clear": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		return want(m.popup != nil && b.popQuery != "" && a.popQuery == "", "query %q → %q", b.popQuery, a.popQuery)
+	},
+	"palette.close": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		return want(m.popup == nil && kmP2(m) != nil && a.p2.tab == b.p2.tab && a.p2.display == b.p2.display, "picker still open")
+	},
 }

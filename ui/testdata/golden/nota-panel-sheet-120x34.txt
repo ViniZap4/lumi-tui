@@ -1,7 +1,7 @@
  ◫ 002  este aparelho ▫
- ≡ notas  P Fluxo                                                                             projeto · Issues · Quadro
- Fluxo · 4 abertas
- Issues  Roadmap   Lista·Quadro·Árvore
+ ≡ notas  P Fluxo                                                                                      projeto · Quadro
+ Fluxo  1 Quadro  2 Lista  3 Árvore  4 Ciclo  5 Roadmap  6 Relatórios                                 4 abertas  + Nova
+ / filtrar
 ◐ Fazendo (1)          │◐ Revisão (1)          │● Feito (0)             ╭──────────────────────────────────────────────╮
 ◐ WEB-2                │◐ WEB-3                │  vazio                 │ WEB-3                                        │
   Cadastro             │  Sessão               │                        │ Sessão                                       │

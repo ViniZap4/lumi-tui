@@ -63,7 +63,7 @@ func flowBook(t *testing.T, w, h int) (Model, *p2Fake, string) {
 	t.Cleanup(func() { m.persist(func(c *config.Config) { delete(c.ProjectDisplay, key) }) })
 	// the grid's open state is remembered per device: start closed
 	m.cfg.PanelProps, m.ws.focus.p2.panel.grid = false, false
-	m = keys(t, m, "2")
+	m = keys(t, m, "1") // Quadro (SPEC-NAVEGACAO-PROJETOS §2)
 	m = p2Settle(t, m, m.loadP2(m.ws.focus.p2))
 	return m, f, dir
 }

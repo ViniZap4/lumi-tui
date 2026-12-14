@@ -183,12 +183,7 @@ func (m Model) renderPane(p *notePane, w, h int, origin bool) []string {
 			view += " · " + strings.ToLower(projTabLabel(p.proj.tab))
 		}
 	case p.p2 != nil:
-		view = i18n.T(i18n.CorePaneProject) + " · " + i18n.T(i18n.P2TabIssues)
-		if p.p2.tab == p2TabRoadmap {
-			view = i18n.T(i18n.CorePaneProject) + " · " + i18n.T(i18n.P2TabRoadmap)
-		} else {
-			view += " · " + p2Display(p.p2.display)
-		}
+		view = i18n.T(i18n.CorePaneProject) + " · " + p2ViewLabel(p.p2.viewID())
 	}
 	right := lipgloss.NewStyle().Foreground(t.TextDim).Render(view + " ")
 	if p.buf.note.HadFrontmatter && !p.buf.note.UpdatedAt.IsZero() && w > 60 {

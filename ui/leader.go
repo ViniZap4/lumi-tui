@@ -9,6 +9,8 @@ package ui
 //	Space d a / d c / d h, n d   Agenda / Calendário / today's daily note
 //	Space P p b l s r i g        the project at Projeto / Backlog / Planejar
 //	                             sprint / Sprint / Roadmap / Issues / Relatórios
+//	                             (a v1 book; a v2 book: p k l t c r g b v,
+//	                             SPEC-NAVEGACAO-PROJETOS §2)
 //	Space P o + p…g              the same beside (a vsplit)
 //	Space n p / n s / n m / n e / n i   new project / sprint / milestone /
 //	                             epic / issue (a one-line prompt)
@@ -24,8 +26,9 @@ import (
 // projectLeaderViews maps `Space P x` to a project view.
 var projectLeaderViews = map[string]string{
 	"p": "home", "b": "backlog", "l": "plan", "s": "sprint", "r": "roadmap", "i": "issues", "g": "reports",
-	// projects v2 (SPEC-PROJECTS-V2 §6.1): k Quadro, t Árvore, v the overview
-	"k": "board", "t": "tree", "v": "overview",
+	// projects v2 (SPEC-NAVEGACAO-PROJETOS §2): k Quadro, t Árvore, c Ciclo,
+	// v the overview; on a v2 book l is Lista, b Ciclo and g Relatórios
+	"k": "board", "t": "tree", "c": "cycle", "v": "overview",
 }
 
 // leaderSequences are the `Space …` sequences the palette runs at once.
@@ -42,6 +45,8 @@ var leaderSequences = func() map[string]string {
 		"tc": "task:cancel", "tr": "task:recurrence",
 		// SPEC-QUADRO-VIVO §10.5, §11.1: the conversations sheet, the properties grid
 		"vc": "comment:sheet", "vp": "props:grid",
+		// SPEC-NAVEGACAO-PROJETOS §8: the project note's source
+		"vs": "project:note",
 	}
 	for k, v := range projectLeaderViews {
 		seq["P"+k] = "proj:" + v
@@ -112,6 +117,9 @@ func (m Model) runLeaderCommand(id string) (tea.Model, tea.Cmd, bool) {
 	case id == "comment:sheet":
 		mm, cmd := m.commentSheet(false)
 		return mm, cmd, true
+	case id == "project:note":
+		mm, cmd := m.p2NoteSource()
+		return mm, cmd, true
 	case id == "props:grid":
 		mm, cmd := m.propsGrid()
 		return mm, cmd, true
@@ -135,6 +143,9 @@ func (m Model) runLeaderCommand(id string) (tea.Model, tea.Cmd, bool) {
 		}
 		if view == "board" || view == "tree" || view == "overview" {
 			return m, nil, true // v2 only
+		}
+		if view == "cycle" {
+			view = "sprint" // Space P c on a v1 book: its Sprint, as on the web
 		}
 		plan := view == "plan"
 		if plan {
@@ -221,7 +232,9 @@ func p2LeaderView(view string) string {
 		return "pick"
 	case "plan":
 		return "list"
-	case "backlog", "board", "tree", "roadmap", "overview":
+	case "backlog", "cycle":
+		return "cycle" // D1: planning lives in Ciclo
+	case "board", "tree", "roadmap", "reports", "overview":
 		return view
 	}
 	return "list"

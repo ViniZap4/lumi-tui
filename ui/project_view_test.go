@@ -72,6 +72,11 @@ func TestProjectViewOpensOnProjectNote(t *testing.T) {
 		t.Fatalf("Space P b: %+v", m.ws.focus.proj)
 	}
 	golden(t, "project-backlog-100x30", m.View())
+	// Space P c on a v1 book opens its Sprint, as on the web
+	m = keys(t, m, " ", "P", "c")
+	if p := m.ws.focus.proj; p == nil || p.tab != tabSprint {
+		t.Fatalf("Space P c on v1: %+v", m.ws.focus.proj)
+	}
 	_ = dir
 }
 

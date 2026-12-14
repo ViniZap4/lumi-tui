@@ -56,8 +56,10 @@ func (m *Model) locOf(p *notePane) (histEntry, bool) {
 		return e, true
 	case p.p2 != nil && p.buf != nil:
 		e.kind, e.path = "project2", p.buf.path
+		// SPEC-NAVEGACAO-PROJETOS §5: the key holds no view, so a view
+		// change updates the entry (extra) instead of pushing one
 		e.extra = p.p2.histExtra()
-		e.id = "project2:" + p.buf.path + ":" + p.p2.histID()
+		e.id = "project2:" + p.buf.path
 		e.title = filepath.Base(p.buf.path)
 		return e, true
 	case p.buf != nil:
@@ -281,6 +283,9 @@ func (m Model) navKey(key string) (Model, tea.Cmd, bool) {
 	n := m.ws.nodeOf(p)
 	switch key {
 	case "ctrl+o":
+		if s := m.activeSheet(); s != nil && s.composing {
+			return m, nil, false // every key is text in the comment composer (§3.1)
+		}
 		if p.view != viewReader && p.view != viewBoard && p.view != viewCanvas && p.cal == nil && p.proj == nil && p.p2 == nil {
 			if p.buf == nil || p.buf.eng == nil || p.buf.eng.Mode() != vim.ModeNormal {
 				return m, nil, false // an insert / visual / command mode keeps its keys

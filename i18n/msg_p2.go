@@ -11,10 +11,6 @@ const (
 	P2GroupProject   Key = "p2.group_project"
 	P2GroupType      Key = "p2.group_type"
 	P2GroupCycle     Key = "p2.group_cycle"
-	P2IssuesDisplay  Key = "p2.issues_display"
-	P2DisplayList    Key = "p2.display_list"
-	P2DisplayBoard   Key = "p2.display_board"
-	P2DisplayTree    Key = "p2.display_tree"
 	P2LensIs         Key = "p2.lens_is"
 	P2TypeTitle      Key = "p2.type_title"
 	P2NoCanceled     Key = "p2.no_canceled"
@@ -23,23 +19,15 @@ const (
 	P2Others         Key = "p2.others"
 	P2NoProject      Key = "p2.no_project"
 	P2NoCycle        Key = "p2.no_cycle"
-	P2TabIssues      Key = "p2.tab_issues"
-	P2TabRoadmap     Key = "p2.tab_roadmap"
 	P2Loading        Key = "p2.loading"
 	P2Empty          Key = "p2.empty"
 	P2Count          Key = "p2.count"
 	P2Overview       Key = "p2.overview"
 	P2RoadEmpty      Key = "p2.road_empty"
 	P2RoadToday      Key = "p2.road_today"
-	P2DrawerOpen     Key = "p2.drawer_open"
-	P2DrawerDone     Key = "p2.drawer_done"
-	P2DrawerCanceled Key = "p2.drawer_canceled"
-	P2DrawerEst      Key = "p2.drawer_est"
 	P2Visual         Key = "p2.visual"
-	P2LgDisplay      Key = "p2.lg_display"
 	P2LgLens         Key = "p2.lg_lens"
 	P2LgFold         Key = "p2.lg_fold"
-	P2LgReports      Key = "p2.lg_reports"
 	P2LgColumn       Key = "p2.lg_column"
 	P2LgRank         Key = "p2.lg_rank"
 	P2LgStatusStep   Key = "p2.lg_status_step"
@@ -61,10 +49,6 @@ func init() {
 		P2GroupProject:   {"projeto", "project"},
 		P2GroupType:      {"tipo", "type"},
 		P2GroupCycle:     {"ciclo", "cycle"},
-		P2IssuesDisplay:  {"Issues · %s", "Issues · %s"},
-		P2DisplayList:    {"Lista", "List"},
-		P2DisplayBoard:   {"Quadro", "Board"},
-		P2DisplayTree:    {"Árvore", "Tree"},
 		P2LensIs:         {"lente: %s", "lens: %s"},
 		P2TypeTitle:      {"tipo de %s", "type of %s"},
 		P2NoCanceled:     {"este livro não tem um status cancelado", "this book has no canceled status"},
@@ -73,22 +57,14 @@ func init() {
 		P2Others:         {"Outros", "Others"},
 		P2NoProject:      {"sem projeto", "no project"},
 		P2NoCycle:        {"sem ciclo", "no cycle"},
-		P2TabIssues:      {"Issues", "Issues"},
-		P2TabRoadmap:     {"Roadmap", "Roadmap"},
 		P2Loading:        {"carregando…", "loading…"},
 		P2Empty:          {"nenhuma issue (a captura uma nova)", "no issues (a captures one)"},
 		P2Overview:       {"visão geral", "overview"},
 		P2RoadEmpty:      {"nada com datas ainda", "nothing with dates yet"},
 		P2RoadToday:      {"hoje %s", "today %s"},
-		P2DrawerOpen:     {"abertas", "open"},
-		P2DrawerDone:     {"feitas", "done"},
-		P2DrawerCanceled: {"canceladas", "canceled"},
-		P2DrawerEst:      {"estimativa", "estimate"},
 		P2Visual:         {"VISUAL", "VISUAL"},
-		P2LgDisplay:      {"exibição", "display"},
 		P2LgLens:         {"lentes", "lenses"},
 		P2LgFold:         {"dobrar", "fold"},
-		P2LgReports:      {"relatórios", "reports"},
 		P2LgColumn:       {"coluna", "column"},
 		P2LgRank:         {"ordem", "rank"},
 		P2LgStatusStep:   {"status ←→", "status ←→"},

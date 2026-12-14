@@ -11,6 +11,7 @@ package ui
 import (
 	"strings"
 
+	"github.com/ViniZap4/lumi-spec/go/ops"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/vinizap/lumi/tui-client/i18n"
@@ -38,6 +39,13 @@ type popup struct {
 	// status: the status picker (modifier keys, symbol letters)
 	status bool
 	mod    string
+	// picker: the keymap context `picker` (SPEC-NAVEGACAO-PROJETOS §6.4;
+	// the view picker): a query filters the rows; with it empty j k G q
+	// h l are keys, otherwise text (`/` first types them into an empty
+	// query); Esc clears the query, then closes.
+	picker bool
+	query  string
+	typing bool
 	run    func(m Model, it popItem, mod string) (tea.Model, tea.Cmd)
 }
 
@@ -52,6 +60,9 @@ func (m *Model) openPopup(p *popup) {
 func (m Model) updatePopup(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	p := m.popup
 	key := msg.String()
+	if p.picker {
+		return m.updatePicker(p, msg)
+	}
 	switch key {
 	case "esc", "q", "ctrl+c":
 		m.popup = nil
@@ -93,6 +104,130 @@ func (m Model) updatePopup(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+// shown are the indexes of the rows the picker's query matches (every
+// whitespace-separated token, folded, a substring of the label).
+func (p *popup) shown() []int {
+	var out []int
+	toks := strings.Fields(ops.FoldStatus(p.query))
+	for i, it := range p.items {
+		lab := ops.FoldStatus(it.label)
+		ok := true
+		for _, t := range toks {
+			if !strings.Contains(lab, t) {
+				ok = false
+			}
+		}
+		if ok {
+			out = append(out, i)
+		}
+	}
+	return out
+}
+
+// updatePicker is a key in the `picker` context.
+func (m Model) updatePicker(p *popup, msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	key := msg.String()
+	text := p.query != "" || p.typing
+	shown := p.shown()
+	at := -1
+	for k, i := range shown {
+		if i == p.cur {
+			at = k
+		}
+	}
+	move := func(d int) {
+		if len(shown) == 0 {
+			return
+		}
+		if at < 0 {
+			p.cur = shown[0]
+			return
+		}
+		p.cur = shown[(at+d+len(shown))%len(shown)]
+	}
+	setQuery := func(q string) {
+		p.query = q
+		shown = p.shown()
+		if len(shown) == 0 {
+			return
+		}
+		p.cur = shown[0]
+		for _, i := range shown {
+			if ops.FoldStatus(p.items[i].label) == ops.FoldStatus(strings.TrimSpace(q)) {
+				p.cur = i
+				break
+			}
+		}
+	}
+	switch key {
+	case "ctrl+c":
+		m.popup = nil
+		return m, nil
+	case "esc":
+		if text {
+			p.typing = false
+			setQuery("")
+			return m, nil
+		}
+		m.popup = nil
+		return m, nil
+	case "down", "ctrl+n", "ctrl+j", "tab":
+		move(1)
+		return m, nil
+	case "up", "ctrl+p", "ctrl+k", "shift+tab":
+		move(-1)
+		return m, nil
+	case "enter":
+		if at < 0 {
+			return m, nil
+		}
+		m.popup = nil
+		return p.run(m, p.items[p.cur], p.mod)
+	case "backspace":
+		if r := []rune(p.query); len(r) > 0 {
+			setQuery(string(r[:len(r)-1]))
+		}
+		return m, nil
+	}
+	for _, it := range p.items {
+		if it.key != "" && it.key == key {
+			// a row's digit picks it at once
+			m.popup = nil
+			return p.run(m, it, p.mod)
+		}
+	}
+	if !text {
+		switch key {
+		case "j":
+			move(1)
+			return m, nil
+		case "k":
+			move(-1)
+			return m, nil
+		case "G":
+			if len(shown) > 0 {
+				p.cur = shown[len(shown)-1]
+			}
+			return m, nil
+		case "q":
+			m.popup = nil
+			return m, nil
+		case "h", "l":
+			return m, nil // folds: the view picker has no groups
+		case "/":
+			p.typing = true
+			return m, nil
+		}
+	}
+	if msg.Type == tea.KeyRunes || key == " " {
+		setQuery(p.query + string(msg.Runes))
+		if key == " " {
+			setQuery(p.query + " ")
+		}
+	}
+	return m, nil
+}
+
 // renderPopup is the popover box.
 func (m Model) renderPopup() string {
 	p := m.popup
@@ -105,13 +240,26 @@ func (m Model) renderPopup() string {
 			w = max(w, min(48, lipgloss.Width(l)+2))
 		}
 	}
+	if p.picker {
+		w = max(w, lipgloss.Width(i18n.T(i18n.PnavPickerFoot))+2)
+	}
 	w = min(max(w, lipgloss.Width(p.title)+2, lipgloss.Width(p.note)+2), max(20, m.width-6))
 	var rows []string
 	rows = append(rows, lipgloss.NewStyle().Foreground(t.Primary).Bold(true).Render(p.title))
 	if p.note != "" {
 		rows = append(rows, dim.Render(truncate(p.note, w)))
 	}
+	if p.picker && (p.query != "" || p.typing) {
+		rows = append(rows, lipgloss.NewStyle().Foreground(t.Text).Render(truncate(i18n.T(i18n.PnavPickerQuery, p.query)+"▏", w)))
+	}
+	vis := map[int]bool{}
+	for _, i := range p.shown() {
+		vis[i] = true
+	}
 	for i, it := range p.items {
+		if p.picker && !vis[i] {
+			continue
+		}
 		k := "  "
 		if it.key != "" {
 			k = padRight(keyGlyph(it.key), 2)
@@ -132,6 +280,9 @@ func (m Model) renderPopup() string {
 		rows = append(rows, line)
 	}
 	foot := i18n.T(i18n.CorePopupFoot)
+	if p.picker {
+		foot = i18n.T(i18n.PnavPickerFoot)
+	}
 	if p.status {
 		foot = i18n.T(i18n.CorePopupStatusFoot)
 		if p.mod != "" {

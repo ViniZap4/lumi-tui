@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/ViniZap4/lumi-spec/go/ops"
+	"github.com/ViniZap4/lumi-spec/go/projnav"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/vinizap/lumi/tui-client/i18n"
 	"github.com/vinizap/lumi/tui-client/theme"
@@ -64,53 +65,109 @@ func (v *p2View) toneTypeMark(line, t string) string {
 	return line[:i] + toned(v.typeStyle(t).Tone, mark) + line[i+len(mark):]
 }
 
-func p2Display(i int) string {
-	return i18n.T([]i18n.Key{i18n.P2DisplayList, i18n.P2DisplayBoard, i18n.P2DisplayTree}[i])
-}
+// p2Narrow is the pane width under which the six view labels collapse
+// into one menu chip (SPEC-NAVEGACAO-PROJETOS §2: TUI < 100 columns).
+const p2Narrow = 100
 
-// renderP2 paints the screen in w×h.
-func (m Model) renderP2(v *p2View, w, h int) []string {
+// renderP2Bar is the view bar (§1; never focusable): the project name,
+// the six views with their digits (one "▾ Quadro" chip when narrow), one
+// quiet count and + Nova.
+func (m Model) renderP2Bar(v *p2View, shown []p2Row, w int) string {
 	t := theme.Current
 	dim := lipgloss.NewStyle().Foreground(t.TextDim)
 	on := lipgloss.NewStyle().Foreground(t.Background).Background(accentColor).Reverse(mono).Bold(true)
-	// title line: project · counts
 	name := v.title
 	if v.overview {
-		name = i18n.T(i18n.P2Overview)
+		name = i18n.T(i18n.PnavViewOverview)
 	}
-	count := ""
-	if v.loaded && v.tab == p2TabIssues {
-		count = " · " + i18n.N(i18n.P2Count, countOpen(v.shown()), countOpen(v.shown()))
-	}
-	title := lipgloss.NewStyle().Bold(true).Foreground(t.Primary).Render(" "+name) + dim.Render(count)
-	// tabs, displays and the filter
-	tab := func(label string, active bool) string {
-		if active {
-			return on.Render(" " + label + " ")
-		}
-		return dim.Render(" " + label + " ")
-	}
-	head := tab(i18n.T(i18n.P2TabIssues), v.tab == p2TabIssues) + tab(i18n.T(i18n.P2TabRoadmap), v.tab == p2TabRoadmap)
-	if v.tab == p2TabIssues {
-		var ds []string
-		for i := 0; i < p2DisplayCount; i++ {
-			if i == v.display {
-				ds = append(ds, lipgloss.NewStyle().Foreground(t.Accent).Bold(true).Underline(true).Render(p2Display(i)))
+	left := lipgloss.NewStyle().Bold(true).Foreground(t.Primary).Render(" " + name)
+	cur := v.viewID()
+	if w < p2Narrow {
+		left += "  " + on.Render(" ▾ "+p2ViewLabel(cur)+" ")
+	} else {
+		left += " "
+		for i, id := range projnav.Views {
+			label := fmt.Sprintf(" %d %s ", i+1, p2ViewLabel(id))
+			if id == cur {
+				left += on.Render(label)
 			} else {
-				ds = append(ds, dim.Render(p2Display(i)))
+				left += dim.Render(label)
 			}
 		}
-		head += "  " + strings.Join(ds, dim.Render("·"))
 	}
-	if q := v.effQuery(); q != "" {
-		head += dim.Render("  / ") + lipgloss.NewStyle().Foreground(t.Text).Render(q)
+	right := dim.Render(i18n.T(i18n.PnavNew) + " ")
+	if v.loaded {
+		n := countOpen(shown)
+		right = dim.Render(i18n.N(i18n.P2Count, n, n)+"  ") + right
+	}
+	gap := w - lipgloss.Width(left) - lipgloss.Width(right)
+	if gap < 1 {
+		return truncateToVisualWidth(left, w)
+	}
+	return left + strings.Repeat(" ", gap) + right
+}
+
+// renderP2Filter is the filter line (§1): one quiet "/ filtrar" while the
+// filter, lens and grouping are at their defaults, else the filter text,
+// the lens and grouping chips and the hit count.
+func (m Model) renderP2Filter(v *p2View, shown []p2Row, w int) string {
+	t := theme.Current
+	dim := lipgloss.NewStyle().Foreground(t.TextDim)
+	chip := lipgloss.NewStyle().Foreground(t.Accent)
+	line := ""
+	if v.query == "" && v.lens == "open" && v.group == p2ByStatus {
+		line = dim.Render(" " + i18n.T(i18n.PnavFilterHint))
+	} else {
+		line = dim.Render(" /")
+		if v.query != "" {
+			line += " " + lipgloss.NewStyle().Foreground(t.Text).Render(v.query)
+		}
+		if v.lens != "open" {
+			line += "  " + chip.Render(i18n.T(i18n.PnavLensChip, v.lens))
+		}
+		if v.group != p2ByStatus {
+			line += "  " + chip.Render(i18n.T(i18n.PnavGroupChip, v.groupName()))
+		}
+		if v.loaded {
+			n := 0
+			for _, r := range shown {
+				if !r.Ghost {
+					n++
+				}
+			}
+			line += dim.Render("  " + i18n.N(i18n.PnavHits, n, n))
+		}
+		if v.tab == p2TabReports && v.query != "" {
+			line += dim.Render("  " + i18n.T(i18n.PnavFilterNoRep))
+		}
 	}
 	if v.visual {
-		head += dim.Render("  " + i18n.T(i18n.P2Visual))
+		line += dim.Render("  " + i18n.T(i18n.P2Visual))
 	}
-	lines := []string{truncateToVisualWidth(title, w), truncateToVisualWidth(head, w)}
+	return truncateToVisualWidth(line, w)
+}
+
+// renderP2Soon is the calm body of a view not built yet (§2): one line,
+// centred, ink3; never a toast.
+func renderP2Soon(id projnav.View, w, h int) []string {
+	msg := i18n.T(i18n.PnavSoon, p2ViewLabel(id))
+	out := make([]string, max(1, h))
+	pad := max(0, (w-lipgloss.Width(msg))/2)
+	out[max(0, h/2-1)] = lipgloss.NewStyle().Foreground(theme.Current.TextDim).Render(strings.Repeat(" ", pad) + msg)
+	return out
+}
+
+// renderP2 paints the screen in w×h: the view bar, the filter line, the
+// body (with the panel docked inside this pane, §3.2).
+func (m Model) renderP2(v *p2View, w, h int) []string {
+	t := theme.Current
+	dim := lipgloss.NewStyle().Foreground(t.TextDim)
+	shown := v.shown() // once per frame
+	lines := []string{m.renderP2Bar(v, shown, w), m.renderP2Filter(v, shown, w)}
 	body := max(1, h-len(lines))
 	switch {
+	case v.soon():
+		lines = append(lines, renderP2Soon(v.viewID(), w, body)...)
 	case v.err != "":
 		lines = append(lines, lipgloss.NewStyle().Foreground(t.Warning).Render(" "+truncate(v.err, w-2)))
 	case !v.loaded:
@@ -118,11 +175,6 @@ func (m Model) renderP2(v *p2View, w, h int) []string {
 	case v.tab == p2TabRoadmap:
 		lines = append(lines, m.renderP2Roadmap(v, w, body)...)
 	default:
-		if v.drawer {
-			dr := p2Drawer(v, w)
-			lines = append(lines, dr...)
-			body = max(1, body-len(dr))
-		}
 		bw := w
 		var panel []string
 		if v.panel.open {
@@ -154,32 +206,6 @@ func countOpen(rows []p2Row) int {
 		}
 	}
 	return n
-}
-
-// p2Drawer is the reports drawer (R): counts by category.
-func p2Drawer(v *p2View, w int) []string {
-	t := theme.Current
-	var open, done, canceled int
-	var est float64
-	for _, r := range v.shown() {
-		if r.Ghost {
-			continue
-		}
-		switch r.Category {
-		case "done":
-			done++
-		case "canceled":
-			canceled++
-		default:
-			open++
-			if r.Est != nil {
-				est += *r.Est
-			}
-		}
-	}
-	s := fmt.Sprintf(" %s %d · %s %d · %s %d · %s %s", i18n.T(i18n.P2DrawerOpen), open, i18n.T(i18n.P2DrawerDone), done,
-		i18n.T(i18n.P2DrawerCanceled), canceled, i18n.T(i18n.P2DrawerEst), numStr(est))
-	return []string{lipgloss.NewStyle().Foreground(t.Accent).Render(truncate(s, w))}
 }
 
 func numStr(f float64) string {
@@ -649,29 +675,32 @@ func sideBySide(left, right []string, lw int) []string {
 	return out
 }
 
-// p2Legend is the command legend of the screen.
+// p2Legend is the command legend of the screen: at most the view's five
+// most used keys plus `? teclas` (SPEC-NAVEGACAO-PROJETOS §1); "g42"
+// while a cycle number is pending.
 func p2Legend(v *p2View) []LegendItem {
-	if v.tab == p2TabRoadmap {
-		return []LegendItem{{"j k", i18n.LgRow}, {"h l", i18n.LgMoveDates}, {"H L", i18n.LgMoveEnd}, {"+ -", i18n.LgZoom}, {"t", i18n.LgToday},
-			{"1–4", i18n.LgTabs}, {"]v [v", i18n.LgTab}, {"⏎ o", i18n.LgOpen}, {"/", i18n.LgFilter}, {"q", i18n.LgNote}, {"?", i18n.LgKeys}}
+	if len(v.gkeys) > 0 {
+		return []LegendItem{{v.prefix, i18n.PnavLgCycle}, {"⏎", i18n.LgOpen}, {"Esc", i18n.LgCancel}}
 	}
-	if v.panel.open && v.panel.focus {
+	keys := LegendItem{"?", i18n.LgKeys}
+	if v.panel.open && v.panel.focus && v.tab == p2TabIssues {
 		if v.sheetOn() {
 			return sheetLegend(&v.panel.sheet)
 		}
 		return []LegendItem{{"j k", i18n.QvLgRow}, {"⏎", i18n.LgOpen}, {"x", i18n.QvLgRowAct}, {"X", i18n.QvLgCancelTask}, {"C", i18n.QvLgComment},
-			{"␣vp", i18n.NotaLgProps}, {"␣vc", i18n.NotaLgConv}, {"Tab", i18n.QvLgBoard}, {"u ⌃r", i18n.LgUndoRedoRepeat}, {"q", i18n.LgNote}, {"?", i18n.LgKeys}}
+			{"␣vp", i18n.NotaLgProps}, {"␣vc", i18n.NotaLgConv}, {"Tab", i18n.QvLgBoard}, {"u ⌃r", i18n.LgUndoRedoRepeat}, {"q", i18n.LgNote}, keys}
 	}
-	first := []LegendItem{{"j k", i18n.LgMove}, {"⏎ o", i18n.LgOpen}, {"v", i18n.P2LgDisplay}, {"/", i18n.LgFilter}, {"a", i18n.P2LgCapture}, {"x", i18n.QvLgAdvance}, {"H L", i18n.QvLgFlow}, {"Tab", i18n.QvLgPanel}, {"C", i18n.QvLgComment}}
+	switch v.tab {
+	case p2TabRoadmap:
+		return []LegendItem{{"h l", i18n.LgMoveDates}, {"j k", i18n.LgRow}, {"+ -", i18n.LgZoom}, {"/", i18n.LgFilter}, {"v", i18n.PnavLgViews}, keys}
+	case p2TabCycle, p2TabReports:
+		return []LegendItem{{"1–6 v", i18n.PnavLgViews}, {"q", i18n.LgNote}, keys}
+	}
 	switch v.display {
 	case p2Board:
-		first = append([]LegendItem{{"h l", i18n.P2LgColumn}}, first...)
+		return []LegendItem{{"h l", i18n.P2LgColumn}, {"x", i18n.QvLgAdvance}, {"Tab", i18n.QvLgPanel}, {"a", i18n.PnavLgNew}, {"/", i18n.LgFilter}, keys}
 	case p2Tree:
-		// the tree keeps concluir / reabrir and the registry step (E16)
-		first[5], first[6] = LegendItem{"x", i18n.LgDone}, LegendItem{"H L", i18n.P2LgStatusStep}
-		first = append([]LegendItem{{"h l z", i18n.P2LgFold}}, first...)
+		return []LegendItem{{"j k", i18n.LgMove}, {"h l", i18n.PnavLgFolds}, {"Tab", i18n.QvLgPanel}, {"a", i18n.PnavLgNew}, {"/", i18n.LgFilter}, keys}
 	}
-	return append(first, LegendItem{"J K", i18n.P2LgRank}, LegendItem{"m", i18n.LgStatus}, LegendItem{"t p > < c r", i18n.P2LgHands},
-		LegendItem{"s", i18n.P2LgLens}, LegendItem{"V", i18n.LgSelect}, LegendItem{"dd", i18n.LgArchive}, LegendItem{"u ⌃r", i18n.LgUndoRedoRepeat},
-		LegendItem{"R", i18n.P2LgReports}, LegendItem{"f F", i18n.LgHints}, LegendItem{"q", i18n.LgNote}, LegendItem{"?", i18n.LgKeys})
+	return []LegendItem{{"j k", i18n.LgMove}, {"v", i18n.PnavLgViews}, {"Tab", i18n.QvLgPanel}, {"a", i18n.PnavLgNew}, {"/", i18n.LgFilter}, keys}
 }

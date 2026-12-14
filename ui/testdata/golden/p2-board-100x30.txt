@@ -1,7 +1,7 @@
  ◫ 001  este aparelho ▫
- ≡ notas  P App                                                           projeto · Issues · Quadro
- App · 4 abertas
- Issues  Roadmap   Lista·Quadro·Árvore
+ ≡ notas  P App                                                                    projeto · Quadro
+ App  1 Quadro  2 Lista  3 Árvore  4 Ciclo  5 Roadmap  6 Relatórios               4 abertas  + Nova
+ / filtrar
 ○ Backlog (2)           │○ A fazer (2)           │◐ Fazendo (0)           │◐ Revisão (0)
 ○ WEB-1                 │○ WEB-3                 │  vazio                 │  vazio
   Tarefa 1              │  Tarefa 3              │                        │
@@ -26,5 +26,5 @@
                         │                        │                        │
                         │                        │                        │
                         │                        │                        │
- h l coluna   j k mover   ⏎ o abrir   v exibição   / filtrar   a capturar   x avançar tarefa   …
- PROJETO  P ~/App.md · Issues · Quadro                                                        local
+ h l coluna   x avançar tarefa   Tab painel   a nova   / filtrar   ? teclas
+ PROJETO  P ~/App.md                                                                          local

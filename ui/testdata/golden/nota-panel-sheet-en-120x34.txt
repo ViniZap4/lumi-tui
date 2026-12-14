@@ -1,7 +1,7 @@
  ◫ 002  this device ▫
- ≡ notes  P Fluxo                                                                              project · Issues · Board
- Fluxo · 4 open
- Issues  Roadmap   List·Board·Tree
+ ≡ notes  P Fluxo                                                                                       project · Board
+ Fluxo  1 Board  2 List  3 Tree  4 Cycle  5 Roadmap  6 Reports                                            4 open  + New
+ / filter
 ◐ Fazendo (1)          │◐ Revisão (1)          │● Feito (0)             ╭──────────────────────────────────────────────╮
 ◐ WEB-2                │◐ WEB-3                │  empty                 │ WEB-3                                        │
   Cadastro             │  Sessão               │                        │ Sessão                                       │

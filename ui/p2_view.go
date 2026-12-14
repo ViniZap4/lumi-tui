@@ -1,10 +1,11 @@
 package ui
 
-// The projects v2 screen (docs/SPEC-PROJECTS-V2.md §6, SPEC-NAVEGACAO §2):
-// a `lumi: project` note on a projects.model 2 book opens as Issues |
-// Roadmap, and Issues has three displays of one cursor, one filter and one
-// grouping: Lista, Quadro and Árvore (`v` cycles them, `1`–`3` pick one,
-// `4` is Roadmap).
+// The projects v2 screen (docs/SPEC-PROJECTS-V2.md §6,
+// SPEC-NAVEGACAO-PROJETOS §1–§5): a `lumi: project` note on a
+// projects.model 2 book opens as one bar of six views over one cursor,
+// one filter and one grouping: 1 Quadro (the default), 2 Lista, 3 Árvore,
+// 4 Ciclo, 5 Roadmap, 6 Relatórios (`v` opens the view picker, `]v` /
+// `[v` step them; Ciclo and Relatórios answer "em breve" until N3).
 //
 //	j k gg G ⌃d ⌃u   cursor        h l      Quadro: column / Árvore: fold, unfold
 //	⏎ o              open the issue note here / beside     / n N filter
@@ -28,13 +29,16 @@ import (
 	"strings"
 
 	"github.com/ViniZap4/lumi-spec/go/ops"
+	"github.com/ViniZap4/lumi-spec/go/projnav"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/vinizap/lumi/tui-client/i18n"
 	"github.com/vinizap/lumi/tui-client/kindstyle"
 	"github.com/vinizap/lumi/tui-client/notestate"
 )
 
-// The displays of Issues, and the two tabs.
+// The issue displays (Lista, Quadro, Árvore share the issue rows), and
+// the tabs: the issue displays, Roadmap, and the two views that are not
+// built yet (Ciclo, Relatórios: a calm "em breve" body).
 const (
 	p2List = iota
 	p2Board
@@ -45,6 +49,8 @@ const (
 const (
 	p2TabIssues = iota
 	p2TabRoadmap
+	p2TabCycle
+	p2TabReports
 )
 
 var p2DisplayIDs = []string{"list", "board", "tree"}
@@ -110,6 +116,7 @@ type p2View struct {
 
 	rows     []p2Row // flat rows, then the tree rows
 	tree     []p2Row
+	shape    string // what the issue rows were read as: "flat" | "tree" ("" none yet)
 	total    int
 	roadmap  map[string]any
 	statuses []ops.IssueStatus
@@ -119,16 +126,19 @@ type p2View struct {
 	gen      int
 
 	focus   string // the focused issue's path: one cursor for the three displays
+	shared  string // the person's cursor issue (§2): set only when they move it
 	rcur    int    // roadmap row
 	colTop  map[int]int
 	folded  map[string]bool
 	visual  bool
 	vAnchor string
 	confirm bool
-	drawer  bool
 	zoom    int // roadmap: 0 months, 1 weeks
 
 	prefix, count string
+	gkeys         []string // the `g`-digits sequence so far (projnav.GotoKeys)
+	refused       int      // keys refused by the focused zone (§3.1)
+	swallow       string   // the panel refused this prefix: its next key goes with it
 	hints         paneHints
 	undo, redo    []string
 	last          string // the verb `.` does not repeat here; the last write's name
@@ -177,27 +187,99 @@ func newP2View(root, bookID, projPath string) *p2View {
 
 // --- history ---------------------------------------------------------------------
 
-func (v *p2View) histID() string {
-	return fmt.Sprintf("%d.%d", v.tab, v.display)
+// The pane history entry of a project (SPEC-NAVEGACAO-PROJETOS §5): its id
+// is `project2:<path>` without the view, so a view, lens, filter or cursor
+// change updates the entry instead of pushing one; extra holds the
+// projnav.Entry the restore re-applies (never the panel).
+
+var p2GroupIDs = []string{"category", "none", "project", "type", "cycle"}
+
+// histEntry is the screen's state as a projnav history entry.
+func (v *p2View) histEntry() projnav.Entry {
+	e := projnav.Entry{Kind: "project", Target: v.projPath, View: v.viewID(), Filter: v.query, Cursor: v.shared}
+	if v.overview {
+		e.Kind = "overview"
+	}
+	if v.lens != "open" {
+		e.Lens = v.lens // the defaults stay out of the entry
+	}
+	if v.group != p2ByStatus {
+		e.Group = p2GroupIDs[clamp(v.group, 0, p2GroupCount-1)]
+	}
+	return e
 }
 
 func (v *p2View) histExtra() string {
-	return fmt.Sprintf("%d.%d.%s.%d|%s", v.tab, v.display, v.lens, v.group, v.query)
+	b, _ := json.Marshal(v.histEntry())
+	return string(b)
 }
 
-// restore applies a history entry's extra (tab.display.lens.group|query).
+// restore applies a history entry's extra: view, lens, filter, grouping
+// and the cursor issue; the panel stays closed (it is never restored).
 func (v *p2View) restore(extra string) {
-	head, q, _ := strings.Cut(extra, "|")
-	var tab, display, group int
-	var lens string
-	parts := strings.Split(head, ".")
-	if len(parts) == 4 {
-		fmt.Sscan(parts[0], &tab)
-		fmt.Sscan(parts[1], &display)
-		lens = parts[2]
-		fmt.Sscan(parts[3], &group)
-		v.tab, v.display, v.lens, v.group, v.query = clamp(tab, 0, 1), clamp(display, 0, p2DisplayCount-1), lens, clamp(group, 0, p2GroupCount-1), q
+	var e projnav.Entry
+	if json.Unmarshal([]byte(extra), &e) != nil {
+		return
 	}
+	if id, ok := projnav.Parse(string(e.View), ""); ok {
+		v.tab, v.display = p2TabOf(id, v.display)
+	}
+	v.lens, v.query, v.group = firstNonEmptyStr(e.Lens, "open"), e.Filter, p2ByStatus
+	for i, g := range p2GroupIDs {
+		if g == e.Group {
+			v.group = i
+		}
+	}
+	if e.Cursor != "" {
+		v.focus, v.shared = e.Cursor, e.Cursor
+	}
+	v.panel.open, v.panel.focus = false, false
+}
+
+// --- views ---------------------------------------------------------------------
+
+// viewID is the view the screen shows (projnav ids).
+func (v *p2View) viewID() projnav.View {
+	switch v.tab {
+	case p2TabRoadmap:
+		return projnav.ViewRoadmap
+	case p2TabCycle:
+		return projnav.ViewCycle
+	case p2TabReports:
+		return projnav.ViewReports
+	}
+	return []projnav.View{projnav.ViewList, projnav.ViewBoard, projnav.ViewTree}[clamp(v.display, 0, p2DisplayCount-1)]
+}
+
+// p2TabOf is the tab and issue display of a view; the views without an
+// issue display keep display (the last one, for the way back).
+func p2TabOf(id projnav.View, display int) (tab, disp int) {
+	switch id {
+	case projnav.ViewList:
+		return p2TabIssues, p2List
+	case projnav.ViewBoard:
+		return p2TabIssues, p2Board
+	case projnav.ViewTree:
+		return p2TabIssues, p2Tree
+	case projnav.ViewRoadmap:
+		return p2TabRoadmap, display
+	case projnav.ViewCycle:
+		return p2TabCycle, display
+	case projnav.ViewReports:
+		return p2TabReports, display
+	}
+	return p2TabIssues, display
+}
+
+// soon: the view is not built yet on the TUI (its body is "em breve").
+func (v *p2View) soon() bool { return v.tab == p2TabCycle || v.tab == p2TabReports }
+
+// p2ViewLabel is a view's bar label in the UI language.
+func p2ViewLabel(id projnav.View) string {
+	return i18n.T(map[projnav.View]i18n.Key{
+		projnav.ViewBoard: i18n.PnavViewBoard, projnav.ViewList: i18n.PnavViewList, projnav.ViewTree: i18n.PnavViewTree,
+		projnav.ViewCycle: i18n.PnavViewCycle, projnav.ViewRoadmap: i18n.PnavViewRoadmap, projnav.ViewReports: i18n.PnavViewReports,
+	}[id])
 }
 
 // --- queries ---------------------------------------------------------------------
@@ -276,13 +358,13 @@ func (m *Model) attachProjectV2(p *notePane) bool {
 	}
 	v.overview = noteScopeAll(p.buf.path)
 	v.nk, v.panel.grid = m.noteKey(""), m.cfg != nil && m.cfg.PanelProps
-	if d := m.projectDisplay(v); d != "" {
-		for i, id := range p2DisplayIDs {
-			if id == d {
-				v.display = i
-			}
-		}
+	// the remembered view of this project on this device, else Quadro
+	// (Lista for the overview)
+	id := projnav.Default(v.overview)
+	if d, ok := projnav.Parse(m.projectDisplay(v), ""); ok {
+		id = d
 	}
+	v.tab, v.display = p2TabOf(id, p2Board)
 	if f := noteFilterKey(p.buf.path); f != "" {
 		v.query = f
 	}
@@ -498,9 +580,9 @@ func (m Model) onP2Loaded(msg p2LoadedMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if v.display == p2Tree {
-		v.tree, v.rows = msg.rows, nil
+		v.tree, v.rows, v.shape = msg.rows, nil, "tree"
 	} else {
-		v.rows, v.tree = msg.rows, nil
+		v.rows, v.tree, v.shape = msg.rows, nil, "flat"
 	}
 	v.total = msg.total
 	v.fixFocus()
@@ -536,7 +618,7 @@ func (m Model) onP2Done(msg p2DoneMsg) (tea.Model, tea.Cmd) {
 		}
 	}
 	if msg.focus != "" {
-		v.focus = msg.focus
+		v.focus, v.shared = msg.focus, msg.focus
 	}
 	if msg.note != "" {
 		m.statusMsg = msg.note
@@ -727,19 +809,40 @@ func (v *p2View) fixFocus() {
 		}
 		v.slot = ""
 	}
+	l := v.layout()
+	rows := v.shown()
+	visible := make([]string, 0, len(l.order))
+	for _, i := range l.order {
+		visible = append(visible, rows[i].Path)
+	}
+	// §2, the shared cursor: the person's cursor issue where this display
+	// shows it (it never changes on a view switch or a reload), else the
+	// cursor shown so far, else the display's first item
+	if v.shared != "" && slicesContains(visible, v.shared) {
+		v.focus = v.shared
+		return
+	}
 	if v.rowOf() >= 0 && (v.display != p2Board || v.onBoard()) {
 		return
 	}
-	l := v.layout()
-	if len(l.order) > 0 {
-		v.focus = v.shown()[l.order[0]].Path
-		return
+	issueView := []projnav.View{projnav.ViewList, projnav.ViewBoard, projnav.ViewTree}[clamp(v.display, 0, p2DisplayCount-1)]
+	v.focus = projnav.CursorIn(issueView, v.shared, visible, nil)
+}
+
+func slicesContains(xs []string, x string) bool {
+	for _, y := range xs {
+		if y == x {
+			return true
+		}
 	}
-	v.focus = ""
+	return false
 }
 
 // cur is the focused row.
 func (v *p2View) cur() (p2Row, bool) {
+	if v.soon() || v.tab == p2TabRoadmap {
+		return p2Row{}, false // no issue cursor there (the shared one stays)
+	}
 	if v.display == p2Board && v.slot != "" && v.tab == p2TabIssues {
 		return p2Row{}, false // an empty stage
 	}

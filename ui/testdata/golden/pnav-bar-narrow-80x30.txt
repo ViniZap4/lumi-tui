@@ -1,0 +1,30 @@
+ ◫ 001  este aparelho ▫
+ ≡ notas  P App                                                projeto · Quadro
+ App   ▾ Quadro                                               4 abertas  + Nova
+ / filtrar
+○ Backlog (2)             │○ A fazer (2)             │◐ Fazendo (0)
+○ WEB-1                   │○ WEB-3                   │  vazio
+  Tarefa 1                │  Tarefa 3                │
+○ WEB-2                   │○ WEB-4                   │
+  Tarefa 2                │  Tarefa 4                │
+                          │                          │
+                          │                          │
+                          │                          │
+                          │                          │
+                          │                          │
+                          │                          │
+                          │                          │
+                          │                          │
+                          │                          │
+                          │                          │
+                          │                          │
+                          │                          │
+                          │                          │
+                          │                          │
+                          │                          │
+                          │                          │
+                          │                          │
+                          │                          │
+                          │                          │
+ h l coluna   x avançar tarefa   Tab painel   a nova   / filtrar   ? teclas
+ PROJETO  P ~/App.md                                                      local
