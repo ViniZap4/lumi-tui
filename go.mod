@@ -2,7 +2,7 @@ module github.com/vinizap/lumi/tui-client
 
 go 1.26.0
 
-toolchain go1.26.11
+toolchain go1.26.12
 
 require (
 	github.com/ViniZap4/lumi-spec/go v0.0.0-20261214221235-b58301ae2988
