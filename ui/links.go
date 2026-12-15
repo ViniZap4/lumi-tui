@@ -134,6 +134,16 @@ func linkAt(links []noteLink, line, col int) (noteLink, bool) {
 // resolveLink finds the note a link points to, relative to from (the
 // note holding the link), inside the book.
 func (m *Model) resolveLink(from, target string) *domain.Note {
+	n := m.resolveLinkAny(from, target)
+	if n != nil && isLostNote(m.rootDir, n.Path) {
+		// a note this account can no longer see resolves like a missing
+		// one (SPEC-ENTERPRISE §8.5), even though its file stays
+		return nil
+	}
+	return n
+}
+
+func (m *Model) resolveLinkAny(from, target string) *domain.Note {
 	target = strings.TrimSpace(target)
 	if i := strings.IndexAny(target, "#?"); i >= 0 {
 		target = target[:i]

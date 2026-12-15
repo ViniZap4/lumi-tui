@@ -174,28 +174,47 @@ func (m Model) renderP2(v *p2View, w, h int) []string {
 		lines = append(lines, dim.Render(" "+i18n.T(i18n.P2Loading)))
 	case v.tab == p2TabRoadmap:
 		lines = append(lines, m.renderP2Roadmap(v, w, body)...)
+	case v.panel.open && v.panel.zoom && v.panel.focus:
+		// Ctrl-w z: the panel fills the pane's body
+		lines = append(lines, m.renderP2Panel(v, w, body)...)
 	default:
-		bw := w
-		var panel []string
-		if v.panel.open {
-			// the board makes room for the panel (LUMI-250)
-			pw := panelWidth(w)
-			bw = max(20, w-pw-1)
-			panel = m.renderP2Panel(v, w-bw-1, body)
-		}
-		var main []string
-		switch v.display {
-		case p2Board:
-			main = m.renderP2Board(v, bw, body)
-		default:
-			main = m.renderP2Rows(v, bw, body)
-		}
-		if panel != nil {
-			main = sideBySide(fitBlock(main, bw, body), panel, bw)
-		}
-		lines = append(lines, main...)
+		lines = append(lines, m.renderP2Body(v, w, body)...)
 	}
 	return fitBlock(lines, w, h)
+}
+
+// renderP2Body is the issue view with the panel docked in it (§4): in
+// every issue view (Quadro, Lista, Árvore) the panel makes room beside
+// the body (LUMI-250 generalised), on its docked side; a pane under 100
+// columns gets it as a bottom region instead.
+func (m Model) renderP2Body(v *p2View, w, body int) []string {
+	view := func(bw, bh int) []string {
+		if v.display == p2Board {
+			return m.renderP2Board(v, bw, bh)
+		}
+		return m.renderP2Rows(v, bw, bh)
+	}
+	if !v.panel.open {
+		return view(w, body)
+	}
+	switch dock := v.dockAt(w); dock {
+	case "bottom":
+		ph := min(max(8, body/2), body-3)
+		if ph < 3 {
+			ph = max(1, body/2)
+		}
+		main := fitBlock(view(w, body-ph), w, body-ph)
+		return append(main, m.renderP2Panel(v, w, ph)...)
+	default:
+		pw := panelWidth(w)
+		bw := max(20, w-pw-1)
+		panel := m.renderP2Panel(v, w-bw-1, body)
+		main := fitBlock(view(bw, body), bw, body)
+		if dock == "left" {
+			return sideBySide(panel, main, w-bw-1)
+		}
+		return sideBySide(main, panel, bw)
+	}
 }
 
 func countOpen(rows []p2Row) int {

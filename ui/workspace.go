@@ -301,6 +301,10 @@ func (m *Model) openNoteIn(note *domain.Note, how string) tea.Cmd {
 	m.attachProject(p)
 	m.noteOpened(p)
 	m.saveLayout()
+	if isLostNote(m.rootDir, note.Path) {
+		// the file is the user's; it no longer syncs (SPEC-ENTERPRISE §8.8)
+		m.statusMsg = i18n.T(i18n.EntNoteUnsynced)
+	}
 	return cmd
 }
 

@@ -86,6 +86,8 @@ func iconFor(st kindstyle.Style) string {
 	switch st.Kind {
 	case "folder":
 		return "▸"
+	case "folder.restricted":
+		return "▣" // the built-in lock: a closed folder
 	case "note", "":
 		return kindMarkdown.glyph()
 	case "board":

@@ -582,6 +582,12 @@ func (m *Model) splitWith(note *domain.Note, how string) tea.Cmd {
 // windowCmd runs Ctrl-w <key>.
 func (m Model) windowCmd(key string) (Model, tea.Cmd) {
 	p := m.ws.focus
+	if p.p2 != nil {
+		// the project screen's docked panel is a window (p2_window.go)
+		if mm, cmd, ok := m.p2WindowKey(p.p2, key); ok {
+			return mm, cmd
+		}
+	}
 	switch key {
 	case "v", "ctrl+v":
 		m.syncFocusOut()

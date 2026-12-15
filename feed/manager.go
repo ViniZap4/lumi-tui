@@ -70,6 +70,7 @@ type bookInfo struct {
 	again       bool
 	mirrorGen   uint64
 	settingsGen uint64
+	foldersGen  uint64
 	// folderResync: a folder-rule change was announced; the next
 	// catch-up relists the book first (SPEC-ENTERPRISE §8.8).
 	folderResync bool
@@ -106,6 +107,10 @@ type BookView struct {
 	// SettingsGen bumps on a `vault.updated` naming `settings` (the book
 	// settings changed: property schema, task statuses, folder styles).
 	SettingsGen uint64
+	// FoldersGen bumps on a `vault.updated` naming `folders` (a folder
+	// rule changed, SPEC-ENTERPRISE §8.8): the explorer re-reads the
+	// restricted folders and the notes that left this account's view.
+	FoldersGen uint64
 	// Ent is the enterprise access (SPEC-ENTERPRISE §5.5): kind, group,
 	// level, via, ceilings. nil when the server has no organization.
 	Ent *books.Access
@@ -301,7 +306,7 @@ func (m *Manager) View(bookID string) (BookView, bool) {
 	v := BookView{Book: *b, Role: bi.role, CanEdit: bi.canEdit, AccessKnown: bi.access, Mirror: bi.mirror, Cursor: bi.catchUp.Cursor, Head: bi.catchUp.Head,
 		LastSynced: bi.lastSynced, Errors: append([]string(nil), bi.errs...), Dirty: append([]string(nil), bi.dirty...),
 		Pending: append([]string(nil), bi.pending...), Conflicts: append([]Conflict(nil), bi.conflicts...),
-		MirrorGen: bi.mirrorGen, SettingsGen: bi.settingsGen}
+		MirrorGen: bi.mirrorGen, SettingsGen: bi.settingsGen, FoldersGen: bi.foldersGen}
 	if bi.ent != nil {
 		e := *bi.ent
 		v.Ent = &e
@@ -417,6 +422,7 @@ func (m *Manager) handle(a account.Account, u Update) {
 			}
 			if slices.Contains(p.Fields, "folders") {
 				m.infoLocked(*b).folderResync = true
+				m.infoLocked(*b).foldersGen++
 				schedule = append(schedule, *b)
 			}
 			go m.refreshVault(a, *b)

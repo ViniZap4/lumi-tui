@@ -58,6 +58,29 @@ type Book struct {
 	DailyFolder     string      // "" = no daily rule
 	IssueTypes      []IssueType // nil = the default registry
 	Folders         []Folder
+	// Restricted are the book's restricted folders this account can see
+	// (SPEC-ENTERPRISE §8.9; book-relative, no slashes at the ends): such
+	// a folder shows the lock whatever its style says.
+	Restricted []string
+}
+
+// Restricted is the style of a restricted folder (SPEC-ENTERPRISE §8, as
+// the web: kind folder.restricted, icon folder.lock, tone warning).
+var Restricted = Style{Kind: "folder.restricted", Icon: "folder.lock", Tone: "warning"}
+
+// IsRestricted reports a folder that is itself a restricted prefix,
+// compared case-folded as the server's prefix_fold.
+func IsRestricted(p string, prefixes []string) bool {
+	p = strings.ToLower(strings.Trim(nfc(p), "/"))
+	if p == "" {
+		return false
+	}
+	for _, x := range prefixes {
+		if strings.ToLower(strings.Trim(nfc(x), "/")) == p {
+			return true
+		}
+	}
+	return false
 }
 
 // --- tones (§2) --------------------------------------------------------
@@ -303,6 +326,9 @@ func metaStr(m Meta, k string) (string, bool) {
 func KindOf(it Item, b Book) Style {
 	p := strings.Trim(nfc(it.Path), "/")
 	if it.IsDir {
+		if len(b.Restricted) > 0 && IsRestricted(p, b.Restricted) {
+			return Restricted
+		}
 		icon, tone := FolderStyle(p, b.Folders)
 		return Style{Kind: "folder", Icon: icon, Tone: tone}
 	}

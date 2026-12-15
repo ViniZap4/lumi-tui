@@ -95,6 +95,11 @@ type Server struct {
 	// NoContentFrontmatter leaves `frontmatter` out of GET .../content.
 	NoContentFrontmatter bool
 
+	// FolderRename serves POST .../folders/rename (E5) when set: it gets
+	// {from, to} and answers with its status and error code ("" = 200).
+	FolderRename func(from, to string) (int, string)
+	renames      [][2]string
+
 	stateVectors int
 	epochSeq     int
 	contents     int
@@ -412,6 +417,10 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		s.fileRoute(w, r)
 	case len(parts) == 4 && parts[3] == "import" && r.Method == http.MethodPost:
 		s.importRoute(w, r)
+	case len(parts) == 5 && parts[3] == "folders" && parts[4] == "rename" && r.Method == http.MethodPost:
+		s.folderRename(w, r)
+	case len(parts) == 4 && parts[3] == "folders" && r.Method == http.MethodGet && s.hasFolders():
+		writeJSON(w, 200, map[string]any{"folders": []any{}})
 	case len(parts) == 4 && parts[3] == "changes":
 		s.changes(w, r)
 	case len(parts) == 4 && parts[3] == "notes":
@@ -615,4 +624,39 @@ func Merge3(base, local, remote string) (string, error) {
 		return "", fmt.Errorf("overlapping hunks")
 	}
 	return base[:first.start] + first.repl + base[first.end:second.start] + second.repl + base[second.end:], nil
+}
+
+// folderRename is POST .../folders/rename (a 404 unless FolderRename is set).
+func (s *Server) folderRename(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	fn := s.FolderRename
+	s.mu.Unlock()
+	if fn == nil {
+		writeJSON(w, 404, map[string]string{"error": "not_found"})
+		return
+	}
+	var body struct{ From, To string }
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	status, code := fn(body.From, body.To)
+	s.mu.Lock()
+	s.renames = append(s.renames, [2]string{body.From, body.To})
+	s.mu.Unlock()
+	if code != "" {
+		writeJSON(w, status, map[string]string{"error": code})
+		return
+	}
+	writeJSON(w, status, map[string]any{"from": body.From, "to": body.To})
+}
+
+// Renames lists the folder renames the server was asked for.
+func (s *Server) Renames() [][2]string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([][2]string(nil), s.renames...)
+}
+
+func (s *Server) hasFolders() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.FolderRename != nil
 }

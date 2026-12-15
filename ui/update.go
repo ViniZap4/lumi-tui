@@ -23,7 +23,8 @@ func (m Model) Init() tea.Cmd {
 		cmds = append(cmds, m.loadStartAgenda(0))
 	}
 	m.afterUpdate()
-	cmds = append(cmds, m.settleEmptyBook(), m.mo.kick(), m.refreshFolderStylesCmd())
+	m.refreshLostNotes()
+	cmds = append(cmds, m.settleEmptyBook(), m.mo.kick(), m.refreshFolderStylesCmd(), m.refreshRestrictedCmd())
 	return tea.Batch(cmds...)
 }
 
@@ -140,6 +141,10 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case itemOpMsg:
 		return m.onItemOp(msg)
 
+	case folderMoveMsg:
+		return m.onFolderMove(msg)
+	case restrictedMsg:
+		return m.onRestricted(msg)
 	case folderStylesMsg:
 		return m.onFolderStyles(msg)
 

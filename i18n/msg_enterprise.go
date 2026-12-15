@@ -8,6 +8,13 @@ const (
 	EntFeedUnsynced    Key = "ent.feed_unsynced"
 	EntSyncUnsynced    Key = "ent.sync_unsynced"
 	EntSyncRekeyBoth   Key = "ent.sync_rekey_both"
+	EntNoAccessMark    Key = "ent.no_access_mark"
+	EntDeclassify      Key = "ent.declassify"
+	EntFolderHasFiles  Key = "ent.folder_has_files"
+	EntRuleExists      Key = "ent.rule_exists"
+	EntFolderConflict  Key = "ent.folder_conflict"
+	EntInvalidFolder   Key = "ent.invalid_folder"
+	EntFolderNotFound  Key = "ent.folder_not_found"
 	EntDeviceStart     Key = "ent.device.start"
 	EntDeviceCode      Key = "ent.device.code"
 	EntDeviceURL       Key = "ent.device.url"
@@ -49,6 +56,16 @@ func init() {
 			"%s: you no longer have access to this note on the server; the local file was kept and no longer syncs"},
 		EntSyncUnsynced: {"  sem acesso  %s (não sincroniza mais; o arquivo é seu)\n",
 			"  no access   %s (no longer syncs; the file is yours)\n"},
+		EntNoAccessMark: {"sem acesso", "no access"},
+		EntFolderHasFiles: {"a pasta tem anexos que o servidor ainda não move; mova-os antes",
+			"the folder holds attachments the server cannot move yet; move them first"},
+		EntRuleExists: {"já existe uma regra de pasta restrita no destino", "a restricted-folder rule already exists at the destination"},
+		EntFolderConflict: {"o destino já existe ou mudou no servidor; atualize e tente de novo",
+			"the destination already exists or changed on the server; refresh and try again"},
+		EntInvalidFolder:  {"nome de pasta inválido", "invalid folder name"},
+		EntFolderNotFound: {"nada para mover: a pasta não existe no servidor", "nothing to move: the folder does not exist on the server"},
+		EntDeclassify: {"tirar notas de uma pasta restrita exige permissão para gerenciar pastas (folder.manage)",
+			"moving notes out of a restricted folder needs permission to manage folders (folder.manage)"},
 		EntSyncRekeyBoth: {"  conflito    %s: o servidor deu a esta nota o id de %s, que já existe aqui; as duas ficaram (sua versão em %s)\n",
 			"  conflict    %s: the server gave this note the id of %s, which already exists here; both were kept (yours in %s)\n"},
 		EntDeviceStart: {"Entrar em %s pelo navegador (SSO)\n", "Signing in to %s through the browser (SSO)\n"},

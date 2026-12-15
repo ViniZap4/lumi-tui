@@ -301,6 +301,15 @@ func decodeFailure(status int, h http.Header, body []byte) (*cliErr, *opResponse
 // server's code is kept in details.server_code, and the guard's other
 // fields (`capability`) join details.
 func normalizeCode(ce *cliErr, status int, body []byte) *cliErr {
+	if ce.Code == "folder_declassify" {
+		// SPEC-ENTERPRISE §8.8: a move out of a restriction without
+		// folder.manage; the server code stays in details
+		out := newCliErrK("forbidden", i18n.EntDeclassify, map[string]any{"server_code": ce.Code})
+		for k, v := range ce.Details {
+			out.Details[k] = v
+		}
+		return out
+	}
 	if _, known := defaultMessagePT[ce.Code]; known {
 		return ce
 	}

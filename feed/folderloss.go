@@ -447,3 +447,25 @@ func (s *Syncer) ResyncFolders(ctx context.Context, api ChangesAPI, st *MirrorSt
 	}
 	return nil
 }
+
+// UnsyncedPaths are the book-relative paths (slash-separated) of the
+// notes this client stopped syncing because the server no longer shows
+// them to this account (§8.8): the explorer marks them "sem acesso" and
+// links to them render unresolved. nil for a local book.
+func (m *Manager) UnsyncedPaths(bookID string) []string {
+	m.mu.Lock()
+	b := m.store.Registry.Get(bookID)
+	dir := m.cacheDir
+	m.mu.Unlock()
+	if b == nil || !b.IsBound() || b.VaultID == "" {
+		return nil
+	}
+	c := LoadCache(dir, b.ID, b.VaultID, b.ServerURL)
+	var out []string
+	for _, u := range c.Unsynced {
+		if u.Path != "" {
+			out = append(out, filepath.ToSlash(u.Path))
+		}
+	}
+	return out
+}

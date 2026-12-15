@@ -233,7 +233,7 @@ func (v *p2View) restore(extra string) {
 	if e.Cursor != "" {
 		v.focus, v.shared = e.Cursor, e.Cursor
 	}
-	v.panel.open, v.panel.focus = false, false
+	v.panel.open, v.panel.focus, v.panel.zoom = false, false, false
 }
 
 // --- views ---------------------------------------------------------------------

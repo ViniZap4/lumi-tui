@@ -87,6 +87,7 @@ var keymapHelpTable = []keymapSection{
 		hk(i18n.HelpProj11Keys, i18n.HelpProj11),
 		h("f  F", i18n.HelpProj12),
 		h("q", i18n.HelpProj13),
+		h("Tab ⇧Tab ⌃w", i18n.HelpProj14),
 	}},
 	{i18n.HelpSecNav, []helpRow{
 		h("- <leader>e :explore", i18n.HelpNav1),

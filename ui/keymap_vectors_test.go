@@ -102,13 +102,27 @@ var kmTUIGatesN1 = map[string]bool{
 	"km.panel._5d_c": true, "km.panel.ga.comment": true,
 }
 
-// kmTUIGates: a PNAV case the TUI's N1 gates (the list above, every
+// kmTUIGatesN2 are the PNAV cases the TUI gates since its N2 (the panel
+// as a window, SPEC-NAVEGACAO-PROJETOS §3.2, §4). The panel editor's
+// cases (`km.editor.normal._3cC2dw3e_*.inPanel.*`) stay report-only: the
+// TUI panel has no in-panel editor (SPEC-QUADRO-VIVO §11 "TUI").
+var kmTUIGatesN2 = map[string]bool{
+	"km.projects2._3cS2dTab3e_.panelFalse": true, "km.projects2._3cS2dTab3e_.panelTrue": true, "km.panel._3cS2dTab3e_": true,
+	"km.projects2._3cC2dw3e_l.dockRight": true, "km.projects2._3cC2dl3e_.dockRight": true, "km.projects2._3cC2dw3e_h.dockRight": true,
+	"km.projects2._3cC2dw3e_h.dockLeft": true, "km.projects2._3cC2dw3e_l.dockLeft": true, "km.projects2._3cC2dw3e_j.dockBottom": true,
+	"km.projects2._3cC2dw3e_l.panelFalse": true,
+	"km.panel._3cC2dw3e_h.dockRight":      true, "km.panel._3cC2dh3e_.dockRight": true, "km.panel._3cC2dw3e_l.dockRight": true,
+	"km.panel._3cC2dw3e_l.dockLeft": true, "km.panel._3cC2dw3e_k.dockBottom": true, "km.panel._3cC2dw3e_j.dockRight": true,
+	"km.panel._3cC2dw3e_h.zoom": true, "km.panel._3cC2dw3e_l.zoom": true, "km.panel._3cC2dw3e_l.dockRight.twoPanes": true,
+}
+
+// kmTUIGates: a PNAV case the TUI's N1 / N2 gate (the lists above, every
 // shell `Space P` case of a v2 book, and the view picker's cases).
 func kmTUIGates(c kmCase) bool {
 	if c.Change != "PNAV" {
 		return false
 	}
-	return kmTUIGatesN1[c.ID] || kmTUIGatesPicker[c.ID] || strings.Contains(c.ID, "._3cSpace3e_P") && strings.HasSuffix(c.ID, ".v2")
+	return kmTUIGatesN1[c.ID] || kmTUIGatesN2[c.ID] || kmTUIGatesPicker[c.ID] || strings.Contains(c.ID, "._3cSpace3e_P") && strings.HasSuffix(c.ID, ".v2")
 }
 
 func contains(xs []string, s string) bool {
@@ -281,6 +295,7 @@ func kmBook(t *testing.T) string {
 func kmSetup(t *testing.T, ctx string, state map[string]any) kmFix {
 	t.Helper()
 	t.Setenv("HOME", t.TempDir())
+	resetRestrictedState() // no lock or lost note from an earlier test
 	a := kmBook(t)
 
 	reg := &books.Registry{}

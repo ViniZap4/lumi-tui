@@ -55,6 +55,7 @@ const (
 	HelpProj11Keys   Key = "help.proj.11.keys"
 	HelpProj12       Key = "help.proj.12"
 	HelpProj13       Key = "help.proj.13"
+	HelpProj14       Key = "help.proj.14"
 	HelpSecNav       Key = "help.sec.nav"
 	HelpNav1         Key = "help.nav.1"
 	HelpNav2         Key = "help.nav.2"
@@ -236,6 +237,7 @@ func init() {
 		HelpProj11Keys:   {"Relatórios", "Reports"},
 		HelpProj12:       {"dicas: um rótulo em cada linha / cartão (F: ao lado)", "hints: a label on every row / card (F: beside)"},
 		HelpProj13:       {"mostrar a nota (zv / :reader também)", "show the note (zv / :reader too)"},
+		HelpProj14:       {"painel: abrir e focar · ⌃w h j k l passam pelo painel · ⌃w z tela cheia · ⌃w H L lado", "panel: open and focus · ⌃w h j k l go through the panel · ⌃w z full screen · ⌃w H L side"},
 		HelpSecNav:       {"Navegar (explorador flutuante)", "Navigate (floating explorer)"},
 		HelpNav1:         {"abrir (também ≡ notas, paleta)", "open it (also ≡ notes, palette)"},
 		HelpNav2:         {"abrir aqui / divisão vertical / horizontal", "open here / vertical / horizontal split"},

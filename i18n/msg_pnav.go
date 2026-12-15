@@ -20,6 +20,7 @@ const (
 	PnavTopLevel     Key = "pnav.top_level"
 	PnavNoIssueHere  Key = "pnav.no_issue_here"
 	PnavPanelRefuse  Key = "pnav.panel_refuse"
+	PnavNoWindow     Key = "pnav.no_window"
 	PnavNew          Key = "pnav.new"
 	PnavFilterHint   Key = "pnav.filter_hint"
 	PnavFilterNoRep  Key = "pnav.filter_no_reports"
@@ -51,6 +52,7 @@ func init() {
 		PnavTopLevel:     {"primeiro nível", "top level"},
 		PnavNoIssueHere:  {"sem issue aqui", "no issue here"},
 		PnavPanelRefuse:  {"%s não age no painel", "%s does nothing in the panel"},
+		PnavNoWindow:     {"sem janela ao lado", "no window beside it"},
 		PnavNew:          {"+ Nova", "+ New"},
 		PnavFilterHint:   {"/ filtrar", "/ filter"},
 		PnavFilterNoRep:  {"filtro não se aplica aos relatórios", "the filter does not apply to reports"},

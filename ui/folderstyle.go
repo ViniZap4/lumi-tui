@@ -106,11 +106,16 @@ func boundFolderList(bookID string) []folderstyle.Folder {
 // kindFolders overrides the folders kindBook read for root: the picker's
 // preview, else a bound book's server list.
 func kindFolders(root string, b kindstyle.Book) kindstyle.Book {
+	id, bound := kindBound.Load(root)
+	if bound {
+		// the locks of SPEC-ENTERPRISE §8 (restricted.go)
+		b.Restricted = restrictedList(id.(string))
+	}
 	if p := folderPreview.Load(); p != nil && p.root == root {
 		b.Folders = p.folders
 		return b
 	}
-	if id, ok := kindBound.Load(root); ok {
+	if bound {
 		b.Folders = boundFolderList(id.(string))
 	}
 	return b

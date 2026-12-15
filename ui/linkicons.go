@@ -197,6 +197,9 @@ func bookIndexOf(root string) *bookIndex {
 			ix.dirs[rel] = true
 			return nil
 		}
+		if lostRel(root, rel) {
+			return nil // no longer visible to this account: links read unresolved (§8.5)
+		}
 		ix.files = append(ix.files, rel)
 		ix.set[rel] = true
 		return nil

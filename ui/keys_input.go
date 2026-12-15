@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -180,6 +181,15 @@ func (m Model) submitInput(mode, value string) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		from := it.Path
+		if p.kind == planFolder {
+			// a bound book asks the server first (folder_move.go)
+			if _, err := os.Stat(m.absOf(p.to)); err == nil {
+				return m.inputErr(i18n.T(i18n.CoreErrExists, p.to))
+			}
+			if cmd := m.boundFolderMove(from, m.absOf(p.to)); cmd != nil {
+				return m, cmd
+			}
+		}
 		to, err := m.applyFolderRename(p)
 		if err != nil {
 			return m.inputErr(err.Error())

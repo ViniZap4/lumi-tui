@@ -385,6 +385,10 @@ func (m Model) renderCenterRow(item Item, innerWidth int, selected, dup bool) st
 	} else if dup {
 		suffix = kindSuffix(item)
 	}
+	if !item.IsFolder && isLostNote(m.rootDir, item.Path) {
+		// a note a folder rule took from this account (SPEC-ENTERPRISE §8.8)
+		suffix += " · " + i18n.T(i18n.EntNoAccessMark)
+	}
 	name = truncate(name, max(1, textWidth-lipgloss.Width(suffix)))
 
 	mark := " "

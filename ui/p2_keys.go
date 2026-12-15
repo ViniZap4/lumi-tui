@@ -55,6 +55,16 @@ func (m Model) updateP2Key(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return mm, cmd
 		}
 	}
+	switch key {
+	case "ctrl+h", "ctrl+j", "ctrl+k", "ctrl+l":
+		// SPEC-NAVEGACAO-PROJETOS §3.2: toward the docked panel (or back
+		// to the body) before the neighbour panes
+		if m.notePrefix == "" && v.prefix == "" && !v.hints.on {
+			if mm, cmd, ok := m.p2Spatial(v, key[len(key)-1:], m.paneNav); ok {
+				return mm, cmd
+			}
+		}
+	}
 	if mm, cmd, ok := m.p2Key(v, key); ok {
 		return mm, cmd
 	}
@@ -177,7 +187,7 @@ func (m Model) p2Key(v *p2View, key string) (Model, tea.Cmd, bool) {
 		case v.visual:
 			v.visual = false
 		case v.panel.open:
-			v.panel.open, v.panel.focus = false, false
+			v.panel.open, v.panel.focus, v.panel.zoom = false, false, false
 		}
 		return m, nil, true
 	case "q":
@@ -230,7 +240,7 @@ func (m Model) p2Key(v *p2View, key string) (Model, tea.Cmd, bool) {
 	case "C":
 		mm, cmd := m.p2SheetOpen(v, true)
 		return mm, cmd, true
-	case "tab":
+	case "tab", "shift+tab":
 		mm, cmd := m.p2PanelToggle(v)
 		return mm, cmd, true
 	case "H", "L":
@@ -314,7 +324,7 @@ var p2PanelPass = map[string]bool{
 	" ": true, "?": true, ",": true, ":": true, "-": true, "/": true, "f": true, "F": true, "u": true, "ctrl+r": true,
 	"e": true, "i": true, "a": true, "A": true, "o": true, "m": true, "t": true, "p": true, "c": true, ">": true, "<": true,
 	"y": true, "q": true, "ctrl+w": true, "ctrl+h": true, "ctrl+j": true, "ctrl+k": true, "ctrl+l": true, "ctrl+c": true,
-	"ctrl+o": true, "shift+tab": true,
+	"ctrl+o": true,
 }
 
 // p2ShellG are the shell's `g` chords the focused panel lets through

@@ -111,7 +111,7 @@ func (m Model) findNoteLoose(target string) string {
 			}
 			return nil
 		}
-		if strings.EqualFold(filepath.Ext(p), ".md") {
+		if strings.EqualFold(filepath.Ext(p), ".md") && !isLostNote(m.rootDir, p) {
 			notes = append(notes, p)
 		}
 		return nil

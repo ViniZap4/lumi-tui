@@ -34,6 +34,11 @@ type p2Panel struct {
 	sheet       convSheet // the conversations sheet (§10.5)
 	dPend       bool      // the first d of `d d` on a property row
 	card        string    // the issue the panel last showed (panelCard)
+	// dock is the side the panel docks to in a wide pane: "right" (the
+	// default) or "left" (Ctrl-w H / L); a pane under 100 columns docks
+	// it at the bottom whatever this says (SPEC-NAVEGACAO-PROJETOS §4)
+	dock string
+	zoom bool // Ctrl-w z: the panel fills its pane (no window beside it)
 }
 
 // p2PRow is one row the panel's j/k visit: the properties line (or, with
@@ -134,14 +139,15 @@ func (m Model) p2PanelKey(v *p2View, key string) (Model, tea.Cmd, bool) {
 		v.panelCur()
 	case "k", "up":
 		v.panel.row = max(0, v.panel.row-1)
-	case "tab":
-		v.panel.focus = false
+	case "tab", "shift+tab":
+		// back to the body (SPEC-NAVEGACAO-PROJETOS §3.2), out of full screen
+		v.panel.focus, v.panel.zoom = false, false
 	case "esc", "q":
 		if v.panel.grid {
 			return m.p2GridToggle(v), nil, true
 		}
 		// NAVEGACAO §4: Esc / q close the panel, the board keeps the card
-		v.panel.open, v.panel.focus = false, false
+		v.panel.open, v.panel.focus, v.panel.zoom = false, false, false
 	case "C":
 		mm, cmd := m.p2SheetOpen(v, true)
 		return mm, cmd, true

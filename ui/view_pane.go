@@ -170,6 +170,9 @@ func (m Model) renderPane(p *notePane, w, h int, origin bool) []string {
 	if p.buf.saveErr != "" {
 		marks += " ⚠"
 	}
+	if isLostNote(m.rootDir, p.buf.path) {
+		marks += " " + i18n.T(i18n.EntNoAccessMark) // SPEC-ENTERPRISE §8.8
+	}
 	view := p.modeLabel()
 	if p.view == viewSplit && p.previewFocus {
 		view += i18n.T(i18n.CorePreviewSuffix)

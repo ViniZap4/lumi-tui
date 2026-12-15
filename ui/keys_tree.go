@@ -62,9 +62,13 @@ func (m Model) updateTreeNavModal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			if strings.HasPrefix(destDir+string(filepath.Separator), m.pendingMoveFolder+string(filepath.Separator)) {
 				return m, nil
 			}
-			filesystem.MoveFolder(m.pendingMoveFolder, destDir)
+			from := m.pendingMoveFolder
 			m.pendingMoveFolder = ""
 			m.showNav = false
+			if cmd := m.boundFolderMove(from, filepath.Join(destDir, filepath.Base(from))); cmd != nil {
+				return m, cmd // the server moves notes and rules first (folder_move.go)
+			}
+			filesystem.MoveFolder(from, destDir)
 			return m, m.loadItems
 		}
 	case "g":

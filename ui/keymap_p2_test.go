@@ -25,12 +25,14 @@ type kmP2Snap struct {
 	panel, panelFocus              bool
 	refused                        int
 	focus                          string
+	dock                           string
 }
 
 func kmSnapshotP2(v *p2View) kmP2Snap {
 	s := kmP2Snap{tab: v.tab, display: v.display, lens: v.lens, group: v.group, query: v.query, visual: v.visual,
 		confirm: v.confirm, hints: v.hints.on, undo: len(v.undo), redo: len(v.redo), rcur: v.rcur, zoom: v.zoom, folded: len(v.folded),
-		prefix: v.prefix, rows: len(v.rows), panel: v.panel.open, panelFocus: v.panel.focus, refused: v.refused, focus: v.focus}
+		prefix: v.prefix, rows: len(v.rows), panel: v.panel.open, panelFocus: v.panel.focus, refused: v.refused, focus: v.focus,
+		dock: v.panel.dock}
 	if v.tab == p2TabRoadmap {
 		s.idx = v.rcur
 	}
@@ -94,6 +96,25 @@ func kmFinishP2(m Model, state map[string]any) Model {
 		if pn, _ := state["panel"].(bool); pn {
 			v.panel.open, v.panel.focus = true, false // open, the body keeps the keys
 		}
+		m = kmPanelWindow(m, v, state)
+	}
+	return m
+}
+
+// kmPanelWindow applies the N2 state keys (SPEC-NAVEGACAO-PROJETOS
+// §3.2): `dock` (left | right | bottom: a pane under 100 columns) and
+// `zoom` (the panel full screen).
+func kmPanelWindow(m Model, v *p2View, state map[string]any) Model {
+	switch state["dock"] {
+	case "left", "right":
+		// wide enough that each of two side-by-side panes keeps a docked
+		// (not bottom) panel
+		v.panel.dock, m.width = state["dock"].(string), 2*p2NarrowCols+20
+	case "bottom":
+		m.width = p2NarrowCols - 10
+	}
+	if z, _ := state["zoom"].(bool); z {
+		v.panel.zoom = true
 	}
 	return m
 }
@@ -229,6 +250,9 @@ var kmP2Checks = map[string]kmCheckFn{
 	"panel.close": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
 		return want(!a.p2.panel && a.p2.visual == b.p2.visual, "panel still open")
 	},
+	"panel.dock": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		return want(a.p2.dock == argS(c.expect.Args, "side"), "dock %q", a.p2.dock)
+	},
 	"panel.focus": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
 		return want(a.ctx != b.ctx, "focus unchanged (%s)", a.ctx)
 	},
@@ -300,6 +324,7 @@ func kmPanelFixture(t *testing.T, m Model, state map[string]any) Model {
 	}
 	v.details[r.Path] = readP2Detail(text)
 	v.panel.open, v.panel.focus = true, true
+	m = kmPanelWindow(m, v, state)
 	if row, _ := state["row"].(string); row != "" {
 		for i, pr := range v.panelRows() {
 			if pr.kind == row {

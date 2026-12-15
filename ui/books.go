@@ -24,7 +24,7 @@ func (m Model) WithBooks(mgr *feed.Manager, activeID string) Model {
 	m.activeBookID = activeID
 	if mgr != nil {
 		if v, ok := mgr.View(activeID); ok {
-			m.lastMirrorGen, m.lastSettingsGen = v.MirrorGen, v.SettingsGen
+			m.lastMirrorGen, m.lastSettingsGen, m.lastFoldersGen = v.MirrorGen, v.SettingsGen, v.FoldersGen
 		}
 	}
 	return m
@@ -48,6 +48,13 @@ func (m Model) onBooksChanged() (tea.Model, tea.Cmd) {
 		cmds = append(cmds, m.showToast(n, ToastInfo, 5*time.Second))
 	}
 	v, ok := m.bookMgr.View(m.activeBookID)
+	// a catch-up may have stopped syncing notes (folder loss, §8.8)
+	m.refreshLostNotes()
+	if ok && v.FoldersGen != m.lastFoldersGen {
+		// a folder rule changed: the locks are read again
+		m.lastFoldersGen = v.FoldersGen
+		cmds = append(cmds, m.refreshRestrictedCmd(), m.loadItems)
+	}
 	if ok && v.SettingsGen != m.lastSettingsGen {
 		// The book settings changed (property schema): project screens re-read them.
 		m.lastSettingsGen = v.SettingsGen

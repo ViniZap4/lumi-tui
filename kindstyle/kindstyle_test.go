@@ -299,3 +299,18 @@ func TestLinkIconVectors(t *testing.T) {
 		}
 	}
 }
+
+// SPEC-ENTERPRISE §8: a restricted folder is the lock, whatever its style;
+// the match is the folder itself, case-folded.
+func TestRestrictedFolderKind(t *testing.T) {
+	b := Book{Restricted: []string{"RH"}, Folders: []Folder{{Path: "RH", Icon: "folder.star", Tone: "danger"}}}
+	if got := KindOf(Item{Path: "rh/", IsDir: true}, b); got != Restricted {
+		t.Fatalf("RH: %+v", got)
+	}
+	if got := KindOf(Item{Path: "RH/Sub", IsDir: true}, b); got.Kind != "folder" {
+		t.Fatalf("a sub-folder of RH: %+v", got)
+	}
+	if got := KindOf(Item{Path: "RH2", IsDir: true}, b); got.Kind != "folder" {
+		t.Fatalf("RH2: %+v", got)
+	}
+}

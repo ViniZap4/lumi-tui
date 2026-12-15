@@ -1,0 +1,30 @@
+ ◫ 001  este aparelho ▫
+ ≡ notas  P App                                                                                         projeto · Lista
+ App  1 Quadro  2 Lista  3 Árvore  4 Ciclo  5 Roadmap  6 Relatórios                                   4 abertas  + Nova
+ / filtrar
+ Backlog (2)                                                            ╭──────────────────────────────────────────────╮
+ > ○ WEB-1     Tarefa 1                                  task      App  │ WEB-1                                        │
+   ○ WEB-2     Tarefa 2                                  task      App  │ Tarefa 1                                     │
+ A fazer (2)                                                            │ ○ Backlog · +1                               │
+   ○ WEB-3     Tarefa 3                                  task      App  │ → A fazer L                                  │
+   ○ WEB-4     Tarefa 4                                  task      App  │                                              │
+                                                                        │                                              │
+                                                                        │                                              │
+                                                                        │                                              │
+                                                                        │                                              │
+                                                                        │                                              │
+                                                                        │                                              │
+                                                                        │                                              │
+                                                                        │                                              │
+                                                                        │                                              │
+                                                                        │                                              │
+                                                                        │                                              │
+                                                                        │                                              │
+                                                                        │                                              │
+                                                                        │                                              │
+                                                                        │                                              │
+                                                                        │                                              │
+                                                                        │                                              │
+                                                                        ╰──────────────────────────────────────────────╯
+ j k linha   ⏎ abrir   x status / resolver   X cancelar tarefa   C comentar   ␣vp propriedades   ␣vc conversas   …
+ PROJETO  P ~/App.md                                                                                              local

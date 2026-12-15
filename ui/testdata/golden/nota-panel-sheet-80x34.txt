@@ -2,33 +2,33 @@
  ≡ notas  P Fluxo                                              projeto · Quadro
  Fluxo   ▾ Quadro                                             4 abertas  + Nova
  / filtrar
-◐ Fazendo (1)          │◐ Revisão (1)           ╭──────────────────────────────╮
-◐ WEB-2                │◐ WEB-3                 │ WEB-3                        │
-  Cadastro             │  Sessão                │ Sessão                       │
-                       │  ↺1 ❝2                 │ ◐ Revisão · +1               │
-                       │├─ ◐ Reprovado (1) ↓ ─… │ → Feito L   → Reprovado J    │
-                       │◐ WEB-4                 │                              │
-                       │  Token                 │                              │
-                       │                        │                              │
-                       │                        │                              │
-                       │                        │                              │
-                       │                        │                              │
-                       │                        │                              │
-                       │                        │                              │
-                       │                        │                              │
-                       │                        │ ──────────────────────────── │
-                       │                        │ Conversas                    │
-                       │                        │ @ana Movi para … ↳ 1 · ontem │
-                       │                        │                              │
-                       │                        │                              │
-                       │                        │                              │
-                       │                        │                              │
-                       │                        │                              │
-                       │                        │                              │
-                       │                        │                              │
-                       │                        │                              │
-                       │                        │                              │
-                       │                        │                              │
- ↺ volta · Reprovado → Fazendo                  ╰──────────────────────────────╯
+◐ Fazendo (1)             │◐ Revisão (1)             │● Feito (0)
+◐ WEB-2                   │◐ WEB-3                   │  vazio
+  Cadastro                │  Sessão                  │
+                          │  ↺1 ❝2                   │
+                          │├─ ◐ Reprovado (1) ↓ ────…│
+                          │◐ WEB-4                   │
+                          │  Token                   │
+                          │                          │
+                          │                          │
+                          │                          │
+                          │                          │
+                          │                          │
+                          │                          │
+ ↺ volta · Reprovado → Fazendo
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ──────────────────────────────────────────────────────────────────────────── │
+│ Conversas                                                                    │
+│ @ana Movi para Revisão.                                          ↳ 1 · ontem │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
  j k conversa   ⏎ l abrir conversa   h voltar às conversas   r responder   …
  PROJETO  P ~/Fluxo.md                                                    local

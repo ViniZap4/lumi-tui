@@ -122,8 +122,9 @@ var extraIcons = func() []iconDef {
 
 // uiIcons are glyphs that are not a type (kept apart from iconRegistry,
 // which mirrors spec/vectors/icons/icons.json): the read-only seal of
-// SPEC-PARTE2 §2.2 (Nerd fa-lock, ASCII "RO").
-var uiIcons = []iconDef{{"seal.readonly", 0xf023, "RO"}}
+// SPEC-PARTE2 §2.2 (Nerd fa-lock, ASCII "RO"), and the lock of a
+// restricted folder (SPEC-ENTERPRISE §8; the web's folder.lock).
+var uiIcons = []iconDef{{"seal.readonly", 0xf023, "RO"}, {"folder.lock", 0xf023, "L"}}
 
 func iconDefOf(id string) (iconDef, bool) {
 	for _, d := range uiIcons {
