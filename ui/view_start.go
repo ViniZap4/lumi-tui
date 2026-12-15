@@ -55,6 +55,15 @@ func (m Model) startBookAccess(b books.Book) string {
 	if w := lvl.word(); w != "" {
 		parts = append(parts, w)
 	}
+	// Enterprise (SPEC-ENTERPRISE §5.5): "via grupo engenharia" when a
+	// group or the organization gave the access.
+	if m.bookMgr != nil && b.IsBound() {
+		if v, ok := m.bookMgr.View(b.ID); ok {
+			if via := v.Ent.ViaText(); via != "" {
+				parts = append(parts, truncate(via, 28))
+			}
+		}
+	}
 	return strings.Join(parts, " ")
 }
 

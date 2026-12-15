@@ -20,6 +20,9 @@ type RemoteVault struct {
 	Role    string
 	CanEdit *bool
 	Mirror  bool
+	// Access is the enterprise access (SPEC-ENTERPRISE §5.5); nil when
+	// the server has no organization.
+	Access *Access
 }
 
 // Listing is one account's `GET /api/vaults` result.

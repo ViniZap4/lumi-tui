@@ -85,10 +85,15 @@ func bookBinding(b books.Book) string {
 }
 
 func runBooksList(args []string, stdout, stderr io.Writer) int {
+	withAccess := false
 	for _, a := range args {
 		if a == "--help" || a == "-h" {
 			fmt.Fprint(stdout, booksUsage())
 			return 0
+		}
+		if a == "--access" {
+			withAccess = true
+			continue
 		}
 		fmt.Fprintf(stderr, i18n.T(i18n.CliErrUnknownFlagLine), a)
 		return 64
@@ -103,6 +108,10 @@ func runBooksList(args []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 	active := reg.ActiveBook()
+	var live *liveAccess
+	if withAccess {
+		live = fetchLiveAccess(reg.Books)
+	}
 	for i, b := range reg.Books {
 		mark := " "
 		if active != nil && active.ID == b.ID {
@@ -114,8 +123,112 @@ func runBooksList(args []string, stdout, stderr io.Writer) int {
 		} else if b.IsBound() {
 			fmt.Fprintln(stdout, i18n.T(i18n.CliBooksPathNone))
 		}
+		if line := live.line(b); line != "" {
+			fmt.Fprintln(stdout, "      "+line)
+		}
 	}
 	return 0
+}
+
+// liveAccess is what the servers said about each bound book's access
+// (SPEC-ENTERPRISE §5.5) for `lumi vaults --access` (the plain list stays
+// offline and fast): kind, level, "via grupo …"
+// and the read-only seal, or "sem acesso" when an account that answered
+// no longer lists the book. Unreachable accounts say nothing.
+type liveAccess struct {
+	listed map[string]bool              // account key -> answered
+	vaults map[string]books.RemoteVault // account key + vault id
+}
+
+func liveKey(server, user string) string {
+	return strings.TrimRight(strings.ToLower(server), "/") + "|" + strings.ToLower(user)
+}
+
+// fetchLiveAccess lists the vaults of every account that has a bound
+// book (4 s budget, errors ignored: the listing works offline).
+func fetchLiveAccess(bs []books.Book) *liveAccess {
+	file, err := account.Load()
+	if err != nil || len(file.Accounts) == 0 {
+		return nil
+	}
+	want := map[string]bool{}
+	for _, b := range bs {
+		if b.IsBound() && b.VaultID != "" {
+			want[liveKey(b.ServerURL, b.Account)] = true
+		}
+	}
+	var accts []account.Account
+	for _, a := range file.Accounts {
+		if want[liveKey(a.Server, a.Username)] && a.Token != "" {
+			accts = append(accts, a)
+		}
+	}
+	if len(accts) == 0 {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	defer cancel()
+	listings, _ := books.FetchListings(ctx, accts, nil)
+	la := &liveAccess{listed: map[string]bool{}, vaults: map[string]books.RemoteVault{}}
+	for _, l := range listings {
+		k := liveKey(l.ServerURL, l.Account)
+		la.listed[k] = true
+		for _, v := range l.Vaults {
+			la.vaults[k+"|"+strings.ToLower(v.VaultID)] = v
+		}
+	}
+	return la
+}
+
+func (la *liveAccess) line(b books.Book) string {
+	if la == nil || !b.IsBound() || b.VaultID == "" {
+		return ""
+	}
+	k := liveKey(b.ServerURL, b.Account)
+	if !la.listed[k] {
+		return ""
+	}
+	v, ok := la.vaults[k+"|"+strings.ToLower(b.VaultID)]
+	if !ok {
+		return i18n.T(i18n.EntAccessNone)
+	}
+	return accessSummary(v)
+}
+
+// accessSummary is "acesso: edição · grupo Engenharia · via grupo
+// engenharia" ("" when the server has no organization and nothing
+// beyond the role is known).
+func accessSummary(v books.RemoteVault) string {
+	e := v.Access
+	if e == nil {
+		return ""
+	}
+	var parts []string
+	lvl := ""
+	switch {
+	case v.Mirror || e.HasCeiling("mirror"):
+		lvl = i18n.T(i18n.AccessMirror)
+	case e.Level == "admin":
+		lvl = i18n.T(i18n.AccessAdmin)
+	case e.Level == "edit":
+		lvl = i18n.T(i18n.AccessEdit)
+	case e.Level == "comment":
+		lvl = i18n.T(i18n.AccessComments)
+	case e.Level == "read":
+		lvl = i18n.T(i18n.AccessRead)
+	}
+	if lvl != "" {
+		parts = append(parts, i18n.T(i18n.AccessMenuNoRole, lvl))
+	}
+	if e.ReadOnly {
+		parts = append(parts, i18n.T(i18n.AccessReadOnly))
+	}
+	for _, p := range []string{e.KindText(), e.ViaText(), e.CeilingsText()} {
+		if p != "" {
+			parts = append(parts, p)
+		}
+	}
+	return strings.Join(parts, " · ")
 }
 
 func runBooksRefresh(args []string, stdout, stderr io.Writer) int {

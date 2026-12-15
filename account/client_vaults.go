@@ -35,6 +35,26 @@ type RemoteVault struct {
 	// Mirror: this server only holds a read-only mirror of the vault
 	// (SPEC-PARTE2 §2.2, the access level "espelho").
 	Mirror bool `json:"mirror,omitempty"`
+	// Enterprise fields (SPEC-ENTERPRISE §5.5); absent without an
+	// organization.
+	Kind   string       `json:"kind,omitempty"`
+	Group  *VaultGroup  `json:"group,omitempty"`
+	Access *VaultAccess `json:"access,omitempty"`
+}
+
+// VaultGroup is the owning group of a group book (§5.5).
+type VaultGroup struct {
+	ID   string `json:"id"`
+	Slug string `json:"slug"`
+	Name string `json:"name"`
+}
+
+// VaultAccess is the "access" object (§5.5, §6.6).
+type VaultAccess struct {
+	Level    string   `json:"level"`
+	ReadOnly bool     `json:"read_only"`
+	Via      []string `json:"via"`
+	Ceilings []string `json:"ceilings"`
 }
 
 // VaultMember mirrors one row of `GET /api/vaults/:vault/members`. Only

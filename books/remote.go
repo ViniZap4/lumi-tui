@@ -29,7 +29,7 @@ func FetchListings(ctx context.Context, accts []account.Account, hc *http.Client
 		}
 		l := Listing{ServerURL: a.Server, Account: a.Username, AccountAddedAt: a.AddedAt}
 		for _, v := range vs {
-			rv := RemoteVault{VaultID: v.ID, Name: v.Name, Role: v.Role, CanEdit: v.CanEdit, Mirror: v.Mirror}
+			rv := RemoteVault{VaultID: v.ID, Name: v.Name, Role: v.Role, CanEdit: v.CanEdit, Mirror: v.Mirror, Access: AccessFrom(v)}
 			if v.Federation != nil {
 				rv.FederationRole = v.Federation.Role
 				rv.Mirror = rv.Mirror || v.Federation.Role == "mirror"
@@ -39,4 +39,22 @@ func FetchListings(ctx context.Context, accts []account.Account, hc *http.Client
 		listings = append(listings, l)
 	}
 	return listings, errs
+}
+
+// AccessFrom converts a listed vault's §5.5 fields (nil when the server
+// sent none of them).
+func AccessFrom(v account.RemoteVault) *Access {
+	if v.Kind == "" && v.Group == nil && v.Access == nil {
+		return nil
+	}
+	a := &Access{Kind: clean(v.Kind)}
+	if v.Group != nil {
+		a.GroupSlug, a.GroupName = clean(v.Group.Slug), clean(v.Group.Name)
+	}
+	if v.Access != nil {
+		a.Level, a.ReadOnly = clean(v.Access.Level), v.Access.ReadOnly
+		a.Via = append([]string(nil), v.Access.Via...)
+		a.Ceilings = append([]string(nil), v.Access.Ceilings...)
+	}
+	return a
 }

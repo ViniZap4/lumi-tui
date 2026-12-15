@@ -35,6 +35,11 @@ func main() {
 	// Subcommand dispatch happens before parseArgs so `lumi <subcommand>` is
 	// not mis-parsed as `lumi <directory>`.
 	if len(os.Args) >= 2 {
+		// CLI subcommands confirm a 428 step_up_required on the terminal
+		// (SPEC-ENTERPRISE §13.4); the MCP server never prompts (stdin is
+		// its protocol) and the full-screen TUI never does either: the
+		// prompt is removed again below before the TUI starts.
+		enableCLIStepUp(os.Args[1])
 		switch os.Args[1] {
 		case "login":
 			os.Exit(runLoginCmd(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
@@ -116,6 +121,10 @@ func main() {
 			os.Exit(runSugarCmd(os.Args[1:], os.Stdout, os.Stderr))
 		}
 	}
+
+	// Past this point the full-screen TUI runs (`lumi`, `lumi <dir>`,
+	// `lumi open` falling through): it must never prompt on the terminal.
+	disableStepUpForTUI()
 
 	rootDir, initialNote, splash, exitCode, ok := parseArgs(takeReduceMotion(os.Args[1:]))
 	if !ok {

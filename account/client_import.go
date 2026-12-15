@@ -81,6 +81,10 @@ type ServerInfo struct {
 	Name      string `json:"name"`
 	Version   string `json:"version"`
 	MaxFileMB int    `json:"max_file_mb"`
+	// PasswordLogin is the server's password-login policy
+	// (SPEC-ENTERPRISE §12): enabled | admin_only | disabled; "" on
+	// servers that predate it (= enabled).
+	PasswordLogin string `json:"password_login,omitempty"`
 }
 
 // Info calls `GET /api/info`. MaxFileMB is 0 on servers that predate it.

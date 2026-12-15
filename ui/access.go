@@ -46,7 +46,40 @@ func accessOf(bound, known, canEdit, mirror bool, role string) accessLevel {
 }
 
 func accessOfView(v feed.BookView) accessLevel {
+	if e := v.Ent; e != nil && e.Level != "" && v.Book.IsBound() {
+		// The enterprise level (SPEC-ENTERPRISE §6.6) is the server's own
+		// answer for custom roles and group grants: use it over the
+		// role-name table.
+		switch {
+		case v.Mirror || e.HasCeiling("mirror"):
+			return accessMirror
+		case e.Level == "admin":
+			return accessFull
+		case e.Level == "edit" && !e.ReadOnly:
+			return accessEdit
+		case e.Level == "comment":
+			return accessComments
+		case e.Level == "read", e.ReadOnly:
+			return accessRead
+		}
+	}
 	return accessOf(v.Book.IsBound(), v.AccessKnown, v.CanEdit, v.Mirror, v.Role)
+}
+
+// entDetail is the enterprise half of the row menu's access line: the
+// book kind, "via grupo …" and any ceilings ("" without an org).
+func entDetail(v feed.BookView) string {
+	e := v.Ent
+	if e == nil {
+		return ""
+	}
+	var parts []string
+	for _, p := range []string{e.KindText(), e.ViaText(), e.CeilingsText()} {
+		if p != "" {
+			parts = append(parts, p)
+		}
+	}
+	return strings.Join(parts, " · ")
 }
 
 // readOnly: the seal shows.
@@ -102,12 +135,16 @@ func (m Model) accessMenuLine(b books.Book) string {
 		return ""
 	}
 	v, ok := m.bookMgr.View(b.ID)
-	if !ok || (!v.AccessKnown && !v.Mirror) {
+	if !ok || (!v.AccessKnown && !v.Mirror && v.Ent == nil) {
 		return ""
 	}
 	lvl := accessOfView(v)
+	line := i18n.T(i18n.AccessMenuLine, lvl.name(), v.Role)
 	if v.Role == "" {
-		return i18n.T(i18n.AccessMenuNoRole, lvl.name())
+		line = i18n.T(i18n.AccessMenuNoRole, lvl.name())
 	}
-	return i18n.T(i18n.AccessMenuLine, lvl.name(), v.Role)
+	if d := entDetail(v); d != "" {
+		line += " · " + d
+	}
+	return line
 }

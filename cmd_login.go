@@ -35,12 +35,38 @@ func runLoginCmd(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprint(stdout, loginUsage())
 		return 0
 	}
-	serverURL := strings.TrimSpace(args[0])
+	sso := false
+	var rest []string
+	for _, a := range args {
+		if a == "--sso" {
+			sso = true
+			continue
+		}
+		rest = append(rest, a)
+	}
+	if len(rest) != 1 {
+		fmt.Fprint(stderr, i18n.T(i18n.CliLoginNeedsURL))
+		fmt.Fprint(stderr, loginUsage())
+		return 64
+	}
+	serverURL := strings.TrimSpace(rest[0])
 
 	client, err := account.NewClient(serverURL)
 	if err != nil {
 		fmt.Fprintf(stderr, i18n.T(i18n.CliErrorV), err)
 		return 1
+	}
+	if !sso {
+		// A server whose password login is not enabled signs people in
+		// through the browser (SPEC-ENTERPRISE §11.5, §12).
+		ictx, icancel := context.WithTimeout(context.Background(), 10*time.Second)
+		if info, err := client.Info(ictx); err == nil && info.PasswordLogin != "" && info.PasswordLogin != "enabled" {
+			sso = true
+		}
+		icancel()
+	}
+	if sso {
+		return runDeviceLogin(client, stdout, stderr)
 	}
 
 	reader := bufio.NewReader(stdin)
@@ -76,6 +102,25 @@ func runLoginCmd(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return 1
 	}
 
+	if code := storeSession(client, resp, stderr); code != 0 {
+		return code
+	}
+
+	displayName := resp.User.DisplayName
+	if displayName == "" {
+		displayName = resp.User.Username
+	}
+	path, _ := account.Path()
+	fmt.Fprintf(stdout, i18n.T(i18n.CliLoginSignedIn), resp.User.Username, displayName, path)
+	if n := serveAppLinks(ctx, linkWaitAfterLogin); n > 0 {
+		fmt.Fprintln(stdout, i18n.T(i18n.CliLoginAppToo))
+	}
+	return 0
+}
+
+// storeSession saves a new session for the account like every sign-in
+// does: the account in accounts.yaml, the token in tokens.yaml.
+func storeSession(client *account.Client, resp *account.SessionResponse, stderr io.Writer) int {
 	file, err := account.Load()
 	if err != nil {
 		fmt.Fprintf(stderr, i18n.T(i18n.CliErrReadAccountsFile), err)
@@ -95,13 +140,50 @@ func runLoginCmd(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, i18n.T(i18n.CliErrWriteAccountsFile), err)
 		return 1
 	}
+	return 0
+}
 
-	displayName := resp.User.DisplayName
-	if displayName == "" {
-		displayName = resp.User.Username
+// runDeviceLogin signs in through lumi's device flow (SPEC-ENTERPRISE
+// §11): it prints the user code and the verification address (never
+// opens a browser itself), polls at the server's interval, and stores
+// the session exactly like a password login.
+func runDeviceLogin(client *account.Client, stdout, stderr io.Writer) int {
+	ctx, cancel := context.WithTimeout(context.Background(), 11*time.Minute)
+	defer cancel()
+	host, _ := os.Hostname()
+	label := i18n.T(i18n.EntDeviceLabel)
+	if host = strings.TrimSpace(host); host != "" {
+		label += " (" + host + ")"
 	}
-	path, _ := account.Path()
-	fmt.Fprintf(stdout, i18n.T(i18n.CliLoginSignedIn), resp.User.Username, displayName, path)
+	dc, err := client.StartDeviceFlow(ctx, label)
+	if err != nil {
+		fmt.Fprintf(stderr, i18n.T(i18n.CliLoginFailed), describeLoginError(err))
+		return 1
+	}
+	code := account.DisplayUserCode(dc.UserCode)
+	uri := account.SafeDisplayURL(dc.VerificationURI)
+	if code == "" || uri == "" {
+		fmt.Fprintf(stderr, i18n.T(i18n.CliLoginFailed), i18n.T(i18n.EntDeviceUnsupp))
+		return 1
+	}
+	fmt.Fprintf(stdout, i18n.T(i18n.EntDeviceStart), client.BaseURL().String())
+	fmt.Fprintln(stdout)
+	fmt.Fprintf(stdout, i18n.T(i18n.EntDeviceCode), code)
+	fmt.Fprintf(stdout, i18n.T(i18n.EntDeviceURL), uri)
+	if full := account.SafeDisplayURL(dc.VerificationURIComplete); full != "" && full != uri {
+		fmt.Fprintf(stdout, i18n.T(i18n.EntDeviceURLFull), full)
+	}
+	fmt.Fprintln(stdout)
+	fmt.Fprintf(stdout, i18n.T(i18n.EntDeviceWaiting), (dc.ExpiresIn+59)/60)
+	resp, err := client.WaitDeviceToken(ctx, dc, nil)
+	if err != nil {
+		fmt.Fprintf(stderr, i18n.T(i18n.CliLoginFailed), describeLoginError(err))
+		return 1
+	}
+	if code := storeSession(client, resp, stderr); code != 0 {
+		return code
+	}
+	fmt.Fprintf(stdout, i18n.T(i18n.EntDeviceSignedIn), client.BaseURL().String(), resp.User.Username)
 	if n := serveAppLinks(ctx, linkWaitAfterLogin); n > 0 {
 		fmt.Fprintln(stdout, i18n.T(i18n.CliLoginAppToo))
 	}
@@ -199,4 +281,36 @@ func describeLoginError(err error) string {
 		}
 	}
 	return err.Error()
+}
+
+// enableCLIStepUp installs the terminal step-up prompt for a CLI
+// subcommand (never for `lumi mcp`).
+func enableCLIStepUp(sub string) {
+	if sub == "mcp" {
+		account.SetStepUpPrompter(nil)
+		return
+	}
+	account.SetStepUpPrompter(ttyStepUp)
+}
+
+// disableStepUpForTUI removes the prompt before the full-screen TUI
+// starts: a password prompt there would fight Bubbletea for the tty.
+func disableStepUpForTUI() { account.SetStepUpPrompter(nil) }
+
+// ttyStepUp is the CLI's step-up prompt: it explains why on
+// stderr and reads the password from the terminal without echo. Without
+// a terminal it refuses (no password is ever read from a pipe here).
+func ttyStepUp(context.Context) (string, error) {
+	fd := int(os.Stdin.Fd())
+	if !term.IsTerminal(fd) {
+		return "", i18n.Error(i18n.EntStepUpNeedsTTY)
+	}
+	fmt.Fprint(os.Stderr, i18n.T(i18n.EntStepUpWhy))
+	fmt.Fprint(os.Stderr, i18n.T(i18n.EntStepUpPrompt))
+	raw, err := term.ReadPassword(fd)
+	fmt.Fprintln(os.Stderr)
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(string(raw)), nil
 }

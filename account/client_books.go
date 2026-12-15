@@ -28,9 +28,29 @@ type ChangedNote struct {
 }
 
 // DeletedNote is a tombstone from `GET /api/vaults/:vault/changes`.
+// Reason (SPEC-ENTERPRISE §8.8) tells a real delete from a note that
+// became hidden to the caller (moved into a restricted folder) or was
+// re-keyed to an opaque id (NewID). Servers without restricted folders
+// omit it: absent means "deleted".
 type DeletedNote struct {
-	ID  string `json:"id"`
-	Seq int64  `json:"seq"`
+	ID     string `json:"id"`
+	Seq    int64  `json:"seq"`
+	Reason string `json:"reason,omitempty"`
+	NewID  string `json:"new_id,omitempty"`
+}
+
+// Tombstone reasons (SPEC-ENTERPRISE §8.8).
+const (
+	ReasonDeleted = "deleted"
+	ReasonHidden  = "hidden"
+	ReasonRekeyed = "rekeyed"
+)
+
+// IsDelete reports a real delete: reason "deleted" or absent (older
+// servers). Only a real delete may turn unsent edits into a conflict
+// copy; any other (or unknown) reason means "access lost".
+func (d DeletedNote) IsDelete() bool {
+	return d.Reason == "" || d.Reason == ReasonDeleted
 }
 
 // ChangesPage is the body of `GET /api/vaults/:vault/changes?after=N`.

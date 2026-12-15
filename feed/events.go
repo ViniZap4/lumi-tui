@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+
+	"github.com/vinizap/lumi/tui-client/account"
 )
 
 // Event names of SPEC-LIVROS §3.3.
@@ -23,6 +25,8 @@ type HelloVault struct {
 	Seq     int64  `json:"seq"`
 	Role    string `json:"role"`
 	CanEdit bool   `json:"can_edit"`
+	// Access: SPEC-ENTERPRISE §5.5 (only once an organization exists).
+	Access *account.VaultAccess `json:"access,omitempty"`
 }
 
 // Hello is the first event of every connection.
@@ -44,6 +48,8 @@ type VaultAccess struct {
 	VaultID string `json:"vault_id"`
 	Role    string `json:"role"`
 	CanEdit bool   `json:"can_edit"`
+	// Access: SPEC-ENTERPRISE §5.5 (only once an organization exists).
+	Access *account.VaultAccess `json:"access,omitempty"`
 }
 
 // VaultUpdated announces name/owner/federation changes.

@@ -42,6 +42,12 @@ type Syncer struct {
 	// them (read-only books, or an API that cannot push).
 	NoPush bool
 	Now    func() time.Time
+	// FolderResync makes the next CatchUp relist the book first and stop
+	// syncing every known note the list no longer holds (a folder-rule
+	// change, SPEC-ENTERPRISE §8.8).
+	FolderResync bool
+
+	retried bool // onGone already followed one re-key for this push
 }
 
 // PushOutcome is what a Push did.
@@ -128,7 +134,7 @@ func (s *Syncer) Pending() []string {
 		}
 		abs := filepath.Join(s.Root, rel)
 		n, _ := filesystem.ReadNote(abs)
-		if n == nil || noteIDFor(s.Root, abs, n) != id {
+		if n == nil || s.idOf(abs, n) != id {
 			continue
 		}
 		if BodyHash(n.Content) != e.Hash {
@@ -195,11 +201,23 @@ func (s *Syncer) Push(ctx context.Context, absPath string) (PushResult, error) {
 		return PushResult{}, err
 	}
 	res := PushResult{Path: s.rel(absPath)}
-	local.ID = noteIDFor(s.Root, absPath, local)
+	local.ID = s.idOf(absPath, local)
 	id := local.ID
 	if id == "" {
 		return res, fmt.Errorf("%s: note has no id", res.Path)
 	}
+	if s.IsUnsynced(id) {
+		return res, ErrNoteUnsynced
+	}
+	out, err := s.push(ctx, local, res)
+	if err != nil && out.Outcome == PushNoop {
+		return s.onGone(ctx, local, res, err)
+	}
+	return out, err
+}
+
+func (s *Syncer) push(ctx context.Context, local *domain.Note, res PushResult) (PushResult, error) {
+	id := local.ID
 	base, hasBase := s.Bases.Load(id)
 	if hasBase && sameBody(local.Content, base.Text) {
 		if !s.IsClean(id, local) {
@@ -227,7 +245,7 @@ func (s *Syncer) Push(ctx context.Context, absPath string) (PushResult, error) {
 			return res, err
 		}
 		if sameBody(snap.Text, local.Content) {
-			return res, s.Record(id, absPath, snap)
+			return res, s.Record(id, local.Path, snap)
 		}
 		entry, ok := s.Cache.Notes[id]
 		if !ok || entry.Hash != BodyHash(snap.Text) || snap.State == "" {

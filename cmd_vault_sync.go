@@ -203,14 +203,41 @@ func runVaultSyncCmd(args []string, stdout, stderr io.Writer) int {
 	// Files the server does not know (an unknown id, or no id at all) are
 	// created through POST .../import below (SPEC-LIVROS-SERVIDORES §2.8).
 	var fresh []string
-	ids := make([]string, 0, len(localByID))
-	for id := range localByID {
-		ids = append(ids, id)
+	// Re-keys first (SPEC-ENTERPRISE §8.7): a file whose id the server
+	// re-keyed (an alias from an earlier pass, or a `rekeyed` tombstone)
+	// syncs under its new id like any other note.
+	for _, id := range sortedNoteIDs(localByID) {
+		local := localByID[id]
+		sid := syncer.ServerID(id)
+		if _, ok := remoteByID[sid]; !ok && !opts.DryRun && syncer.Known(id) {
+			newID, how, c := syncer.SettleMissing(ctx, id, local.Path)
+			switch how {
+			case feed.SettledRekeyed:
+				sid = newID
+			case feed.SettledConflict:
+				delete(localByID, id)
+				stats.Conflicts++
+				fmt.Fprintf(stdout, i18n.T(i18n.EntSyncRekeyBoth), relTo(absTarget, local.Path), c.Path, c.Copy)
+				continue
+			}
+		}
+		if sid != id {
+			delete(localByID, id)
+			local.ID = sid
+			localByID[sid] = local
+		}
 	}
-	sort.Strings(ids)
+	ids := sortedNoteIDs(localByID)
 	for _, id := range ids {
 		local := localByID[id]
 		rel := relTo(absTarget, local.Path)
+		if syncer.IsUnsynced(id) {
+			// The server no longer shows this note to this account
+			// (SPEC-ENTERPRISE §8.8): never push it, never re-create it.
+			stats.Unsynced++
+			fmt.Fprintf(stdout, i18n.T(i18n.EntSyncUnsynced), rel)
+			continue
+		}
 		if _, ok := remoteByID[id]; !ok {
 			fresh = append(fresh, local.Path)
 			continue
@@ -226,6 +253,11 @@ func runVaultSyncCmd(args []string, stdout, stderr io.Writer) int {
 		// concurrent remote edits survive; with no usable base and both
 		// sides changed, both versions are kept.
 		res, err := syncer.SyncNote(ctx, local.Path)
+		if errors.Is(err, feed.ErrNoteUnsynced) {
+			stats.Unsynced++
+			fmt.Fprintf(stdout, i18n.T(i18n.EntSyncUnsynced), rel)
+			continue
+		}
 		if err != nil {
 			fmt.Fprintf(stderr, i18n.T(i18n.CliSyncErrPush), rel, err)
 			stats.PushFailed++
@@ -502,6 +534,7 @@ type syncStats struct {
 	PushPlanned          int
 	PushSkippedUnknownID int
 	PushFailed           int
+	Unsynced             int // notes no longer visible to this account (folder loss)
 	Conflicts            int
 	Pulled               int
 	PullPlanned          int
@@ -612,4 +645,13 @@ func createNewNotes(ctx context.Context, client *account.Client, syncer *feed.Sy
 		fmt.Fprintf(stderr, i18n.T(i18n.SyncCreateErr), err)
 		stats.PushFailed++
 	}
+}
+
+func sortedNoteIDs(m map[string]*domain.Note) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
 }

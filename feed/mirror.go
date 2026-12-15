@@ -41,6 +41,9 @@ type MirrorStats struct {
 	Conflicts               []Conflict
 	Errors                  []string // per-note push failures (note left dirty)
 	Refused                 []string // notes the server refused to serve (kept in BookCache.Stuck)
+	// Unsynced lists local files that stopped syncing because the server
+	// no longer shows their note to this account (SPEC-ENTERPRISE §8.8).
+	Unsynced []string
 }
 
 // Conflict is a note whose local version had to be set aside.
@@ -74,7 +77,7 @@ func (m *Mirror) buildIndex() {
 			return nil
 		}
 		if n, _ := filesystem.ReadNote(p); n != nil && n.ID != "" {
-			id := noteIDFor(m.Root, p, n)
+			id := m.idOf(p, n)
 			if _, dup := m.index[id]; !dup {
 				m.index[id] = p
 			}
@@ -110,6 +113,7 @@ func noteIDFor(root, absPath string, n *domain.Note) string {
 // ApplyNote brings one changed note into the folder.
 func (m *Mirror) ApplyNote(ctx context.Context, rn account.RemoteNote, st *MirrorStats) error {
 	m.buildIndex()
+	m.resume(rn.ID) // listed again: access is back
 	rel, err := safeRel(rn.Path)
 	if err != nil {
 		return err
@@ -279,6 +283,11 @@ func (m *Mirror) serverFrontmatter(ctx context.Context, id string) ([]byte, bool
 // ApplyDelete removes a tombstoned note when it is clean.
 func (m *Mirror) ApplyDelete(id string, st *MirrorStats) error {
 	m.buildIndex()
+	if m.IsUnsynced(id) {
+		// Already handed to the user (folder loss): never delete it.
+		delete(m.index, id)
+		return nil
+	}
 	p, ok := m.index[id]
 	if !ok {
 		return m.Forget(id)

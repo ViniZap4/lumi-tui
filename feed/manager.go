@@ -70,6 +70,12 @@ type bookInfo struct {
 	again       bool
 	mirrorGen   uint64
 	settingsGen uint64
+	// folderResync: a folder-rule change was announced; the next
+	// catch-up relists the book first (SPEC-ENTERPRISE §8.8).
+	folderResync bool
+	// ent is the enterprise access (SPEC-ENTERPRISE §5.5) from the
+	// listing (kind, group) and the feed (access); nil without an org.
+	ent *books.Access
 }
 
 // BookView is a snapshot for the UI.
@@ -100,6 +106,9 @@ type BookView struct {
 	// SettingsGen bumps on a `vault.updated` naming `settings` (the book
 	// settings changed: property schema, task statuses, folder styles).
 	SettingsGen uint64
+	// Ent is the enterprise access (SPEC-ENTERPRISE §5.5): kind, group,
+	// level, via, ceilings. nil when the server has no organization.
+	Ent *books.Access
 }
 
 // NewManager builds a manager over a loaded registry and accounts.
@@ -293,6 +302,10 @@ func (m *Manager) View(bookID string) (BookView, bool) {
 		LastSynced: bi.lastSynced, Errors: append([]string(nil), bi.errs...), Dirty: append([]string(nil), bi.dirty...),
 		Pending: append([]string(nil), bi.pending...), Conflicts: append([]Conflict(nil), bi.conflicts...),
 		MirrorGen: bi.mirrorGen, SettingsGen: bi.settingsGen}
+	if bi.ent != nil {
+		e := *bi.ent
+		v.Ent = &e
+	}
 	if a, ok := m.accountFor(*b); ok {
 		in.HasAccount = true
 		in.TokenPresent = a.Token != ""
@@ -362,6 +375,7 @@ func (m *Manager) handle(a account.Account, u Update) {
 			}
 			bi.revoked, bi.reason = false, ""
 			bi.canEdit, bi.role, bi.access = hv.CanEdit, hv.Role, true
+			bi.ent = mergeAccess(bi.ent, hv.Access)
 			bi.catchUp.Head = hv.Seq
 			// Pending local edits (made offline) are flushed on reconnect
 			// through the same loop.
@@ -385,6 +399,7 @@ func (m *Manager) handle(a account.Account, u Update) {
 		if b := m.bookForLocked(a, p.VaultID); b != nil {
 			bi := m.infoLocked(*b)
 			bi.canEdit, bi.role, bi.revoked, bi.reason, bi.access = p.CanEdit, p.Role, false, "", true
+			bi.ent = mergeAccess(bi.ent, p.Access)
 		} else if m.store.Registry.ByVaultID(p.VaultID) == nil {
 			refresh = true
 		}
@@ -399,6 +414,10 @@ func (m *Manager) handle(a account.Account, u Update) {
 		if b := m.bookForLocked(a, p.VaultID); b != nil {
 			if slices.Contains(p.Fields, "settings") {
 				m.infoLocked(*b).settingsGen++
+			}
+			if slices.Contains(p.Fields, "folders") {
+				m.infoLocked(*b).folderResync = true
+				schedule = append(schedule, *b)
 			}
 			go m.refreshVault(a, *b)
 		}
@@ -478,6 +497,17 @@ func (m *Manager) noteAccessLocked(listings []books.Listing) {
 				}
 				bi := m.infoLocked(b)
 				bi.mirror = v.Mirror
+				if v.Access != nil {
+					// Kind and group come from the listing; a live
+					// feed's access object wins over a listed one.
+					e := *v.Access
+					if bi.ent != nil && bi.access && bi.ent.Level != "" {
+						e.Level, e.ReadOnly, e.Via, e.Ceilings = bi.ent.Level, bi.ent.ReadOnly, bi.ent.Via, bi.ent.Ceilings
+					}
+					bi.ent = &e
+				} else {
+					bi.ent = nil
+				}
 				if !bi.access && v.CanEdit != nil {
 					bi.canEdit, bi.role, bi.access = *v.CanEdit, v.Role, true
 				}
@@ -591,8 +621,10 @@ func (m *Manager) runCatchUp(a account.Account, b books.Book) {
 		root := bookRoot(b)
 		m.mu.Lock()
 		canEdit := m.infoLocked(b).canEdit
+		folderResync := m.infoLocked(b).folderResync
+		m.infoLocked(b).folderResync = false
 		m.mu.Unlock()
-		s := &Syncer{VaultID: b.VaultID, Root: root, Cache: cache, Bases: BasesFor(m.cacheDir, b.ID), NoPush: !canEdit, Now: m.Now}
+		s := &Syncer{VaultID: b.VaultID, Root: root, Cache: cache, Bases: BasesFor(m.cacheDir, b.ID), NoPush: !canEdit, Now: m.Now, FolderResync: folderResync}
 		if err == nil {
 			if napi, ok := api.(NoteAPI); ok {
 				s.API = napi
@@ -636,6 +668,12 @@ func (m *Manager) runCatchUp(a account.Account, b books.Book) {
 		}
 		for _, e := range append(res.Stats.Errors, fr.errs...) {
 			bi.errs = append(bi.errs, i18n.T(i18n.CliFeedPushErr, m.Now().Format("15:04:05"), e))
+		}
+		for _, p := range res.Stats.Unsynced {
+			m.notices = append(m.notices, i18n.T(i18n.EntFeedUnsynced, p))
+		}
+		if err != nil && folderResync && s.FolderResync {
+			bi.folderResync = true // the relist failed: try again next pass
 		}
 		for _, e := range res.Stats.Refused {
 			bi.errs = append(bi.errs, i18n.T(i18n.CliFeedPullErr, m.Now().Format("15:04:05"), e))
@@ -757,4 +795,19 @@ func (m *Manager) UpdateRegistry(fn func(reg *books.Registry) bool) error {
 		m.ping()
 	}
 	return err
+}
+
+// mergeAccess applies a feed "access" object onto the known enterprise
+// access (keeping the listed kind and group). nil in = unchanged.
+func mergeAccess(cur *books.Access, in *account.VaultAccess) *books.Access {
+	if in == nil {
+		return cur
+	}
+	var e books.Access
+	if cur != nil {
+		e = *cur
+	}
+	n := books.AccessFrom(account.RemoteVault{Access: in})
+	e.Level, e.ReadOnly, e.Via, e.Ceilings = n.Level, n.ReadOnly, n.Via, n.Ceilings
+	return &e
 }

@@ -148,7 +148,9 @@ Uso:
   lumi books use <livro>            torna <livro> o livro ativo (atalho: switch)
 
 <livro> é o id do livro, a posição (a partir de 1), a pasta ou o nome.
-'lumi vaults' é atalho de 'lumi books list'.
+'lumi vaults' é atalho de 'lumi books list' e só lê este aparelho.
+Com --access, pergunta aos servidores o acesso de cada livro ligado (nível,
+"via grupo …", somente leitura, sem acesso).
 `, `lumi books — manage books (livros): local folders and server vaults
 
 A book is a separate space of notes. It lives only on this device
@@ -183,7 +185,9 @@ Usage:
   lumi books use <book>             make <book> the active book (alias: switch)
 
 <book> is a book id, its 1-based position, its folder path or its name.
-'lumi vaults' is an alias of 'lumi books list'.
+'lumi vaults' is an alias of 'lumi books list' and reads this device only.
+With --access, it asks the servers for each bound book's access (level,
+"via group …", read-only, no access).
 `},
 		CliUsageChanges: {`lumi changes — o feed de mudanças de um livro
 
@@ -305,8 +309,14 @@ Behaviour:
 
 Uso:
   lumi login <url-do-servidor>
+  lumi login --sso <url-do-servidor>
 
-  Pede usuário e senha, chama POST /api/auth/login no servidor,
+  Com --sso, entra pelo navegador (login único da empresa, qualquer fator
+  de MFA): mostra um código e um endereço; abra o endereço em qualquer
+  navegador, confira o código e aprove. O TUI nunca abre o navegador
+  sozinho.
+
+  Sem --sso, pede usuário e senha, chama POST /api/auth/login no servidor,
   adiciona a conta a ~/.config/lumi/accounts.yaml (compartilhado com o
   Lumi.app neste Mac, sem segredos) e guarda a sessão do TUI em
   ~/.config/lumi/tokens.yaml (0600).
@@ -323,8 +333,14 @@ Uso:
 
 Usage:
   lumi login <server-url>
+  lumi login --sso <server-url>
 
-  Prompts for username and password, calls POST /api/auth/login on the
+  With --sso, signs in through the browser (your company's single
+  sign-on, any MFA factor): it shows a code and an address; open the
+  address in any browser, check the code and approve. The TUI never
+  opens the browser by itself.
+
+  Without --sso, prompts for username and password, calls POST /api/auth/login on the
   given server, adds the account to ~/.config/lumi/accounts.yaml (shared
   with Lumi.app on this Mac, no secrets) and stores the TUI's session
   token in ~/.config/lumi/tokens.yaml (0600).

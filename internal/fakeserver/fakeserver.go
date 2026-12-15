@@ -99,6 +99,9 @@ type Server struct {
 	epochSeq     int
 	contents     int
 
+	// tombs are /changes tombstones (SPEC-ENTERPRISE §8.8 reasons).
+	tombs []map[string]any
+
 	files    map[string][]byte // attachments (files.go)
 	uploads  []string
 	imported []string
@@ -225,6 +228,69 @@ func (s *Server) AddNote(id, path, text string) {
 	s.notes[id] = n
 	s.order = append(s.order, id)
 	s.stateLocked(n)
+}
+
+// RemoveNote takes a note away from the caller as the server would:
+// reason "" (an older server), "deleted", "hidden" (moved into a
+// restricted folder) or "rekeyed" (newID set). The note then answers
+// 404 everywhere and /changes carries the tombstone.
+func (s *Server) RemoveNote(id, reason, newID string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.notes, id)
+	for i, o := range s.order {
+		if o == id {
+			s.order = append(s.order[:i], s.order[i+1:]...)
+			break
+		}
+	}
+	s.head++
+	t := map[string]any{"id": id, "seq": s.head}
+	if reason != "" {
+		t["reason"] = reason
+	}
+	if newID != "" {
+		t["new_id"] = newID
+	}
+	s.tombs = append(s.tombs, t)
+}
+
+// RekeyNote re-keys a note as SPEC-ENTERPRISE §8.7 does: same history
+// and crdt_epoch under newID (path too, unless newPath is ""), the
+// frontmatter id rewritten, and a `rekeyed` tombstone for the old id.
+func (s *Server) RekeyNote(oldID, newID, newPath string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := s.notes[oldID]
+	delete(s.notes, oldID)
+	// Keep the history: every state token of the old id maps to the new.
+	for t, txt := range s.states {
+		if d := mustDecode(t); strings.HasPrefix(d, oldID+"@") {
+			s.states[token(newID, mustAtoi(strings.TrimPrefix(d, oldID+"@")))] = txt
+		}
+	}
+	n.ID = newID
+	if newPath != "" {
+		n.Path = newPath
+	}
+	if n.Front != nil {
+		n.Front["id"] = newID
+	}
+	s.notes[newID] = n
+	for i, o := range s.order {
+		if o == oldID {
+			s.order[i] = newID
+		}
+	}
+	s.head++
+	s.tombs = append(s.tombs, map[string]any{"id": oldID, "seq": s.head, "reason": "rekeyed", "new_id": newID})
+	s.head++
+	n.Seq = s.head
+}
+
+func mustAtoi(v string) int {
+	n, _ := strconv.Atoi(v)
+	return n
 }
 
 // SetFrontmatter sets a note's frontmatter (served by GET .../content;
@@ -372,7 +438,13 @@ func (s *Server) changes(w http.ResponseWriter, r *http.Request) {
 			notes = append(notes, s.row(n))
 		}
 	}
-	writeJSON(w, 200, map[string]any{"notes": notes, "deleted": []any{}, "head": s.head, "more": false})
+	deleted := []map[string]any{}
+	for _, t := range s.tombs {
+		if t["seq"].(int64) > after {
+			deleted = append(deleted, t)
+		}
+	}
+	writeJSON(w, 200, map[string]any{"notes": notes, "deleted": deleted, "head": s.head, "more": false})
 }
 
 func (s *Server) list(w http.ResponseWriter, r *http.Request) {

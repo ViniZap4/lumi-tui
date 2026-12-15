@@ -143,6 +143,17 @@ func (s *Syncer) CatchUp(ctx context.Context, api ChangesAPI) (CatchUpResult, er
 		if err != nil {
 			return res, err
 		}
+		// Folder loss first (SPEC-ENTERPRISE §8.8): a hidden or re-keyed
+		// note drops its base whether or not a folder is mirrored, and a
+		// re-keyed clean file must follow its note before the new id is
+		// applied below.
+		for _, d := range page.Deleted {
+			if !d.IsDelete() {
+				if err := s.applyLoss(m, d, &res.Stats); err != nil {
+					return res, err
+				}
+			}
+		}
 		if m != nil {
 			for _, n := range page.Notes {
 				if err := apply(n.RemoteNote); err != nil {
@@ -150,6 +161,9 @@ func (s *Syncer) CatchUp(ctx context.Context, api ChangesAPI) (CatchUpResult, er
 				}
 			}
 			for _, d := range page.Deleted {
+				if !d.IsDelete() {
+					continue
+				}
 				delete(cache.Stuck, d.ID)
 				if err := m.ApplyDelete(d.ID, &res.Stats); err != nil {
 					return res, err
@@ -167,6 +181,18 @@ func (s *Syncer) CatchUp(ctx context.Context, api ChangesAPI) (CatchUpResult, er
 			return res, errors.New("changes: server returned more=true without progress")
 		}
 		cache.Cursor = next
+		if !page.More && s.FolderResync {
+			// A folder-rule change (§8.8): relist only after every pending
+			// page is applied, so a real `deleted` tombstone still deletes
+			// (a clean file goes) instead of being taken for "hidden".
+			if err := s.ResyncFolders(ctx, api, &res.Stats); err != nil {
+				return res, err
+			}
+			s.FolderResync = false
+			if m != nil {
+				m.index = nil // files may have stopped syncing
+			}
+		}
 		if !page.More {
 			if m != nil && cache.MirrorFormat < MirrorFormat {
 				if fresh {

@@ -153,6 +153,19 @@ func (c *Client) Logout(ctx context.Context) error {
 }
 
 func (c *Client) do(ctx context.Context, method, path string, body any, requireToken bool, out any) error {
+	err := c.doOnce(ctx, method, path, body, requireToken, out)
+	if !needsStepUp(err) || method == "GET" || path == stepUpPath || StepUpPrompter() == nil || c.token == "" {
+		return err
+	}
+	// SPEC-ENTERPRISE §13.4: a privilege action without a fresh step-up
+	// answers 428; confirm the password, then retry once.
+	if serr := c.StepUp(ctx); serr != nil {
+		return serr
+	}
+	return c.doOnce(ctx, method, path, body, requireToken, out)
+}
+
+func (c *Client) doOnce(ctx context.Context, method, path string, body any, requireToken bool, out any) error {
 	u := *c.baseURL
 	// `path` may carry a query string (e.g. "/api/.../notes?limit=200").
 	// Split before assigning to u.Path so the query lands in
@@ -210,6 +223,14 @@ func (c *Client) do(ctx context.Context, method, path string, body any, requireT
 	}
 	defer resp.Body.Close()
 
+	if resp.StatusCode == http.StatusUnauthorized && ctx.Value(keep401Key{}) != nil {
+		// The caller tells a wrong password from a dead session by the
+		// error code (step-up, §13.4).
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		var env errorEnvelope
+		_ = json.Unmarshal(b, &env)
+		return &APIError{Status: resp.StatusCode, Code: env.Error, Detail: env.Detail}
+	}
 	if resp.StatusCode == http.StatusUnauthorized {
 		// Drain the body so the connection can be reused, then return the
 		// canonical sentinel.

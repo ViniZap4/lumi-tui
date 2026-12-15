@@ -33,6 +33,23 @@ type BookCache struct {
 	// them so one bad note never freezes the whole mirror (LUMI-254);
 	// every later catch-up retries them first.
 	Stuck map[string]StuckNote `json:"stuck,omitempty"`
+	// Unsynced holds notes this client stopped syncing because the
+	// server no longer shows them to this account (a tombstone with
+	// reason hidden, a 403 folder_denied, or absent after a
+	// folder-rule resync; SPEC-ENTERPRISE §8.8). Their base is gone, the
+	// local file is the user's and is never deleted, pushed or imported.
+	Unsynced map[string]UnsyncedNote `json:"unsynced,omitempty"`
+	// Aliases maps a local id to the server id a re-key gave the note
+	// (SPEC-ENTERPRISE §8.7) when the file carries no `id:` line to
+	// rewrite (no frontmatter, a canvas).
+	Aliases map[string]string `json:"aliases,omitempty"`
+}
+
+// UnsyncedNote is a local file that no longer syncs (see Unsynced).
+type UnsyncedNote struct {
+	Path   string    `json:"path,omitempty"` // relative to the book folder
+	Reason string    `json:"reason"`         // hidden | denied
+	Since  time.Time `json:"since"`
 }
 
 // StuckNote is a note a catch-up could not apply, kept for retry.
@@ -86,6 +103,8 @@ func LoadCache(dir, bookID, vaultID, serverURL string) *BookCache {
 		// Rebound or switched server: seq is per server, start over, but
 		// keep note hashes (the files on disk did not change).
 		c.Notes = disk.Notes
+		c.Unsynced = disk.Unsynced
+		c.Aliases = disk.Aliases
 		if c.Notes == nil {
 			c.Notes = map[string]NoteEntry{}
 		}
