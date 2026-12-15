@@ -744,6 +744,7 @@ Uso:
   lumi login <url-do-servidor>   entra num lumi-server v2
   lumi accounts [--verify]   lista as contas conectadas (várias por servidor)
   lumi accounts link|signout|remove   compartilha a entrada com o Lumi.app; sai aqui ou no Mac inteiro
+  lumi mfa status|enable|disable|recovery-codes   segundo fator da conta
   lumi books [list|refresh|link|unlink|rename|use]   gerencia os livros
   lumi vaults                atalho de 'lumi books list'
   lumi vault link <pasta>    registra uma pasta como livro
@@ -793,6 +794,7 @@ Usage:
   lumi login <server-url>    sign in to a lumi-server v2 instance (Phase 5)
   lumi accounts [--verify]   list signed-in accounts (several per server)
   lumi accounts link|signout|remove   share sign-in with Lumi.app; sign out here or on the whole Mac
+  lumi mfa status|enable|disable|recovery-codes   your account's second factor
   lumi books [list|refresh|link|unlink|rename|use]   manage books (livros)
   lumi vaults                alias of 'lumi books list'
   lumi vault link <path>     register a directory as a vault (Phase 5)

@@ -35,6 +35,10 @@ type SessionResponse struct {
 	Token     string    `json:"token"`
 	ExpiresAt time.Time `json:"expires_at,omitempty"`
 	User      User      `json:"user"`
+	// Restricted is "mfa_enrolment" for an enrolment-only session
+	// (SPEC-ENTERPRISE §13.3): only `lumi mfa enable` works until a
+	// factor is confirmed.
+	Restricted string `json:"restricted,omitempty"`
 }
 
 // User mirrors the server's user DTO.
@@ -130,7 +134,17 @@ func (c *Client) BaseURL() *url.URL {
 // HTTP 401 surfaces as ErrUnauthorized; other 4xx/5xx as *APIError.
 func (c *Client) Login(ctx context.Context, username, password string) (*SessionResponse, error) {
 	var resp SessionResponse
-	if err := c.do(ctx, "POST", "/api/auth/login", loginRequest{Username: username, Password: password, Client: ClientKind}, false, &resp); err != nil {
+	err := c.do(context.WithValue(ctx, keep401Key{}, true), "POST", "/api/auth/login", loginRequest{Username: username, Password: password, Client: ClientKind}, false, &resp)
+	var ae *APIError
+	if errors.As(err, &ae) && ae.Status == http.StatusUnauthorized {
+		// A right password on an account with a second factor
+		// (SPEC-ENTERPRISE §13.3); every other 401 stays ErrUnauthorized.
+		if mr := mfaRequiredFrom(ae.Raw); mr != nil && mr.Token != "" {
+			return nil, mr
+		}
+		return nil, ErrUnauthorized
+	}
+	if err != nil {
 		return nil, err
 	}
 	return &resp, nil
@@ -229,7 +243,7 @@ func (c *Client) doOnce(ctx context.Context, method, path string, body any, requ
 		b, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 		var env errorEnvelope
 		_ = json.Unmarshal(b, &env)
-		return &APIError{Status: resp.StatusCode, Code: env.Error, Detail: env.Detail}
+		return &APIError{Status: resp.StatusCode, Code: env.Error, Detail: env.Detail, Raw: b}
 	}
 	if resp.StatusCode == http.StatusUnauthorized {
 		// Drain the body so the connection can be reused, then return the

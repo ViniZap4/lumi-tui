@@ -43,6 +43,8 @@ func main() {
 		switch os.Args[1] {
 		case "login":
 			os.Exit(runLoginCmd(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
+		case "mfa":
+			os.Exit(runMFACmd(os.Args[2:], os.Stdout, os.Stderr))
 		case "accounts":
 			os.Exit(runAccountsCmd(os.Args[2:], os.Stdout, os.Stderr))
 		case "books", "livros":

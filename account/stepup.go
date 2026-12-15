@@ -2,6 +2,7 @@ package account
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"sync"
@@ -74,14 +75,40 @@ func (c *Client) StepUp(ctx context.Context) error {
 	if pw == "" {
 		return ErrStepUpWrongPassword
 	}
-	err = c.doOnce(context.WithValue(ctx, keep401Key{}, true), "POST", stepUpPath, map[string]string{"password": pw}, true, nil)
+	kctx := context.WithValue(ctx, keep401Key{}, true)
+	err = c.doOnce(kctx, "POST", stepUpPath, map[string]string{"password": pw}, true, nil)
 	var ae *APIError
+	if errors.As(err, &ae) && ae.Status == http.StatusUnauthorized && ae.Code == "mfa_required" {
+		// The password was right and the account has a factor: ask for
+		// it and send both (§13.4). The code is never stored or logged.
+		askCode := stepUpCodePrompter()
+		if askCode == nil {
+			return ErrStepUpNeedsCode
+		}
+		var body struct {
+			Methods []string `json:"methods"`
+		}
+		_ = json.Unmarshal(ae.Raw, &body)
+		code, cerr := askCode(ctx, body.Methods)
+		if cerr != nil {
+			return cerr
+		}
+		method, clean := MFAMethodFor(code)
+		if clean == "" {
+			return ErrMFAInvalidCode
+		}
+		err = c.doOnce(kctx, "POST", stepUpPath, map[string]string{"password": pw, "method": method, "code": clean}, true, nil)
+		ae = nil
+	}
 	switch {
 	case err == nil:
 		return nil
 	case errors.As(err, &ae) && ae.Status == http.StatusUnauthorized:
 		if ae.Code == "invalid_credentials" {
 			return ErrStepUpWrongPassword
+		}
+		if ae.Code == "invalid_code" {
+			return ErrMFAInvalidCode
 		}
 		// Any other 401: the session itself is gone.
 		return ErrStepUpSessionEnded

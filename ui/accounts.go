@@ -853,6 +853,10 @@ func loginError(err error) string {
 	if wait, ok := account.Locked(err); ok {
 		return account.LockedMessage(wait)
 	}
+	var mfa *account.MFARequiredError
+	if errors.As(err, &mfa) {
+		return i18n.T(i18n.MfaUseCLI)
+	}
 	var apiErr *account.APIError
 	if errors.As(err, &apiErr) {
 		switch apiErr.Code {

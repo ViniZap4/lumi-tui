@@ -97,6 +97,10 @@ func runLoginCmd(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	resp, err := client.Login(ctx, username, password)
+	var mfa *account.MFARequiredError
+	if errors.As(err, &mfa) {
+		resp, err = finishMFALogin(ctx, client, mfa, reader, stdout, stderr)
+	}
 	if err != nil {
 		fmt.Fprintf(stderr, i18n.T(i18n.CliLoginFailed), describeLoginError(err))
 		return 1
@@ -112,10 +116,37 @@ func runLoginCmd(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	path, _ := account.Path()
 	fmt.Fprintf(stdout, i18n.T(i18n.CliLoginSignedIn), resp.User.Username, displayName, path)
+	if resp.Restricted == account.RestrictedMFAEnrolment {
+		fmt.Fprintf(stdout, i18n.T(i18n.MfaRestrictedLogin), client.BaseURL().String())
+	}
 	if n := serveAppLinks(ctx, linkWaitAfterLogin); n > 0 {
 		fmt.Fprintln(stdout, i18n.T(i18n.CliLoginAppToo))
 	}
 	return 0
+}
+
+// finishMFALogin asks for the TOTP or recovery code (it may echo; it is
+// never logged) and completes the challenged login. A wrong code is asked
+// again up to three times in all; the server caps the challenge too.
+func finishMFALogin(ctx context.Context, client *account.Client, mfa *account.MFARequiredError, reader *bufio.Reader, stdout, stderr io.Writer) (*account.SessionResponse, error) {
+	for attempt := 0; ; attempt++ {
+		fmt.Fprint(stdout, i18n.T(i18n.MfaCodePrompt))
+		line, err := reader.ReadString('\n')
+		if err != nil && !errors.Is(err, io.EOF) {
+			return nil, err
+		}
+		code := strings.TrimSpace(line)
+		if code == "" {
+			fmt.Fprintln(stdout)
+			return nil, i18n.Error(i18n.MfaCodeRequired)
+		}
+		resp, err := client.VerifyMFA(ctx, mfa.Token, code)
+		if errors.Is(err, account.ErrMFAInvalidCode) && attempt < 2 {
+			fmt.Fprint(stderr, i18n.T(i18n.MfaCodeRetry))
+			continue
+		}
+		return resp, err
+	}
 }
 
 // storeSession saves a new session for the account like every sign-in
@@ -288,14 +319,19 @@ func describeLoginError(err error) string {
 func enableCLIStepUp(sub string) {
 	if sub == "mcp" {
 		account.SetStepUpPrompter(nil)
+		account.SetStepUpCodePrompter(nil)
 		return
 	}
 	account.SetStepUpPrompter(ttyStepUp)
+	account.SetStepUpCodePrompter(ttyStepUpCode)
 }
 
 // disableStepUpForTUI removes the prompt before the full-screen TUI
 // starts: a password prompt there would fight Bubbletea for the tty.
-func disableStepUpForTUI() { account.SetStepUpPrompter(nil) }
+func disableStepUpForTUI() {
+	account.SetStepUpPrompter(nil)
+	account.SetStepUpCodePrompter(nil)
+}
 
 // ttyStepUp is the CLI's step-up prompt: it explains why on
 // stderr and reads the password from the terminal without echo. Without
