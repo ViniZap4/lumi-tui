@@ -39,6 +39,9 @@ func p2Book(t *testing.T, nIssues int) (Model, *p2Fake, string) {
 	m.cfg.ReduceMotion = true
 	// the remembered views live in the (shared) test config: every book
 	// starts and leaves with none
+	// the one-time `v` notice is its own test (p2_n5_test.go): here it
+	// was shown already, so goldens never depend on test order
+	m.cfg.NoticesSeen = []string{"pnav.v"}
 	forget := func() {
 		m.cfg.ProjectDisplay = map[string]string{}
 		m.persist(func(c *config.Config) { c.ProjectDisplay = map[string]string{} })

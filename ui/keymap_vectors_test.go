@@ -116,13 +116,20 @@ var kmTUIGatesN2 = map[string]bool{
 	"km.panel._3cC2dw3e_h.zoom": true, "km.panel._3cC2dw3e_l.zoom": true, "km.panel._3cC2dw3e_l.dockRight.twoPanes": true,
 }
 
-// kmTUIGates: a PNAV case the TUI's N1 / N2 gate (the lists above, every
+// kmTUIGatesN5 are the PNAV cases the TUI gates since its N5 (polish,
+// SPEC-NAVEGACAO-PROJETOS §7): the grouping picker, `s s`, Lista folds.
+var kmTUIGatesN5 = map[string]bool{
+	"km.projects2.sg": true, "km.projects2.ss": true, "km.projects2.h.list": true, "km.projects2.l.list": true,
+	"km.projects2.h.board": true,
+}
+
+// kmTUIGates: a PNAV case the TUI's N1 / N2 / N5 gate (the lists above, every
 // shell `Space P` case of a v2 book, and the view picker's cases).
 func kmTUIGates(c kmCase) bool {
 	if c.Change != "PNAV" {
 		return false
 	}
-	return kmTUIGatesN1[c.ID] || kmTUIGatesN2[c.ID] || kmTUIGatesPicker[c.ID] || strings.Contains(c.ID, "._3cSpace3e_P") && strings.HasSuffix(c.ID, ".v2")
+	return kmTUIGatesN1[c.ID] || kmTUIGatesN2[c.ID] || kmTUIGatesN5[c.ID] || kmTUIGatesPicker[c.ID] || strings.Contains(c.ID, "._3cSpace3e_P") && strings.HasSuffix(c.ID, ".v2")
 }
 
 func contains(xs []string, s string) bool {

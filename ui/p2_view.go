@@ -62,6 +62,7 @@ const (
 	p2ByProject
 	p2ByType
 	p2ByCycle
+	p2ByParent
 	p2GroupCount
 )
 
@@ -125,15 +126,19 @@ type p2View struct {
 	err      string
 	gen      int
 
-	focus   string // the focused issue's path: one cursor for the three displays
-	shared  string // the person's cursor issue (§2): set only when they move it
-	rcur    int    // roadmap row
-	colTop  map[int]int
-	folded  map[string]bool
-	visual  bool
-	vAnchor string
-	confirm bool
-	zoom    int // roadmap: 0 months, 1 weeks
+	focus  string // the focused issue's path: one cursor for the three displays
+	shared string // the person's cursor issue (§2): set only when they move it
+	rcur   int    // roadmap row
+	// roadEnter: the next Roadmap read lands on the shared cursor (§2)
+	// instead of keeping the bar the cursor was on
+	roadEnter bool
+	colTop    map[int]int
+	folded    map[string]bool
+	gfold     map[string]bool // Lista: the folded groups (groupKey), §7
+	visual    bool
+	vAnchor   string
+	confirm   bool
+	zoom      int // roadmap: 0 months, 1 weeks
 
 	prefix, count string
 	gkeys         []string // the `g`-digits sequence so far (projnav.GotoKeys)
@@ -181,7 +186,7 @@ type p2Project struct {
 
 func newP2View(root, bookID, projPath string) *p2View {
 	return &p2View{root: root, bookID: bookID, projPath: projPath, lens: "open", colTop: map[int]int{},
-		folded: map[string]bool{}, statuses: ops.DefaultIssueStatuses(), types: ops.DefaultIssueTypes(),
+		roadEnter: true, folded: map[string]bool{}, gfold: map[string]bool{}, statuses: ops.DefaultIssueStatuses(), types: ops.DefaultIssueTypes(),
 		propsStale: true, notesStale: true}
 }
 
@@ -192,7 +197,7 @@ func newP2View(root, bookID, projPath string) *p2View {
 // change updates the entry instead of pushing one; extra holds the
 // projnav.Entry the restore re-applies (never the panel).
 
-var p2GroupIDs = []string{"category", "none", "project", "type", "cycle"}
+var p2GroupIDs = []string{"category", "none", "project", "type", "cycle", "parent"}
 
 // histEntry is the screen's state as a projnav history entry.
 func (v *p2View) histEntry() projnav.Entry {
@@ -233,6 +238,7 @@ func (v *p2View) restore(extra string) {
 	if e.Cursor != "" {
 		v.focus, v.shared = e.Cursor, e.Cursor
 	}
+	v.roadEnter = true
 	v.panel.open, v.panel.focus, v.panel.zoom = false, false, false
 }
 
@@ -576,7 +582,9 @@ func (m Model) onP2Loaded(msg p2LoadedMsg) (tea.Model, tea.Cmd) {
 	}
 	v.applyPropSources(msg)
 	if v.tab == p2TabRoadmap {
+		prev := v.roadPath()
 		v.roadmap = msg.roadmap
+		v.syncRoad(prev)
 		return m, nil
 	}
 	if v.display == p2Tree {
@@ -650,7 +658,19 @@ type p2Line struct {
 	header string
 	row    int // index into shown(), -1 for a header
 	shared bool
+	gkey   string // a Lista header: its group's key (groupKey)
+	folded bool   // a Lista header whose group is folded
 }
+
+// groupKey is a Lista group's fold key and, while it is folded, the
+// cursor stop of its header (a header is never an issue path: it starts
+// with NUL).
+func (v *p2View) groupKey(name string) string {
+	return "\x00" + p2GroupIDs[clamp(v.group, 0, p2GroupCount-1)] + ":" + name
+}
+
+// isGroupStop: the cursor is on a folded Lista header, not an issue.
+func isGroupStop(focus string) bool { return strings.HasPrefix(focus, "\x00") }
 
 // p2Col is one board column.
 type p2Col struct {
@@ -662,6 +682,7 @@ type p2Col struct {
 // p2Layout is the display's arrangement of the shown rows.
 type p2Layout struct {
 	order []int    // selectable rows in display order (list, tree)
+	stops []string // the cursor stops in display order: issue paths and folded Lista headers
 	lines []p2Line // list, tree
 	cols  []p2Col  // board
 }
@@ -754,19 +775,40 @@ func (v *p2View) layout() p2Layout {
 				}
 				add(c, i)
 			}
+		case p2ByParent:
+			for i, r := range rows {
+				p := linkLabel(r.Parent)
+				if p == "" {
+					p = i18n.T(i18n.P2NoParent)
+				}
+				add(p, i)
+			}
 		}
+		// §7: a folded group shows only its header (a cursor stop); while
+		// the filter has text every group with hits stays open (LUMI-166)
+		filtering := strings.TrimSpace(v.query) != ""
 		for _, g := range groups {
 			if g.name != "" {
-				l.lines = append(l.lines, p2Line{header: fmt.Sprintf("%s (%d)", g.name, len(g.rows)), row: -1})
+				key := v.groupKey(g.name)
+				folded := v.gfold[key] && !filtering
+				l.lines = append(l.lines, p2Line{header: fmt.Sprintf("%s (%d)", g.name, len(g.rows)), row: -1, gkey: key, folded: folded})
+				if folded {
+					l.stops = append(l.stops, key)
+					continue
+				}
 			}
-			for k, i := range g.rows {
-				_ = k
+			for _, i := range g.rows {
 				l.lines = append(l.lines, p2Line{row: i, shared: v.group == p2ByProject && len(rows[i].Projects) > 1})
 				if v.group != p2ByProject || !containsInt(l.order, i) {
 					l.order = append(l.order, i)
+					l.stops = append(l.stops, rows[i].Path)
 				}
 			}
 		}
+		return l
+	}
+	for _, i := range l.order {
+		l.stops = append(l.stops, rows[i].Path)
 	}
 	return l
 }
@@ -810,10 +852,9 @@ func (v *p2View) fixFocus() {
 		v.slot = ""
 	}
 	l := v.layout()
-	rows := v.shown()
-	visible := make([]string, 0, len(l.order))
-	for _, i := range l.order {
-		visible = append(visible, rows[i].Path)
+	visible := l.stops
+	if isGroupStop(v.focus) && slicesContains(visible, v.focus) {
+		return // a folded Lista header keeps the cursor
 	}
 	// §2, the shared cursor: the person's cursor issue where this display
 	// shows it (it never changes on a view switch or a reload), else the
@@ -886,28 +927,25 @@ func (v *p2View) selection() []p2Row {
 // moveBy moves the focus n places (j / k): through the order in the list
 // and the tree, inside the focused column on the board.
 func (v *p2View) moveBy(n int) {
-	l := v.layout()
-	rows := v.shown()
-	pos := func(order []int) int {
-		for k, i := range order {
-			if rows[i].Path == v.focus {
-				return k
-			}
-		}
-		return -1
-	}
 	if v.display == p2Board {
 		v.boardMove(n)
 		return
 	}
-	if len(l.order) == 0 {
+	l := v.layout()
+	if len(l.stops) == 0 {
 		return
 	}
-	k := clamp(pos(l.order)+n, 0, len(l.order)-1)
-	if pos(l.order) < 0 {
+	at := -1
+	for k, s := range l.stops {
+		if s == v.focus {
+			at = k
+		}
+	}
+	k := clamp(at+n, 0, len(l.stops)-1)
+	if at < 0 {
 		k = 0
 	}
-	v.focus = rows[l.order[k]].Path
+	v.focus = l.stops[k]
 }
 
 // focusEnd is gg / G.
@@ -916,16 +954,14 @@ func (v *p2View) focusEnd(last bool) {
 		v.boardEnd(last)
 		return
 	}
-	l := v.layout()
-	rows := v.shown()
-	order := l.order
-	if len(order) == 0 {
+	stops := v.layout().stops
+	if len(stops) == 0 {
 		return
 	}
 	if last {
-		v.focus = rows[order[len(order)-1]].Path
+		v.focus = stops[len(stops)-1]
 	} else {
-		v.focus = rows[order[0]].Path
+		v.focus = stops[0]
 	}
 }
 

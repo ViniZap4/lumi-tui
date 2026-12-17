@@ -93,6 +93,10 @@ type Config struct {
 	// PanelProps: the issue panel opens with its properties grid instead
 	// of the quiet line (SPEC-QUADRO-VIVO §11.1; `panel_props: grid`).
 	PanelProps bool
+	// NoticesSeen are the one-time transition notices this device has
+	// shown (`notices_seen: pnav.v`, SPEC-NAVEGACAO-PROJETOS §8: the `v`
+	// notice fires once per device).
+	NoticesSeen []string
 }
 
 // Icon sets (config `icons`).
@@ -361,6 +365,8 @@ func parseLegacy(cfg *Config, data string) map[string]string {
 			cfg.ProjectDisplay = parseProjectDisplay(value)
 		case "panel_props":
 			cfg.PanelProps = value == "grid"
+		case "notices_seen":
+			cfg.NoticesSeen = strings.Fields(value)
 		}
 	}
 	return raw
@@ -472,6 +478,9 @@ project_display: %s
 	if c.PanelProps {
 		content += "\n# The issue panel opens with its properties grid (else the line)\npanel_props: grid\n"
 	}
+	if len(c.NoticesSeen) > 0 {
+		content += "\n# One-time notices already shown on this device\nnotices_seen: " + strings.Join(c.NoticesSeen, " ") + "\n"
+	}
 	if c.CommentsAuthor != "" {
 		content += "\n# The name comments are signed with on local books (empty = the login name)\ncomments.author: " + c.CommentsAuthor + "\n"
 	}
@@ -519,6 +528,23 @@ func parseProjectDisplay(v string) map[string]string {
 		}
 	}
 	return out
+}
+
+// NoticeSeen: the one-time notice id was shown on this device.
+func (c *Config) NoticeSeen(id string) bool {
+	for _, s := range c.NoticesSeen {
+		if s == id {
+			return true
+		}
+	}
+	return false
+}
+
+// MarkNotice remembers that the one-time notice id was shown.
+func (c *Config) MarkNotice(id string) {
+	if !c.NoticeSeen(id) {
+		c.NoticesSeen = append(c.NoticesSeen, id)
+	}
 }
 
 // ProjectDisplayFor is the remembered Issues display of key ("" none).

@@ -34,7 +34,7 @@ func (m Model) updateP2Pane(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	v := m.ws.focus.p2
 	before := v.focus
 	mm, cmd := m.updateP2Key(msg)
-	if v.focus != before && v.focus != "" {
+	if v.focus != before && v.focus != "" && !isGroupStop(v.focus) {
 		v.shared = v.focus
 	}
 	return mm, cmd
@@ -168,6 +168,7 @@ func (m Model) p2Key(v *p2View, key string) (Model, tea.Cmd, bool) {
 	switch key {
 	case "v":
 		m.p2ViewPicker(v)
+		m.p2VNotice()
 		return m, nil, true
 	case "R":
 		// transitional alias of 6 for one release, with its notice
@@ -359,10 +360,54 @@ func (m *Model) p2Sideways(v *p2View, d, n int) {
 	case p2Tree:
 		v.fold(map[bool]string{true: "zc", false: "zo"}[d < 0])
 	default:
-		if d < 0 {
+		if !v.foldGroup(d < 0) && d < 0 {
 			m.p2Refuse(v, i18n.T(i18n.PnavTopLevel))
 		}
 	}
+}
+
+// foldGroup is Lista's h / l (§7, as in Árvore): h folds the group under
+// the cursor and puts the cursor on its header; l on a folded header
+// opens it, the cursor on its first issue. False when there is nothing
+// to fold (no groups, or h on a folded header: the top level).
+func (v *p2View) foldGroup(close bool) bool {
+	l := v.layout()
+	if isGroupStop(v.focus) {
+		if close {
+			return false
+		}
+		key := v.focus
+		delete(v.gfold, key)
+		l = v.layout()
+		rows := v.shown()
+		for k, ln := range l.lines {
+			if ln.gkey == key {
+				for _, x := range l.lines[k+1:] {
+					if x.row >= 0 {
+						v.focus = rows[x.row].Path
+					}
+					break
+				}
+			}
+		}
+		return true
+	}
+	if !close {
+		return true // an open group: nothing to unfold
+	}
+	key := ""
+	for _, ln := range l.lines {
+		if ln.row < 0 {
+			key = ln.gkey
+			continue
+		}
+		if r := v.shown()[ln.row]; r.Path == v.focus && key != "" {
+			v.gfold[key] = true
+			v.focus = key
+			return true
+		}
+	}
+	return false
 }
 
 // p2PrefixKey is the second key of a chord (`g`, `]`, `[`, `d`, `y`, `z`,
@@ -401,6 +446,7 @@ func (m Model) p2PrefixKey(v *p2View, key string) (Model, tea.Cmd, bool) {
 		v.count = ""
 		if v.tab == p2TabRoadmap {
 			v.rcur = 0
+			v.roadMoved()
 		} else {
 			v.focusEnd(false)
 		}
@@ -442,9 +488,11 @@ func (m Model) p2PrefixKey(v *p2View, key string) (Model, tea.Cmd, bool) {
 			mm, cmd := m.p2Lens(v, map[string]string{"b": "backlog", "c": "cycle", "m": "mine", "o": "open", "n": "none", "a": "all"}[key])
 			return mm, cmd, true
 		case "sg":
-			v.group = (v.group + 1) % p2GroupCount
-			m.statusMsg = i18n.T(i18n.P2GroupedBy, v.groupName())
+			m.p2GroupPicker(v)
 			return m, nil, true
+		case "ss":
+			mm, cmd := m.p2SaveFilter(v)
+			return mm, cmd, true
 		}
 	}
 	if pre == "g" {
@@ -513,6 +561,19 @@ func (m Model) p2SoonKey(v *p2View, key string) (Model, tea.Cmd, bool) {
 // p2SoonPass are the shell keys an "em breve" body leaves to the host.
 var p2SoonPass = map[string]bool{" ": true, "?": true, ",": true, "-": true, "f": true, "F": true, "ctrl+w": true,
 	"ctrl+h": true, "ctrl+j": true, "ctrl+k": true, "ctrl+l": true, "ctrl+c": true, "ctrl+o": true}
+
+// p2VNotice is the one-release notice of `v` (§8, SPEC-KEYMAP §4.11): on
+// the first `v` press on this device it says v now opens the views (it
+// no longer cycles the displays), then never again.
+func (m *Model) p2VNotice() {
+	const id = "pnav.v"
+	if m.cfg == nil || m.cfg.NoticeSeen(id) {
+		return
+	}
+	m.cfg.MarkNotice(id)
+	m.persist(func(c *config.Config) { c.MarkNotice(id) })
+	m.statusMsg = i18n.T(i18n.PnavVNotice)
+}
 
 // p2ViewPicker is `v`: the six views with their digits, then Visão geral
 // (context `picker`; the digit picks at once).
@@ -586,8 +647,65 @@ func (v *p2View) fold(key string) {
 	}
 }
 
+var p2GroupNames = []i18n.Key{i18n.P2GroupStatus, i18n.P2GroupFlat, i18n.P2GroupProject, i18n.P2GroupType, i18n.P2GroupCycle, i18n.P2GroupParent}
+
 func (v *p2View) groupName() string {
-	return i18n.T([]i18n.Key{i18n.P2GroupStatus, i18n.P2GroupFlat, i18n.P2GroupProject, i18n.P2GroupType, i18n.P2GroupCycle}[v.group])
+	return i18n.T(p2GroupNames[clamp(v.group, 0, p2GroupCount-1)])
+}
+
+// p2GroupPicker is `s g` (§7): a small picker of the groupings
+// (categoria · nenhum · projeto · tipo · ciclo · pai) instead of cycling.
+// Grouping applies to Lista; elsewhere the picker still sets it and says
+// so ("agrupar: só na Lista").
+func (m *Model) p2GroupPicker(v *p2View) {
+	pop := &popup{title: i18n.T(i18n.P2GroupTitle), picker: true, cur: clamp(v.group, 0, p2GroupCount-1)}
+	for i, k := range p2GroupNames {
+		pop.items = append(pop.items, popItem{label: i18n.T(k), value: strconv.Itoa(i)})
+	}
+	if v.display != p2List {
+		m.statusMsg = i18n.T(i18n.P2GroupListOnly)
+	}
+	pop.run = func(m Model, it popItem, _ string) (tea.Model, tea.Cmd) {
+		p := m.focusedP2()
+		if p == nil {
+			return m, nil
+		}
+		g, _ := strconv.Atoi(it.value)
+		if g != p.group {
+			if isGroupStop(p.focus) {
+				p.focus = p.shared
+			}
+			p.group = clamp(g, 0, p2GroupCount-1)
+			p.fixFocus()
+		}
+		m.statusMsg = i18n.T(i18n.P2GroupedBy, p.groupName())
+		if p.display != p2List {
+			m.statusMsg = i18n.T(i18n.P2GroupListOnly)
+		}
+		return m, nil
+	}
+	m.openPopup(pop)
+}
+
+// p2SaveFilter is `s s` (§7): the current filter becomes the project's
+// default, one note.meta.set of the project note's `filter` (an empty
+// filter removes it; the server checks note.write).
+func (m Model) p2SaveFilter(v *p2View) (Model, tea.Cmd) {
+	q := strings.TrimSpace(v.query)
+	if q == "" && noteFilterKey(m.absOf(v.projPath)) == "" {
+		m.statusMsg = i18n.T(i18n.P2FilterCleared)
+		return m, nil
+	}
+	args := map[string]any{"set": map[string]any{"filter": q}, NoteArg: v.projPath}
+	note := i18n.T(i18n.P2FilterSaved)
+	if q == "" {
+		args = map[string]any{"unset": []any{"filter"}, NoteArg: v.projPath}
+		note = i18n.T(i18n.P2FilterCleared)
+	}
+	return m.p2Write(v, note, "", func(do p2Op) (string, error) {
+		_, cs, err := do("note.meta.set", args)
+		return cs, err
+	})
 }
 
 // --- views ------------------------------------------------------------------------
@@ -613,6 +731,7 @@ func (m Model) p2SetView(v *p2View, id projnav.View) (Model, tea.Cmd) {
 	m.persist(func(c *config.Config) { c.SetProjectDisplay(key, s) })
 	switch {
 	case tab == p2TabRoadmap:
+		v.roadEnter = true
 		return m, m.loadP2(v)
 	case tab != p2TabIssues:
 		return m, nil // the issue rows stay for the way back
@@ -1161,6 +1280,7 @@ func (m Model) p2HintKey(v *p2View, key string) (Model, tea.Cmd) {
 
 type p2RoadItem struct {
 	kind, path, title, start, end string
+	parent                        string // an issue's parent path
 }
 
 // roadItems are the roadmap's rows: releases, cycles, dated issues.
@@ -1179,15 +1299,76 @@ func (v *p2View) roadItems() []p2RoadItem {
 		return l
 	}
 	for _, r := range list("releases") {
-		out = append(out, p2RoadItem{"release", str(r, "path"), str(r, "title"), "", str(r, "due")})
+		out = append(out, p2RoadItem{kind: "release", path: str(r, "path"), title: str(r, "title"), end: str(r, "due")})
 	}
 	for _, c := range list("cycles") {
-		out = append(out, p2RoadItem{"cycle", str(c, "path"), str(c, "title"), str(c, "start"), str(c, "end")})
+		out = append(out, p2RoadItem{kind: "cycle", path: str(c, "path"), title: str(c, "title"), start: str(c, "start"), end: str(c, "end")})
 	}
 	for _, i := range list("issues") {
-		out = append(out, p2RoadItem{"issue", str(i, "path"), firstNonEmptyStr(str(i, "key")+" "+str(i, "title"), str(i, "title")), str(i, "start"), str(i, "due")})
+		out = append(out, p2RoadItem{kind: "issue", path: str(i, "path"), title: firstNonEmptyStr(str(i, "key")+" "+str(i, "title"), str(i, "title")),
+			start: str(i, "start"), end: str(i, "due"), parent: str(i, "parent")})
 	}
 	return out
+}
+
+// syncRoad puts the Roadmap cursor after a read (§2, the shared cursor):
+// entering the view, on the cursor issue's bar, else its nearest
+// ancestor's bar (an epic), else the first bar (projnav.CursorIn); a
+// reload keeps the bar it was on.
+func (v *p2View) syncRoad(prev string) {
+	items := v.roadItems()
+	if !v.roadEnter && prev != "" {
+		for i, it := range items {
+			if it.path == prev {
+				v.rcur = i
+				return
+			}
+		}
+	}
+	v.roadEnter = false
+	visible := make([]string, 0, len(items))
+	parent := map[string]string{}
+	for _, it := range items {
+		visible = append(visible, it.path)
+		if it.parent != "" {
+			parent[it.path] = it.parent
+		}
+	}
+	for _, r := range append(append([]p2Row(nil), v.rows...), v.tree...) {
+		if r.Parent != "" && parent[r.Path] == "" {
+			parent[r.Path] = r.Parent
+		}
+	}
+	var ancestors []string
+	seen := map[string]bool{v.shared: true}
+	for p := parent[v.shared]; p != "" && !seen[p]; p = parent[p] {
+		seen[p] = true
+		ancestors = append(ancestors, p)
+	}
+	at := projnav.CursorIn(projnav.ViewRoadmap, v.shared, visible, ancestors)
+	v.rcur = 0
+	for i, x := range visible {
+		if x == at && at != "" {
+			v.rcur = i
+			break
+		}
+	}
+}
+
+// roadPath is the path of the Roadmap bar under the cursor ("" none).
+func (v *p2View) roadPath() string {
+	if items := v.roadItems(); v.rcur >= 0 && v.rcur < len(items) {
+		return items[v.rcur].path
+	}
+	return ""
+}
+
+// roadMoved: the person moved the Roadmap cursor; an issue bar becomes
+// the pane's cursor issue (§2), a release or cycle bar leaves it.
+func (v *p2View) roadMoved() {
+	if items := v.roadItems(); v.rcur >= 0 && v.rcur < len(items) && items[v.rcur].kind == "issue" && items[v.rcur].path != "" {
+		v.shared, v.focus = items[v.rcur].path, items[v.rcur].path
+	}
 }
 
 func (m Model) p2RoadmapKey(v *p2View, key string, n int) (Model, tea.Cmd, bool) {
@@ -1195,10 +1376,13 @@ func (m Model) p2RoadmapKey(v *p2View, key string, n int) (Model, tea.Cmd, bool)
 	switch key {
 	case "j", "down", "J":
 		v.rcur = clamp(v.rcur+n, 0, max(0, len(items)-1))
+		v.roadMoved()
 	case "k", "up", "K":
 		v.rcur = clamp(v.rcur-n, 0, max(0, len(items)-1))
+		v.roadMoved()
 	case "G":
 		v.rcur = max(0, len(items)-1)
+		v.roadMoved()
 	case "g":
 		v.prefix = "g"
 	case "h", "l", "H", "L":
@@ -1220,6 +1404,7 @@ func (m Model) p2RoadmapKey(v *p2View, key string, n int) (Model, tea.Cmd, bool)
 		m.statusMsg = i18n.T(i18n.ProjZoomMonths)
 	case "t":
 		v.rcur = 0
+		v.roadMoved()
 		m.statusMsg = i18n.T(i18n.DayToday)
 	case "v":
 		return m, nil, true // Roadmap has no displays: v does nothing

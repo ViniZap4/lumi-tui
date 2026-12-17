@@ -297,7 +297,16 @@ func (m Model) renderP2Rows(v *p2View, w, h int) []string {
 	}
 	for _, ln := range l.lines {
 		if ln.row < 0 {
-			out = append(out, lipgloss.NewStyle().Foreground(t.Secondary).Bold(true).Render(" "+truncate(ln.header, w-2)))
+			head := ln.header
+			if ln.folded {
+				head = "▸ " + head // §7: a folded group, l opens it
+			}
+			if ln.gkey != "" && ln.gkey == v.focus {
+				cursorLine = len(out)
+				out = append(out, lipgloss.NewStyle().Foreground(t.Background).Background(accentColor).Reverse(mono).Bold(true).Render(padRight(" > "+truncate(head, w-4), w-1)))
+				continue
+			}
+			out = append(out, lipgloss.NewStyle().Foreground(t.Secondary).Bold(true).Render(" "+truncate(head, w-2)))
 			continue
 		}
 		r := rows[ln.row]
@@ -721,5 +730,5 @@ func p2Legend(v *p2View) []LegendItem {
 	case p2Tree:
 		return []LegendItem{{"j k", i18n.LgMove}, {"h l", i18n.PnavLgFolds}, {"Tab", i18n.QvLgPanel}, {"a", i18n.PnavLgNew}, {"/", i18n.LgFilter}, keys}
 	}
-	return []LegendItem{{"j k", i18n.LgMove}, {"v", i18n.PnavLgViews}, {"Tab", i18n.QvLgPanel}, {"a", i18n.PnavLgNew}, {"/", i18n.LgFilter}, keys}
+	return []LegendItem{{"j k", i18n.LgMove}, {"h l", i18n.PnavLgFolds}, {"Tab", i18n.QvLgPanel}, {"a", i18n.PnavLgNew}, {"/", i18n.LgFilter}, keys}
 }

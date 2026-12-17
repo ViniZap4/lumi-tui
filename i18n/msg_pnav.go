@@ -15,6 +15,7 @@ const (
 	PnavPickerTitle  Key = "pnav.picker_title"
 	PnavSoon         Key = "pnav.soon"
 	PnavRNotice      Key = "pnav.r_notice"
+	PnavVNotice      Key = "pnav.v_notice"
 	PnavFirstColumn  Key = "pnav.first_column"
 	PnavLastColumn   Key = "pnav.last_column"
 	PnavTopLevel     Key = "pnav.top_level"
@@ -47,6 +48,7 @@ func init() {
 		PnavPickerTitle:  {"visões · digite o número", "views · type the number"},
 		PnavSoon:         {"%s chega em breve", "%s is coming soon"},
 		PnavRNotice:      {"R agora é 6 · Relatórios", "R is now 6 · Reports"},
+		PnavVNotice:      {"v agora abre as visões; 1–6 vão direto", "v now opens the views; 1–6 go straight there"},
 		PnavFirstColumn:  {"primeira coluna", "first column"},
 		PnavLastColumn:   {"última coluna", "last column"},
 		PnavTopLevel:     {"primeiro nível", "top level"},

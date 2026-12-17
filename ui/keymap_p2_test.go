@@ -10,6 +10,7 @@ import (
 
 	"github.com/ViniZap4/lumi-spec/go/projnav"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/vinizap/lumi/tui-client/i18n"
 )
 
 // The keymap vectors' projects2 context (SPEC-KEYMAP §4.9–§4.10) over a
@@ -30,7 +31,7 @@ type kmP2Snap struct {
 
 func kmSnapshotP2(v *p2View) kmP2Snap {
 	s := kmP2Snap{tab: v.tab, display: v.display, lens: v.lens, group: v.group, query: v.query, visual: v.visual,
-		confirm: v.confirm, hints: v.hints.on, undo: len(v.undo), redo: len(v.redo), rcur: v.rcur, zoom: v.zoom, folded: len(v.folded),
+		confirm: v.confirm, hints: v.hints.on, undo: len(v.undo), redo: len(v.redo), rcur: v.rcur, zoom: v.zoom, folded: len(v.folded) + len(v.gfold),
 		prefix: v.prefix, rows: len(v.rows), panel: v.panel.open, panelFocus: v.panel.focus, refused: v.refused, focus: v.focus,
 		dock: v.panel.dock}
 	if v.tab == p2TabRoadmap {
@@ -199,10 +200,24 @@ var kmP2Checks = map[string]kmCheckFn{
 		return want(a.p2.lens == argS(c.expect.Args, "lens"), "lens %q", a.p2.lens)
 	},
 	"project.group": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		if pick, _ := c.expect.Args["pick"].(bool); pick {
+			// §7: `s g` opens the grouping picker (it no longer cycles)
+			return want(m.popup != nil && m.popup.title == i18n.T(i18n.P2GroupTitle) && len(m.popup.items) == p2GroupCount && a.p2.group == b.p2.group,
+				"no grouping picker")
+		}
 		return want(a.p2.group != b.p2.group, "group unchanged")
 	},
 	"project.fold": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
 		return want(a.p2.folded != b.p2.folded || argS(c.expect.Args, "op") == "open", "fold unchanged")
+	},
+	"project.filter.save": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		// §7: one note.meta.set of the project note's `filter`
+		v := kmP2(m)
+		if v == nil {
+			return "no project screen"
+		}
+		got := noteFilterKey(filepath.Join(v.root, filepath.FromSlash(v.projPath)))
+		return want(got == v.query && got != "", "saved filter %q, want %q", got, v.query)
 	},
 	"project.select": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string { return want(a.p2.visual, "not visual") },
 	"explorer.filter": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
@@ -398,6 +413,8 @@ func kmPrepP2(m Model, cmd string, args map[string]any) Model {
 		return m
 	}
 	switch {
+	case cmd == "project.filter.save":
+		v.query = "type:task" // a filter to save
 	case cmd == "cursor.up" || cmd == "cursor.top" || (cmd == "scroll.half" && argN(args, 1) < 0):
 		m = kmKeys(m, "j", "j")
 	case cmd == "cursor.left" && v.display == p2Board && v.tab == p2TabIssues:
@@ -451,7 +468,7 @@ func kmWaitFor(c kmCase) func() {
 		return func() {}
 	}
 	switch *c.expect.Command {
-	case "board.card.move", "project.item.toggle", "card.advance", "task.cancel", "task.cycle", "comment.resolve.toggle", "comment.send", "issue.parent", "history.undo", "history.redo", "project.date.shift", "project.item.yank":
+	case "board.card.move", "project.item.toggle", "card.advance", "task.cancel", "task.cycle", "comment.resolve.toggle", "comment.send", "issue.parent", "history.undo", "history.redo", "project.date.shift", "project.item.yank", "project.filter.save":
 		old := kmDrainWait
 		kmDrainWait = 400 * time.Millisecond
 		return func() { kmDrainWait = old }

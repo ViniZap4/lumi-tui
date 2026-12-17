@@ -11,6 +11,12 @@ const (
 	P2GroupProject   Key = "p2.group_project"
 	P2GroupType      Key = "p2.group_type"
 	P2GroupCycle     Key = "p2.group_cycle"
+	P2GroupParent    Key = "p2.group_parent"
+	P2NoParent       Key = "p2.no_parent"
+	P2GroupTitle     Key = "p2.group_title"
+	P2GroupListOnly  Key = "p2.group_list_only"
+	P2FilterSaved    Key = "p2.filter_saved"
+	P2FilterCleared  Key = "p2.filter_cleared"
 	P2LensIs         Key = "p2.lens_is"
 	P2TypeTitle      Key = "p2.type_title"
 	P2NoCanceled     Key = "p2.no_canceled"
@@ -44,11 +50,17 @@ func init() {
 	def(map[Key][2]string{
 		P2Unavailable:    {"projetos v2 indisponível neste modo", "projects v2 is not available in this mode"},
 		P2GroupedBy:      {"agrupado por %s", "grouped by %s"},
-		P2GroupStatus:    {"status", "status"},
-		P2GroupFlat:      {"sem grupos", "no groups"},
+		P2GroupStatus:    {"categoria", "category"},
+		P2GroupFlat:      {"nenhum", "none"},
 		P2GroupProject:   {"projeto", "project"},
 		P2GroupType:      {"tipo", "type"},
 		P2GroupCycle:     {"ciclo", "cycle"},
+		P2GroupParent:    {"pai", "parent"},
+		P2NoParent:       {"sem pai", "no parent"},
+		P2GroupTitle:     {"agrupar", "group by"},
+		P2GroupListOnly:  {"agrupar: só na Lista", "grouping: List only"},
+		P2FilterSaved:    {"filtro salvo como padrão do projeto", "filter saved as the project default"},
+		P2FilterCleared:  {"filtro padrão do projeto removido", "project default filter removed"},
 		P2LensIs:         {"lente: %s", "lens: %s"},
 		P2TypeTitle:      {"tipo de %s", "type of %s"},
 		P2NoCanceled:     {"este livro não tem um status cancelado", "this book has no canceled status"},

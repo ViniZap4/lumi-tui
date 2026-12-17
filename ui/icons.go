@@ -37,6 +37,7 @@ var iconRegistry = []iconDef{
 	{"attachment.image", 0xf1c5, "i"}, {"attachment.pdf", 0xf1c1, "p"}, {"attachment.audio", 0xf1c7, "a"},
 	{"attachment.video", 0xf1c8, "v"}, {"attachment.archive", 0xf1c6, "z"}, {"attachment.other", 0xf016, "."},
 	{"link.external", 0xf08e, "^"}, {"link.note", 0xf0c1, "["},
+	{"link.commit", 0xf10c, "*"}, {"link.pr", 0xf126, ">"}, {"link.repo", 0xf1c0, "R"},
 }
 
 // attachmentExts maps a lower-case extension to its attachment kind.

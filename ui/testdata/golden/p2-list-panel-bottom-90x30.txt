@@ -26,5 +26,5 @@
 │                                                                                        │
 │                                                                                        │
 ╰────────────────────────────────────────────────────────────────────────────────────────╯
- j k mover   v visões   Tab painel   a nova   / filtrar   ? teclas
+ j k mover   h l dobrar   Tab painel   a nova   / filtrar   ? teclas
  PROJETO  P ~/App.md                                                                local
