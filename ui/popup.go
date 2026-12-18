@@ -27,6 +27,11 @@ type popItem struct {
 	// preview is shown under the list while the item is the cursor's
 	// (the template picker).
 	preview string
+	// kind: "" a row; "label" a section head (not a cursor stop);
+	// "group" a foldable group head (the cycle picker's quarters), open
+	// when its rows follow
+	kind string
+	open bool
 }
 
 type popup struct {
@@ -47,6 +52,15 @@ type popup struct {
 	query  string
 	typing bool
 	run    func(m Model, it popItem, mod string) (tea.Model, tea.Cmd)
+	// build, when set, rebuilds the rows from the query (the cycle
+	// picker, SPEC-NAVEGACAO-PROJETOS §6.4: sections and quarters
+	// without a match disappear, the order never changes) and places
+	// the cursor; fold folds or unfolds the group under the cursor (op
+	// open | close | toggle), false when there is none
+	build func(p *popup)
+	fold  func(p *popup, op string) bool
+	// foot replaces the default foot line
+	foot string
 }
 
 // openPopup shows p over the current view.
@@ -108,6 +122,15 @@ func (m Model) updatePopup(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 // whitespace-separated token, folded, a substring of the label).
 func (p *popup) shown() []int {
 	var out []int
+	if p.build != nil {
+		// the rows are already the query's; section heads are no stops
+		for i, it := range p.items {
+			if it.kind != "label" {
+				out = append(out, i)
+			}
+		}
+		return out
+	}
 	toks := strings.Fields(ops.FoldStatus(p.query))
 	for i, it := range p.items {
 		lab := ops.FoldStatus(it.label)
@@ -147,6 +170,11 @@ func (m Model) updatePicker(p *popup, msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 	setQuery := func(q string) {
 		p.query = q
+		if p.build != nil {
+			p.build(p)
+			shown = p.shown()
+			return
+		}
 		shown = p.shown()
 		if len(shown) == 0 {
 			return
@@ -181,6 +209,10 @@ func (m Model) updatePicker(p *popup, msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if at < 0 {
 			return m, nil
 		}
+		if p.items[p.cur].kind == "group" && p.fold != nil {
+			p.fold(p, "toggle")
+			return m, nil
+		}
 		m.popup = nil
 		return p.run(m, p.items[p.cur], p.mod)
 	case "backspace":
@@ -213,7 +245,11 @@ func (m Model) updatePicker(p *popup, msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.popup = nil
 			return m, nil
 		case "h", "l":
-			return m, nil // folds: the view picker has no groups
+			// folds: the quarter under the cursor (the view picker has none)
+			if p.fold != nil {
+				p.fold(p, map[string]string{"h": "close", "l": "open"}[key])
+			}
+			return m, nil
 		case "/":
 			p.typing = true
 			return m, nil
@@ -257,7 +293,23 @@ func (m Model) renderPopup() string {
 		vis[i] = true
 	}
 	for i, it := range p.items {
-		if p.picker && !vis[i] {
+		if p.picker && !vis[i] && it.kind != "label" {
+			continue
+		}
+		switch it.kind {
+		case "label":
+			rows = append(rows, dim.Render(truncate(it.label, w)))
+			continue
+		case "group":
+			mark := "▸ "
+			if it.open {
+				mark = "▾ "
+			}
+			line := dim.Render(truncate(mark+it.label, w))
+			if i == p.cur {
+				line = lipgloss.NewStyle().Background(t.SelectedBg).Reverse(mono).Foreground(t.Text).Bold(true).Render(padRight(mark+it.label, w))
+			}
+			rows = append(rows, line)
 			continue
 		}
 		k := "  "
@@ -283,13 +335,17 @@ func (m Model) renderPopup() string {
 	if p.picker {
 		foot = i18n.T(i18n.PnavPickerFoot)
 	}
+	if p.foot != "" {
+		foot = p.foot
+	}
 	if p.status {
 		foot = i18n.T(i18n.CorePopupStatusFoot)
 		if p.mod != "" {
 			foot = i18n.T(i18n.CorePopupMark, p.mod, foot)
 		}
 	}
-	if pv := p.items[p.cur].preview; pv != "" {
+	if p.cur >= 0 && p.cur < len(p.items) && p.items[p.cur].preview != "" {
+		pv := p.items[p.cur].preview
 		rows = append(rows, dim.Render(strings.Repeat("─", w)))
 		for i, l := range strings.Split(pv, "\n") {
 			if i >= 8 {

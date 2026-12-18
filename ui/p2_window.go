@@ -42,7 +42,7 @@ func (m Model) p2PaneWidth() int {
 }
 
 // panelUp: the panel is on screen and can take or give the focus.
-func (v *p2View) panelUp() bool { return v.tab == p2TabIssues && v.panel.open }
+func (v *p2View) panelUp() bool { return v.issueTab() && v.panel.open }
 
 // p2Toward maps a dock side to the direction key that reaches it from
 // the body, and the one that comes back from the panel.
@@ -87,7 +87,7 @@ func (m Model) p2Spatial(v *p2View, d string, pane bool) (Model, tea.Cmd, bool) 
 // p2WindowKey is `Ctrl-w <key>` on a project screen: the panel's window
 // keys; ok=false leaves the key to the host's window commands.
 func (m Model) p2WindowKey(v *p2View, key string) (Model, tea.Cmd, bool) {
-	if v.tab != p2TabIssues || v.prefix != "" || v.hints.on {
+	if !v.issueTab() || v.prefix != "" || v.hints.on {
 		return m, nil, false
 	}
 	switch key {

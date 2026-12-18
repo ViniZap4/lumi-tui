@@ -2,6 +2,9 @@
  ≡ notes  P App                                                                                       project · Reports
  App  1 Board  2 List  3 Tree  4 Cycle  5 Roadmap  6 Reports                                              4 open  + New
  / filter
+ Burndown · Velocity · Flow · Counts
+
+ no data yet
 
 
 
@@ -13,7 +16,6 @@
 
 
 
-                                                 Reports is coming soon
 
 
 
@@ -24,7 +26,5 @@
 
 
 
-
-
- 1–6 v views   q note   ? keys
+ h l chart   t table   1–6 views   v views   ? keys
  PROJECT  P ~/App.md                                                                                              local

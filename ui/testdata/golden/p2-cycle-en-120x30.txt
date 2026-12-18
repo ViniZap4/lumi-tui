@@ -1,0 +1,30 @@
+ ◫ 001  this device ▫
+ ≡ notes  P App                                                                                         project · Cycle
+ App  1 Board  2 List  3 Tree  4 Cycle  5 Roadmap  6 Reports                                              5 open  + New
+ / filter
+   S1                  S2                  •S3                  S4                  S5                   all cycles (5)
+
+ Backlog · 2                                               │ S3 · active · 0/6 pts delivered · ▰▰▰▰▰▱▱▱ load 60%
+                                                           │ ███████·····
+   ○ WEB-1     Tarefa 1                      task      App │ > ○ WEB-3     Tarefa 3                    task      App  3
+   ○ WEB-2     Tarefa 2                      task      App │   ◐ WEB-4     Tarefa 4                    task      App  2
+                                                           │   ○ WEB-6     Tarefa 6                       task      App
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ [c ]c cycle   L H plan   h l column   c cycles   Tab panel   ? keys
+ PROJECT  P ~/App.md                                                                                              local

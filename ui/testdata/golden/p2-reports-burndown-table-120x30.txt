@@ -1,0 +1,30 @@
+ ◫ 001  este aparelho ▫
+ ≡ notas  P App                                                                                    projeto · Relatórios
+ App  1 Quadro  2 Lista  3 Árvore  4 Ciclo  5 Roadmap  6 Relatórios                                   5 abertas  + Nova
+ / filtrar
+ Burndown · Velocidade · Fluxo · Contagens
+
+ S3 · ativo · 0/6 pts entregues · por pessoa: @ana 0/2, sem responsável 0/4
+ data             restante   ideal
+ 30 nov           6          6
+ 01 dez           6          5.5
+ 02 dez           6          4.9
+ 03 dez           6          4.4
+ 04 dez           6          3.8
+ 05 dez           6          3.3
+ 06 dez           6          2.7
+
+
+
+
+
+
+
+
+
+
+
+
+
+ h l gráfico   t tabela   1–6 visões   v visões   ? teclas
+ PROJETO  P ~/App.md                                                                                              local

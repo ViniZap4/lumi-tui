@@ -48,7 +48,7 @@ func (m Model) updateP2Key(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return mm, cmd
 		}
 	}
-	if m.notePrefix == "" && v.prefix == "" && !v.hints.on && v.tab == p2TabIssues && m.activeSheet() != nil {
+	if m.notePrefix == "" && v.prefix == "" && !v.hints.on && v.issueTab() && m.activeSheet() != nil {
 		// the sheet has the keyboard (context `comments`): typed text
 		// keeps its runes, a paste arrives whole
 		if mm, cmd, ok := m.p2SheetKey(v, msg); ok {
@@ -86,7 +86,7 @@ func (m Model) p2Key(v *p2View, key string) (Model, tea.Cmd, bool) {
 		mm, cmd := m.p2HintKey(v, key)
 		return mm, cmd, true
 	}
-	if v.panel.open && v.panel.focus && v.tab == p2TabIssues && v.prefix == "" {
+	if v.panel.open && v.panel.focus && v.issueTab() && v.prefix == "" {
 		// SPEC-NAVEGACAO-PROJETOS §3.1: the focused zone owns its keys; a
 		// key the panel does not bind is refused there, never passed on
 		// to the board behind it (a refused prefix takes its next key)
@@ -158,8 +158,8 @@ func (m Model) p2Key(v *p2View, key string) (Model, tea.Cmd, bool) {
 		}
 		return m, nil, true
 	}
-	n := 1
-	if v.count != "" {
+	n, counted := 1, v.count != ""
+	if counted {
 		n, _ = strconv.Atoi(v.count)
 		n = max(1, n)
 	}
@@ -176,7 +176,7 @@ func (m Model) p2Key(v *p2View, key string) (Model, tea.Cmd, bool) {
 		mm.statusMsg = i18n.T(i18n.PnavRNotice)
 		return mm, cmd, true
 	case "g", "]", "[":
-		v.prefix = key
+		v.prefix, v.pcount = key, n // `7]c` steps seven cycles
 		return m, nil, true
 	case ":":
 		m.showInput, m.inputMode, m.inputValue = true, "p2cmd", ""
@@ -199,8 +199,10 @@ func (m Model) p2Key(v *p2View, key string) (Model, tea.Cmd, bool) {
 	switch v.tab {
 	case p2TabRoadmap:
 		return m.p2RoadmapKey(v, key, n)
-	case p2TabCycle, p2TabReports:
-		return m.p2SoonKey(v, key)
+	case p2TabCycle:
+		return m.p2CycleKey(v, key, n, counted)
+	case p2TabReports:
+		return m.p2ReportsKey(v, key)
 	}
 	switch key {
 	case "j", "down":
@@ -429,7 +431,7 @@ func (m Model) p2PrefixKey(v *p2View, key string) (Model, tea.Cmd, bool) {
 			return m, nil, true
 		case "goto":
 			v.gkeys, v.prefix = nil, ""
-			mm, cmd := m.p2CycleSoon(v)
+			mm, cmd := m.p2CycleAct(v, p2CycAct{kind: "goto", n: res.N})
 			return mm, cmd, true
 		case "cancel":
 			v.gkeys, v.prefix = nil, ""
@@ -444,16 +446,27 @@ func (m Model) p2PrefixKey(v *p2View, key string) (Model, tea.Cmd, bool) {
 	switch pre + key {
 	case "gg":
 		v.count = ""
-		if v.tab == p2TabRoadmap {
+		switch v.tab {
+		case p2TabRoadmap:
 			v.rcur = 0
 			v.roadMoved()
-		} else {
+		case p2TabCycle:
+			v.cycMove(-(1 << 20))
+		default:
 			v.focusEnd(false)
 		}
 		return m, nil, true
-	case "ga", "[c", "]c", "[C", "]C":
-		// the sprint ruler and cycle.active are N3: Ciclo answers in place
-		mm, cmd := m.p2CycleSoon(v)
+	case "ga":
+		// §6.2: the active cycle (the default one); outside Ciclo it opens there
+		mm, cmd := m.p2CycleAct(v, p2CycAct{kind: "active"})
+		return mm, cmd, true
+	case "[c", "]c", "[C", "]C":
+		by := cycStepN(key, max(1, v.pcount))
+		if pre == "[" {
+			by = -by
+		}
+		v.pcount = 0
+		mm, cmd := m.p2CycleAct(v, p2CycAct{kind: "step", n: by})
 		return mm, cmd, true
 	case "]v", "[v":
 		d := 1
@@ -463,7 +476,7 @@ func (m Model) p2PrefixKey(v *p2View, key string) (Model, tea.Cmd, bool) {
 		mm, cmd := m.p2SetView(v, projnav.StepView(v.viewID(), d))
 		return mm, cmd, true
 	}
-	if v.tab == p2TabIssues {
+	if v.issueTab() {
 		switch pre + key {
 		case "gS":
 			mm, cmd := m.p2StatusPick(v)
@@ -482,7 +495,9 @@ func (m Model) p2PrefixKey(v *p2View, key string) (Model, tea.Cmd, bool) {
 			mm, cmd := m.p2Yank(v)
 			return mm, cmd, true
 		case "zo", "zc", "za":
-			v.fold(key)
+			if v.tab == p2TabIssues {
+				v.fold(key)
+			}
 			return m, nil, true
 		case "sb", "sc", "sm", "so", "sn", "sa":
 			mm, cmd := m.p2Lens(v, map[string]string{"b": "backlog", "c": "cycle", "m": "mine", "o": "open", "n": "none", "a": "all"}[key])
@@ -523,44 +538,6 @@ func vimKeyName(key string) string {
 	}
 	return key
 }
-
-// p2CycleSoon answers a cycle key before Ciclo lands (N3): the notice,
-// in place (never a toast).
-func (m Model) p2CycleSoon(v *p2View) (Model, tea.Cmd) {
-	m.statusMsg = i18n.T(i18n.PnavSoon, p2ViewLabel(projnav.ViewCycle))
-	return m, nil
-}
-
-// p2SoonKey is a key on a view that is not built yet (Ciclo, Relatórios):
-// the shared keys above still work, Tab has no issue to open and the rest
-// goes to the shell.
-func (m Model) p2SoonKey(v *p2View, key string) (Model, tea.Cmd, bool) {
-	switch key {
-	case "tab", "shift+tab":
-		// Relatórios has no issue; Ciclo has one once it lands (N3): until
-		// then its body has no cursor, so Tab says the view is coming
-		notice := i18n.T(i18n.PnavNoIssueHere)
-		if v.tab == p2TabCycle {
-			notice = i18n.T(i18n.PnavSoon, p2ViewLabel(projnav.ViewCycle))
-		}
-		m.p2Refuse(v, notice)
-		return m, nil, true
-	case "/":
-		m.showInput, m.inputMode, m.inputValue = true, "p2filter", v.query
-		if v.tab == p2TabReports {
-			m.statusMsg = i18n.T(i18n.PnavFilterNoRep)
-		}
-		return m, nil, true
-	}
-	if p2SoonPass[key] {
-		return m, nil, false
-	}
-	return m, nil, true // the body has nothing to act on: consumed quietly
-}
-
-// p2SoonPass are the shell keys an "em breve" body leaves to the host.
-var p2SoonPass = map[string]bool{" ": true, "?": true, ",": true, "-": true, "f": true, "F": true, "ctrl+w": true,
-	"ctrl+h": true, "ctrl+j": true, "ctrl+k": true, "ctrl+l": true, "ctrl+c": true, "ctrl+o": true}
 
 // p2VNotice is the one-release notice of `v` (§8, SPEC-KEYMAP §4.11): on
 // the first `v` press on this device it says v now opens the views (it
@@ -713,15 +690,15 @@ func (m Model) p2SaveFilter(v *p2View) (Model, tea.Cmd) {
 // p2SetView switches the screen to view id (SPEC-NAVEGACAO-PROJETOS §2):
 // the cursor issue, filter, lens, grouping and the open panel survive;
 // the view is remembered per project on this device and the pane's
-// history entry is updated, never pushed (§5). Ciclo and Relatórios show
-// their "em breve" body until N3.
+// history entry is updated, never pushed (§5). Ciclo and Relatórios read
+// their cycles (and Ciclo the issue rows) on the way in.
 func (m Model) p2SetView(v *p2View, id projnav.View) (Model, tea.Cmd) {
 	tab, display := p2TabOf(id, v.display)
 	if tab == v.tab && display == v.display {
 		return m, nil
 	}
 	v.tab, v.display, v.visual = tab, display, false
-	if tab != p2TabIssues {
+	if !v.issueTab() {
 		v.panel.focus = false // no panel there: the body keeps the keys
 	}
 	key, s := v.displayKey(), string(id)
@@ -733,8 +710,8 @@ func (m Model) p2SetView(v *p2View, id projnav.View) (Model, tea.Cmd) {
 	case tab == p2TabRoadmap:
 		v.roadEnter = true
 		return m, m.loadP2(v)
-	case tab != p2TabIssues:
-		return m, nil // the issue rows stay for the way back
+	case tab == p2TabCycle || tab == p2TabReports:
+		return m, m.loadP2(v)
 	case !v.loaded || v.shape != map[bool]string{true: "tree", false: "flat"}[display == p2Tree]:
 		return m, m.loadP2(v)
 	}
@@ -1100,6 +1077,8 @@ func (m Model) p2Submit(mode, value string) (tea.Model, tea.Cmd) {
 		return m.p2SetField(v, "title", value)
 	case mode == "p2cmd":
 		return m.p2Command(v, value)
+	case mode == "p2cycnew":
+		return m.p2CycleCreate(v, value)
 	case strings.HasPrefix(mode, "p2link:"):
 		return m.p2LinkSubmit(v, mode, value)
 	case strings.HasPrefix(mode, "p2set:"):
@@ -1195,13 +1174,18 @@ func (m Model) p2Command(v *p2View, line string) (tea.Model, tea.Cmd) {
 			return m.p2NoteSource()
 		case "project.tab":
 			return m.p2SetView(v, projnav.ViewCycle)
+		case "cycle.active":
+			return m.p2CycleAct(v, p2CycAct{kind: "active"})
+		case "cycle.goto":
+			if name, ok := c.Args["name"].(string); ok {
+				return m.p2CycleAct(v, p2CycAct{kind: "name", name: name})
+			}
+			n, _ := c.Args["n"].(int)
+			return m.p2CycleAct(v, p2CycAct{kind: "goto", n: n})
 		}
-		mm, cmd := m.p2CycleSoon(v)
-		if c.ID == "project.rules" || c.ID == "project.adopt" {
-			word, _, _ := strings.Cut(strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), ":")), " ")
-			mm.statusMsg = i18n.T(i18n.PnavSoon, ":"+word)
-		}
-		return mm, cmd
+		word, _, _ := strings.Cut(strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), ":")), " ")
+		m.statusMsg = i18n.T(i18n.PnavSoon, ":"+word)
+		return m, nil
 	}
 	word, rest, _ := strings.Cut(line, " ")
 	rest = strings.TrimSpace(rest)
@@ -1245,11 +1229,14 @@ func (m Model) p2NoteSource() (Model, tea.Cmd) {
 
 // hintTargets are the rows the screen shows, in screen order.
 func (v *p2View) hintTargets() []int {
-	l := v.layout()
-	if v.tab == p2TabRoadmap {
+	switch v.tab {
+	case p2TabRoadmap, p2TabReports:
 		return nil
+	case p2TabCycle:
+		back, cyc := v.cycleCols()
+		return append(back, cyc...)
 	}
-	return l.order
+	return v.layout().order
 }
 
 func (v *p2View) hintTag(row int) string {

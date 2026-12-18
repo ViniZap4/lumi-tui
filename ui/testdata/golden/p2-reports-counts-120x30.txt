@@ -1,0 +1,30 @@
+ ◫ 001  este aparelho ▫
+ ≡ notas  P App                                                                                    projeto · Relatórios
+ App  1 Quadro  2 Lista  3 Árvore  4 Ciclo  5 Roadmap  6 Relatórios                                   5 abertas  + Nova
+ / filtrar
+ Burndown · Velocidade · Fluxo · Contagens
+
+ total            ███████████████████████████████████████████████████████████████████████████████████████████████████ 6
+ abertas          ███████████████████████████████████████████████████████████████████████████████████ 5
+ backlog          █████████████████████████████████ 2
+ em andamento     █████████████████ 1
+ entregue         █████████████████ 1
+ task             ███████████████████████████████████████████████████████████████████████████████████████████████████ 6
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ h l gráfico   t tabela   1–6 visões   v visões   ? teclas
+ PROJETO  P ~/App.md                                                                                              local

@@ -1,0 +1,30 @@
+ ◫ 001  this device ▫
+ ≡ notes  P App                                                                                       project · Reports
+ App  1 Board  2 List  3 Tree  4 Cycle  5 Roadmap  6 Reports                                              5 open  + New
+ / filter
+ Burndown · Velocity · Flow · Counts
+
+ total            ███████████████████████████████████████████████████████████████████████████████████████████████████ 6
+ open             ███████████████████████████████████████████████████████████████████████████████████ 5
+ backlog          █████████████████████████████████ 2
+ in progress      █████████████████ 1
+ done             █████████████████ 1
+ task             ███████████████████████████████████████████████████████████████████████████████████████████████████ 6
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ h l chart   t table   1–6 views   v views   ? keys
+ PROJECT  P ~/App.md                                                                                              local

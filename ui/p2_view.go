@@ -5,7 +5,7 @@ package ui
 // projects.model 2 book opens as one bar of six views over one cursor,
 // one filter and one grouping: 1 Quadro (the default), 2 Lista, 3 Árvore,
 // 4 Ciclo, 5 Roadmap, 6 Relatórios (`v` opens the view picker, `]v` /
-// `[v` step them; Ciclo and Relatórios answer "em breve" until N3).
+// `[v` step them; Ciclo and Relatórios are p2_cycle.go and p2_reports.go).
 //
 //	j k gg G ⌃d ⌃u   cursor        h l      Quadro: column / Árvore: fold, unfold
 //	⏎ o              open the issue note here / beside     / n N filter
@@ -37,8 +37,7 @@ import (
 )
 
 // The issue displays (Lista, Quadro, Árvore share the issue rows), and
-// the tabs: the issue displays, Roadmap, and the two views that are not
-// built yet (Ciclo, Relatórios: a calm "em breve" body).
+// the tabs: the issue displays, Roadmap, Ciclo and Relatórios.
 const (
 	p2List = iota
 	p2Board
@@ -83,6 +82,7 @@ type p2Row struct {
 	Assignee   string   `json:"assignee"`
 	Est        *float64 `json:"est"`
 	Due        string   `json:"due"`
+	ClosedAt   string   `json:"closed_at"`
 	Depth      int      `json:"depth"`
 	Ghost      bool     `json:"ghost"`
 	Broken     bool     `json:"broken"`
@@ -173,6 +173,27 @@ type p2View struct {
 	notes      []string
 	propsStale bool
 	notesStale bool
+
+	// Ciclo and Relatórios (SPEC-NAVEGACAO-PROJETOS §6, p2_cycle.go,
+	// p2_reports.go): the cycle.summary rows in ruler order, the viewed
+	// cycle's path ("" the default), its cycle.report, project.status and
+	// every issue's row (Relatórios), Ciclo's column (0 Backlog, 1 the
+	// cycle), the report chart and its table, the read generations of
+	// the summary-only and report-only reads, a cycle move waiting for
+	// the summary, and the count before a `]` / `[` chord.
+	cycles     []p2Cycle
+	cycLoaded  bool
+	cycErr     string
+	cycle      string
+	report     *p2Report
+	pstatus    map[string]any
+	repRows    []p2Row
+	ccol       int
+	chart      int
+	table      bool
+	cgen, rgen int
+	cycPending *p2CycAct
+	pcount     int
 }
 
 // p2Project is one entry of project.list.
@@ -211,6 +232,9 @@ func (v *p2View) histEntry() projnav.Entry {
 	if v.group != p2ByStatus {
 		e.Group = p2GroupIDs[clamp(v.group, 0, p2GroupCount-1)]
 	}
+	if v.tab == p2TabCycle {
+		e.Cycle = v.cycle // its path, never its name
+	}
 	return e
 }
 
@@ -238,6 +262,9 @@ func (v *p2View) restore(extra string) {
 	if e.Cursor != "" {
 		v.focus, v.shared = e.Cursor, e.Cursor
 	}
+	// a cycle path that no longer exists restores the default cycle
+	// (viewedPath, on the next read)
+	v.cycle = e.Cycle
 	v.roadEnter = true
 	v.panel.open, v.panel.focus, v.panel.zoom = false, false, false
 }
@@ -277,8 +304,9 @@ func p2TabOf(id projnav.View, display int) (tab, disp int) {
 	return p2TabIssues, display
 }
 
-// soon: the view is not built yet on the TUI (its body is "em breve").
-func (v *p2View) soon() bool { return v.tab == p2TabCycle || v.tab == p2TabReports }
+// issueTab: the view has an issue cursor and the panel (Quadro, Lista,
+// Árvore and Ciclo, §4).
+func (v *p2View) issueTab() bool { return v.tab == p2TabIssues || v.tab == p2TabCycle }
 
 // p2ViewLabel is a view's bar label in the UI language.
 func p2ViewLabel(id projnav.View) string {
@@ -427,6 +455,11 @@ type p2LoadedMsg struct {
 	propSchema map[string]any
 	members    []string
 	notes      []string
+	// kind: "" the screen's read; "cycles" the summary only, "report"
+	// the viewed cycle's report only (p2_cycle.go), each with its own
+	// generation
+	kind string
+	cyc  p2CycData
 }
 
 // p2DoneMsg is a write's answer.
@@ -438,6 +471,7 @@ type p2DoneMsg struct {
 	note      string     // a status line to show
 	undo      bool       // the write was an undo or redo
 	sent      *sentDraft // a comment send: its draft goes only when it lands
+	cycle     string     // a created cycle: viewed once the screen reloads
 }
 
 func toP2Rows(res any) (rows []p2Row, total int, next string) {
@@ -466,6 +500,7 @@ func (m *Model) loadP2(v *p2View) tea.Cmd {
 	}
 	tab, display, proj, query := v.tab, v.display, v.projPath, v.effQuery()
 	withProps, withNotes := v.propsStale, v.notesStale
+	cycProject, wanted, do := v.cycProject(), v.cycle, v.opFn()
 	return func() tea.Msg {
 		out := p2LoadedMsg{v: v, gen: gen}
 		args := func(a map[string]any) map[string]any {
@@ -491,6 +526,13 @@ func (m *Model) loadP2(v *p2View) tea.Cmd {
 			_ = json.Unmarshal(b, &l)
 			out.projects = l.Projects
 		}
+		if tab == p2TabCycle || tab == p2TabReports {
+			// the ruler's points, the viewed cycle (SPEC-NAVEGACAO-PROJETOS §6.1.1)
+			out.cyc = readCycles(do, cycProject, wanted, tab == p2TabReports)
+			if tab == p2TabReports {
+				return out // Relatórios ignores the filter: no issue.list of it
+			}
+		}
 		if tab == p2TabRoadmap {
 			res, _, err := op(bookID, root, "roadmap.read", args(map[string]any{}))
 			if err != nil {
@@ -504,7 +546,7 @@ func (m *Model) loadP2(v *p2View) tea.Cmd {
 		cursor := ""
 		for page := 0; page < 8; page++ {
 			a := args(map[string]any{"limit": 1000})
-			if display == p2Tree {
+			if display == p2Tree && tab == p2TabIssues {
 				a["tree"] = true
 			}
 			if cursor != "" {
@@ -558,6 +600,9 @@ func (v *p2View) applyPropSources(msg p2LoadedMsg) {
 // onP2Loaded applies a read (stale answers are dropped).
 func (m Model) onP2Loaded(msg p2LoadedMsg) (tea.Model, tea.Cmd) {
 	v := msg.v
+	if v != nil && msg.kind != "" {
+		return m.onP2Partial(msg)
+	}
 	if v == nil || msg.gen != v.gen {
 		return m, nil
 	}
@@ -581,13 +626,19 @@ func (m Model) onP2Loaded(msg p2LoadedMsg) (tea.Model, tea.Cmd) {
 		v.details = msg.details
 	}
 	v.applyPropSources(msg)
+	if v.tab == p2TabCycle || v.tab == p2TabReports {
+		v.applyCyc(msg.cyc)
+		if v.tab == p2TabReports {
+			return m, nil
+		}
+	}
 	if v.tab == p2TabRoadmap {
 		prev := v.roadPath()
 		v.roadmap = msg.roadmap
 		v.syncRoad(prev)
 		return m, nil
 	}
-	if v.display == p2Tree {
+	if v.display == p2Tree && v.tab == p2TabIssues {
 		v.tree, v.rows, v.shape = msg.rows, nil, "tree"
 	} else {
 		v.rows, v.tree, v.shape = msg.rows, nil, "flat"
@@ -628,6 +679,9 @@ func (m Model) onP2Done(msg p2DoneMsg) (tea.Model, tea.Cmd) {
 	if msg.focus != "" {
 		v.focus, v.shared = msg.focus, msg.focus
 	}
+	if msg.cycle != "" {
+		v.cycle = msg.cycle
+	}
 	if msg.note != "" {
 		m.statusMsg = msg.note
 	}
@@ -638,7 +692,7 @@ func (m Model) onP2Done(msg p2DoneMsg) (tea.Model, tea.Cmd) {
 
 // shown are the rows the current display lists (tree rows in the tree).
 func (v *p2View) shown() []p2Row {
-	if v.display == p2Tree {
+	if v.display == p2Tree && v.tab != p2TabCycle {
 		return v.tree
 	}
 	return v.rows
@@ -844,6 +898,10 @@ func (v *p2View) rowOf() int {
 // fixFocus keeps the focus on a selectable row (the first one when the
 // focused issue is gone).
 func (v *p2View) fixFocus() {
+	if v.tab == p2TabCycle {
+		v.cycFix()
+		return
+	}
 	if v.slot != "" && v.display == p2Board {
 		l := v.layout()
 		if c, _ := v.boardPos(l); c >= 0 {
@@ -881,8 +939,14 @@ func slicesContains(xs []string, x string) bool {
 
 // cur is the focused row.
 func (v *p2View) cur() (p2Row, bool) {
-	if v.soon() || v.tab == p2TabRoadmap {
+	if v.tab == p2TabReports || v.tab == p2TabRoadmap {
 		return p2Row{}, false // no issue cursor there (the shared one stays)
+	}
+	if v.tab == p2TabCycle {
+		if c, k := v.colOf(v.focus); c >= 0 {
+			return v.rows[v.cycleCol(c)[k]], true
+		}
+		return p2Row{}, false
 	}
 	if v.display == p2Board && v.slot != "" && v.tab == p2TabIssues {
 		return p2Row{}, false // an empty stage
@@ -895,6 +959,9 @@ func (v *p2View) cur() (p2Row, bool) {
 
 // selection is the rows an action applies to: the visual range or the focus.
 func (v *p2View) selection() []p2Row {
+	if v.tab == p2TabCycle {
+		return v.cycSelection()
+	}
 	rows := v.shown()
 	l := v.layout()
 	if v.visual {

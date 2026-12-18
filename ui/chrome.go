@@ -175,6 +175,8 @@ func promptLabel(mode string) string {
 		return i18n.T(i18n.PromptP2AddChild)
 	case "p2edit":
 		return i18n.T(i18n.PromptP2Edit)
+	case "p2cycnew":
+		return i18n.T(i18n.PnavCycPromptNew)
 	case "projnew:issue", "new:issue":
 		return i18n.T(i18n.CorePromptNewIssue)
 	case "projnew:milestone", "new:milestone":

@@ -116,6 +116,20 @@ var kmTUIGatesN2 = map[string]bool{
 	"km.panel._3cC2dw3e_h.zoom": true, "km.panel._3cC2dw3e_l.zoom": true, "km.panel._3cC2dw3e_l.dockRight.twoPanes": true,
 }
 
+// kmTUIGatesN3 are the PNAV cases the TUI gates since its N3 (Ciclo and
+// Relatórios, SPEC-NAVEGACAO-PROJETOS §6): the cycle keys in Ciclo and
+// from other views, the picker, `C S X`, the plan keys, the report keys.
+var kmTUIGatesN3 = map[string]bool{
+	"km.projects2.c.cycle": true, "km.projects2.91c.cycle": true, "km.projects2.7c.cycle": true, "km.projects2.4c.cycle": true,
+	"km.projects2.7c.list": true, "km.projects2.C.cycle": true, "km.projects2.S.cycle": true, "km.projects2.X.cycle": true,
+	"km.projects2.L.cycle": true, "km.projects2._3e_.cycle": true, "km.projects2.H.cycle": true, "km.projects2._3c_.cycle": true,
+	"km.projects2.J.cycle": true, "km.projects2.x.cycle": true, "km.projects2.t.cycle": true, "km.projects2._3e_.tree": true,
+	"km.projects2._5b_c.cycle": true, "km.projects2._5d_c.cycle": true, "km.projects2._5b_C.cycle": true, "km.projects2._5d_C.cycle": true,
+	"km.projects2.7_5d_c.cycle": true, "km.projects2._5d_c.board": true, "km.projects2._5d_v.cycle": true,
+	"km.projects2.ga": true, "km.projects2.ga.board": true, "km.projects2.g42_3cCR3e_": true, "km.projects2.g42_3cCR3e_.board": true,
+	"km.projects2.g1_3cCR3e_": true, "km.projects2.t.reports": true, "km.projects2.l.reports": true,
+}
+
 // kmTUIGatesN5 are the PNAV cases the TUI gates since its N5 (polish,
 // SPEC-NAVEGACAO-PROJETOS §7): the grouping picker, `s s`, Lista folds.
 var kmTUIGatesN5 = map[string]bool{
@@ -138,7 +152,7 @@ func kmTUIGates(c kmCase) bool {
 	if c.Change != "PNAV" {
 		return false
 	}
-	return kmTUIGatesN1[c.ID] || kmTUIGatesN2[c.ID] || kmTUIGatesN5[c.ID] || kmTUIGatesPicker[c.ID] || strings.Contains(c.ID, "._3cSpace3e_P") && strings.HasSuffix(c.ID, ".v2")
+	return kmTUIGatesN1[c.ID] || kmTUIGatesN2[c.ID] || kmTUIGatesN3[c.ID] || kmTUIGatesN5[c.ID] || kmTUIGatesPicker[c.ID] || strings.Contains(c.ID, "._3cSpace3e_P") && strings.HasSuffix(c.ID, ".v2")
 }
 
 func contains(xs []string, s string) bool {
@@ -202,6 +216,9 @@ func TestKeymapVectors(t *testing.T) {
 
 // --- running one case ------------------------------------------------------------
 
+// kmCaseID is the case being set up (a fixture that depends on it).
+var kmCaseID string
+
 // runKmCase sets the context up, feeds the keys and checks the outcome.
 func runKmCase(t *testing.T, c kmCase) (ok bool, why string) {
 	defer func() {
@@ -209,6 +226,7 @@ func runKmCase(t *testing.T, c kmCase) (ok bool, why string) {
 			ok, why = false, fmt.Sprintf("panic: %v %s", r, debug.Stack())
 		}
 	}()
+	kmCaseID = c.ID
 	fx := kmSetup(t, c.Context, c.State)
 	if fx.skip != "" {
 		return false, "no fixture: " + fx.skip
@@ -445,14 +463,29 @@ func kmSetup(t *testing.T, ctx string, state map[string]any) kmFix {
 			fx.skip = fmt.Sprintf("the project note did not open the v2 screen (items=%d dir=%s ctx=%s)", len(m.items), filepath.Base(m.currentDir), kmContextOf(m))
 		}
 	case "picker":
-		// the view picker (`v`), the first picker the TUI ships (N1)
+		// the view picker (`v`), the first picker the TUI ships (N1); the
+		// fold cases on the cycle picker (`c` in Ciclo, N3), the cursor on
+		// a quarter: folded for `l`, open for `h` and `<CR>`
 		m = kmSetupP2(t, m, a)
 		for i := 0; i < 20 && len(m.items) < 9; i++ {
 			m = kmSettle(m, m.loadItems)
 		}
 		open("Zproj")
-		m = kmFinishP2(m, map[string]any{"tab": "list"})
-		m = kmKeys(m, "v")
+		if kmPickerFold[kmCaseID] {
+			m = kmFinishP2(m, map[string]any{"tab": "cycle"})
+			m = kmKeys(m, "c")
+			if p := m.popup; p != nil {
+				for i, it := range p.items {
+					if it.kind == "group" && it.open == (kmCaseID != "km.picker.l.empty") {
+						p.cur = i
+						break
+					}
+				}
+			}
+		} else {
+			m = kmFinishP2(m, map[string]any{"tab": "list"})
+			m = kmKeys(m, "v")
+		}
 		if q, _ := state["query"].(bool); q {
 			m = kmKeys(m, "a")
 		}
@@ -642,6 +675,7 @@ type kmSnap struct {
 	// the picker (SPEC-NAVEGACAO-PROJETOS §6.4)
 	popCur   int
 	popQuery string
+	popFolds string // the cycle picker's quarters: their open flags
 }
 
 func kmSnapshot(m Model) kmSnap {
@@ -656,6 +690,11 @@ func kmSnapshot(m Model) kmSnap {
 	}
 	if p := m.popup; p != nil {
 		s.popCur, s.popQuery = p.cur, p.query
+		for _, it := range p.items {
+			if it.kind == "group" {
+				s.popFolds += fmt.Sprint(it.open)
+			}
+		}
 	}
 	if m.nav != nil && m.nav.win != nil && (m.viewMode == ViewStart || m.viewMode == ViewConfig) {
 		s.navCur, s.navLen = m.nav.win.cur, len(m.nav.win.entries)

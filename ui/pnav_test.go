@@ -4,7 +4,7 @@ package ui
 // spec/vectors/projnav through the Go reference package (views, history,
 // the `g`-digit machine, the command line), then the same vectors where
 // they meet the TUI's own keys and pane history, and the goldens of the
-// view bar, the view picker and the "em breve" bodies. Skips cleanly
+// view bar, the view picker and the empty Ciclo / Relatórios. Skips cleanly
 // without the spec dir (as the keymap runner does).
 
 import (
@@ -357,7 +357,7 @@ func TestPnavViewKeysMeetVectors(t *testing.T) {
 
 // TestPnavGotoKeysMeetVectors feeds the jump vectors' `g`-digit sequences
 // to the TUI: pending shows "g42" (the legend and the pending text),
-// Enter answers "em breve" in place until N3, Esc and other keys drop it
+// Enter jumps (here, a book without cycles: the notice in place), Esc and other keys drop it
 // and the other key is handled alone, and `g` + digit never picks a view.
 func TestPnavGotoKeysMeetVectors(t *testing.T) {
 	var jump pnavJump
@@ -382,8 +382,9 @@ func TestPnavGotoKeysMeetVectors(t *testing.T) {
 				t.Errorf("%s: the legend does not show %q", name, c.Expect.Text)
 			}
 		case "goto":
-			if v.prefix != "" || m.statusMsg != i18n.T(i18n.PnavSoon, "Ciclo") && len(c.Expect.Rest) == 0 {
-				t.Errorf("%s: prefix %q status %q", name, v.prefix, m.statusMsg)
+			// a book without cycles: the jump refuses in place (§6.3)
+			if v.prefix != "" || m.statusMsg != i18n.T(i18n.PnavCycNone) && len(c.Expect.Rest) == 0 || v.viewID() != projnav.ViewBoard {
+				t.Errorf("%s: prefix %q status %q view %s", name, v.prefix, m.statusMsg, v.viewID())
 			}
 		case "cancel", "drop":
 			moved := v.focus != focus
@@ -462,9 +463,9 @@ func TestPnavZonesAndEdges(t *testing.T) {
 	if m.statusMsg != "sem issue aqui" || v.panel.open {
 		t.Fatalf("Tab on Relatórios: %q", m.statusMsg)
 	}
-	// Ciclo: Tab says the view is coming, not "sem issue aqui"
+	// Ciclo in a book without cycles (its empty state): no issue either
 	m = keys(t, m, "4", "tab")
-	if v.viewID() != projnav.ViewCycle || m.statusMsg != "Ciclo chega em breve" || v.panel.open {
+	if v.viewID() != projnav.ViewCycle || m.statusMsg != "sem issue aqui" || v.panel.open {
 		t.Fatalf("Tab on Ciclo: %s %q", v.viewID(), m.statusMsg)
 	}
 }
@@ -509,7 +510,8 @@ func TestPnavNoteAndCommands(t *testing.T) {
 }
 
 // TestPnavGoldens: the view bar wide and under 100 columns, the view
-// picker and the "em breve" bodies (pt-BR, one English).
+// picker, and Ciclo and Relatórios in a book without cycles (pt-BR, one
+// English).
 func TestPnavGoldens(t *testing.T) {
 	m, _, _ := p2Book(t, 4)
 	m.width = 120
@@ -521,11 +523,11 @@ func TestPnavGoldens(t *testing.T) {
 	}
 	golden(t, "pnav-picker-120x30", m.View())
 	m = keys(t, m, "4")
-	golden(t, "pnav-soon-cycle-120x30", m.View())
+	golden(t, "pnav-cycle-empty-120x30", m.View())
 	m = keys(t, m, "6")
-	golden(t, "pnav-soon-reports-120x30", m.View())
+	golden(t, "pnav-reports-empty-120x30", m.View())
 	withLang(t, i18n.En)
-	golden(t, "pnav-soon-reports-en-120x30", m.View())
+	golden(t, "pnav-reports-empty-en-120x30", m.View())
 	withLang(t, i18n.PtBR)
 	m = keys(t, m, "1")
 	m.width = 80

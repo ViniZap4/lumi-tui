@@ -365,7 +365,7 @@ func (v *p2View) followNote(res any) string {
 // concluir / reabrir.
 func (m Model) p2Advance(v *p2View) (Model, tea.Cmd) {
 	r, ok := v.cur()
-	if !ok || v.visual || v.display == p2Tree {
+	if !ok || v.visual || (v.display == p2Tree && v.tab == p2TabIssues) {
 		return m.p2Toggle(v)
 	}
 	d := v.details[r.Path]

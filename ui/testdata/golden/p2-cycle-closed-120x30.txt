@@ -1,0 +1,30 @@
+ ◫ 001  este aparelho ▫
+ ≡ notas  P App                                                                                         projeto · Ciclo
+ App  1 Quadro  2 Lista  3 Árvore  4 Ciclo  5 Roadmap  6 Relatórios                                   5 abertas  + Nova
+ / filtrar
+  S1                  S2                •S3                 S4                  S5                  todos os ciclos (5)
+
+ Backlog · 2                                               │ S2 · encerrado · 5/6 pts entregues · 1 levada
+                                                           │ █████████▂▂▂
+   ○ WEB-1     Tarefa 1                      task      App │ 1 levada
+   ○ WEB-2     Tarefa 2                      task      App │   ↷ WEB-6 Tarefa 6 → S3
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ [c ]c ciclo   L H planejar   h l coluna   c ciclos   Tab painel   ? teclas
+ PROJETO  P ~/App.md                                                                                              local

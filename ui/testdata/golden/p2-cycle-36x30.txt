@@ -1,0 +1,30 @@
+ ◫ 001  este aparelho ▫
+ ≡ notas  P App     projeto · Ciclo
+ App   ▾ Ciclo    5 abertas  + Nova
+ / filtrar
+ ‹ S3 · ativo ›
+
+ Backlog · 2     │ S3 · ativo · 0/6
+                 │ ███████·····
+   ○ WEB-1     … │ > ○ WEB-3     T…
+   ○ WEB-2     … │   ◐ WEB-4     T…
+                 │   ○ WEB-6     T…
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ [c ]c ciclo   L H planejar   …
+ PROJETO  P ~/App.md          local

@@ -53,7 +53,7 @@ func (m Model) onBooksChanged() (tea.Model, tea.Cmd) {
 	if ok && v.FoldersGen != m.lastFoldersGen {
 		// a folder rule changed: the locks are read again
 		m.lastFoldersGen = v.FoldersGen
-		cmds = append(cmds, m.refreshRestrictedCmd(), m.loadItems)
+		cmds = append(cmds, m.refreshRestrictedCmd(), m.loadItems, m.reloadP2Cycles())
 	}
 	if ok && v.SettingsGen != m.lastSettingsGen {
 		// The book settings changed (property schema): project screens re-read them.

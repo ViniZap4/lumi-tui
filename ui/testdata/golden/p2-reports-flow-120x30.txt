@@ -1,0 +1,30 @@
+ ◫ 001  este aparelho ▫
+ ≡ notas  P App                                                                                    projeto · Relatórios
+ App  1 Quadro  2 Lista  3 Árvore  4 Ciclo  5 Roadmap  6 Relatórios                                   5 abertas  + Nova
+ / filtrar
+ Burndown · Velocidade · Fluxo · Contagens
+
+ concluídas por semana · 1 de 6
+ semana de 14 set  0
+ semana de 21 set  0
+ semana de 28 set  0
+ semana de 05 out  0
+ semana de 12 out  0
+ semana de 19 out  0
+ semana de 26 out  0
+ semana de 02 nov  0
+ semana de 09 nov  0
+ semana de 16 nov  0
+ semana de 23 nov ███████████████████████████████████████████████████████████████████████████████████████████████████ 1
+ semana de 30 nov  0
+
+
+
+
+
+
+
+
+
+ h l gráfico   t tabela   1–6 visões   v visões   ? teclas
+ PROJETO  P ~/App.md                                                                                              local

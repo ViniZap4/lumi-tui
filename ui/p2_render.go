@@ -147,16 +147,6 @@ func (m Model) renderP2Filter(v *p2View, shown []p2Row, w int) string {
 	return truncateToVisualWidth(line, w)
 }
 
-// renderP2Soon is the calm body of a view not built yet (§2): one line,
-// centred, ink3; never a toast.
-func renderP2Soon(id projnav.View, w, h int) []string {
-	msg := i18n.T(i18n.PnavSoon, p2ViewLabel(id))
-	out := make([]string, max(1, h))
-	pad := max(0, (w-lipgloss.Width(msg))/2)
-	out[max(0, h/2-1)] = lipgloss.NewStyle().Foreground(theme.Current.TextDim).Render(strings.Repeat(" ", pad) + msg)
-	return out
-}
-
 // renderP2 paints the screen in w×h: the view bar, the filter line, the
 // body (with the panel docked inside this pane, §3.2).
 func (m Model) renderP2(v *p2View, w, h int) []string {
@@ -166,14 +156,14 @@ func (m Model) renderP2(v *p2View, w, h int) []string {
 	lines := []string{m.renderP2Bar(v, shown, w), m.renderP2Filter(v, shown, w)}
 	body := max(1, h-len(lines))
 	switch {
-	case v.soon():
-		lines = append(lines, renderP2Soon(v.viewID(), w, body)...)
 	case v.err != "":
 		lines = append(lines, lipgloss.NewStyle().Foreground(t.Warning).Render(" "+truncate(v.err, w-2)))
 	case !v.loaded:
 		lines = append(lines, dim.Render(" "+i18n.T(i18n.P2Loading)))
 	case v.tab == p2TabRoadmap:
 		lines = append(lines, m.renderP2Roadmap(v, w, body)...)
+	case v.tab == p2TabReports:
+		lines = append(lines, m.renderP2Reports(v, w, body)...)
 	case v.panel.open && v.panel.zoom && v.panel.focus:
 		// Ctrl-w z: the panel fills the pane's body
 		lines = append(lines, m.renderP2Panel(v, w, body)...)
@@ -189,6 +179,9 @@ func (m Model) renderP2(v *p2View, w, h int) []string {
 // columns gets it as a bottom region instead.
 func (m Model) renderP2Body(v *p2View, w, body int) []string {
 	view := func(bw, bh int) []string {
+		if v.tab == p2TabCycle {
+			return m.renderP2Cycle(v, bw, bh)
+		}
 		if v.display == p2Board {
 			return m.renderP2Board(v, bw, bh)
 		}
@@ -711,7 +704,7 @@ func p2Legend(v *p2View) []LegendItem {
 		return []LegendItem{{v.prefix, i18n.PnavLgCycle}, {"⏎", i18n.LgOpen}, {"Esc", i18n.LgCancel}}
 	}
 	keys := LegendItem{"?", i18n.LgKeys}
-	if v.panel.open && v.panel.focus && v.tab == p2TabIssues {
+	if v.panel.open && v.panel.focus && v.issueTab() {
 		if v.sheetOn() {
 			return sheetLegend(&v.panel.sheet)
 		}
@@ -721,8 +714,10 @@ func p2Legend(v *p2View) []LegendItem {
 	switch v.tab {
 	case p2TabRoadmap:
 		return []LegendItem{{"h l", i18n.LgMoveDates}, {"j k", i18n.LgRow}, {"+ -", i18n.LgZoom}, {"/", i18n.LgFilter}, {"v", i18n.PnavLgViews}, keys}
-	case p2TabCycle, p2TabReports:
-		return []LegendItem{{"1–6 v", i18n.PnavLgViews}, {"q", i18n.LgNote}, keys}
+	case p2TabCycle:
+		return cycLegend(v, keys)
+	case p2TabReports:
+		return []LegendItem{{"h l", i18n.PnavLgChart}, {"t", i18n.PnavLgTable}, {"1–6", i18n.PnavLgViews}, {"v", i18n.PnavLgViews}, keys}
 	}
 	switch v.display {
 	case p2Board:
