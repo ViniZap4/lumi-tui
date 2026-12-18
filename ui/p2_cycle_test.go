@@ -709,3 +709,73 @@ func TestP2ReportsGoldens(t *testing.T) {
 	withLang(t, i18n.En)
 	golden(t, "p2-reports-counts-en-120x30", m.View())
 }
+
+// TestP2CycleNextSkipsUndated: the carry target is a dated cycle after
+// the viewed one's end (cycle.close {carry: next} refuses an undated
+// one): S3 carries to S4; S4, followed only by the undated S5, has no
+// next and its carry prompt offers the backlog.
+func TestP2CycleNextSkipsUndated(t *testing.T) {
+	m, _, _, v := p2CycleOpen(t, 120)
+	if nx, ok := v.cycNext(); !ok || nx.Name() != "S4" {
+		t.Fatalf("S3's next: %v %v", nx.Name(), ok)
+	}
+	m = p2Keys(t, m, "]", "c")
+	if nx, ok := v.cycNext(); ok {
+		t.Fatalf("S4's next is the undated %s", nx.Name())
+	}
+	m = p2Keys(t, m, "X")
+	if m.popup == nil || m.popup.items[0].value != "" || m.popup.cur != 1 {
+		t.Fatalf("S4's carry prompt: %+v", m.popup)
+	}
+}
+
+// TestP2RefreshThrottle: feed events reload the project screens at most
+// once per 2 s per book (§6.1.1): the first at once, the ones inside the
+// gap folded into one trailing reload; another book starts its own gap.
+func TestP2RefreshThrottle(t *testing.T) {
+	m, f, _, _ := p2CycleOpen(t, 120)
+	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	old := p2RefreshNow
+	p2RefreshNow = func() time.Time { return now }
+	t.Cleanup(func() { p2RefreshNow = old })
+	summaries := func() int {
+		n := 0
+		for _, c := range f.calls {
+			if strings.HasPrefix(c, "cycle.summary ") {
+				n++
+			}
+		}
+		return n
+	}
+	base := summaries()
+	m = p2Settle(t, m, m.p2RefreshCmd(false, false, true))
+	if summaries() != base+1 {
+		t.Fatalf("the first event: %d reloads", summaries()-base)
+	}
+	now = now.Add(500 * time.Millisecond)
+	for _, ev := range [][3]bool{{false, true, false}, {true, false, false}, {false, false, true}} {
+		if cmd := m.p2RefreshCmd(ev[0], ev[1], ev[2]); (cmd == nil) != (ev != [3]bool{false, true, false}) {
+			t.Fatalf("event %v inside the gap: cmd %v", ev, cmd != nil)
+		}
+	}
+	if summaries() != base+1 || !m.p2ref.pending || !m.p2ref.notes || !m.p2ref.settings {
+		t.Fatalf("inside the gap: %d reloads, %+v", summaries()-base, m.p2ref)
+	}
+	// a stale tick of another book does nothing; the book's own reloads once
+	next, cmd := m.Update(p2RefreshMsg{book: "other"})
+	if m = next.(Model); cmd != nil {
+		t.Fatal("another book's tick reloaded")
+	}
+	now = now.Add(1500 * time.Millisecond)
+	next, cmd = m.Update(p2RefreshMsg{book: m.p2ref.book})
+	m = p2Settle(t, next.(Model), cmd)
+	if summaries() != base+2 || m.p2ref.pending || m.p2ref.notes {
+		t.Fatalf("the trailing reload: %d reloads, %+v", summaries()-base, m.p2ref)
+	}
+	// a book switch starts a fresh gap
+	m.activeBookID = "outro"
+	m = p2Settle(t, m, m.p2RefreshCmd(false, false, true))
+	if summaries() != base+3 {
+		t.Fatalf("another book waited for this one's gap")
+	}
+}

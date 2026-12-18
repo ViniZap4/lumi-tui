@@ -185,6 +185,8 @@ type Model struct {
 	lastMirrorGen   uint64
 	lastSettingsGen uint64
 	lastFoldersGen  uint64
+	// p2ref throttles the project screens' reloads on feed events (§6.1.1).
+	p2ref p2Refresh
 	// noChip: the chip row is not counted (mouse handling works in body
 	// coordinates; chip.go topRows).
 	noChip bool

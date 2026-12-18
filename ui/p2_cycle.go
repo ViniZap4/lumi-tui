@@ -308,6 +308,62 @@ func (m Model) onP2Partial(msg p2LoadedMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+// p2RefreshEvery is the shortest gap between two reloads of the project
+// screens on feed events (SPEC-NAVEGACAO-PROJETOS §6.1.1: a refresh
+// re-reads the summary, the report, the issue pages and the details).
+var p2RefreshEvery = 2 * time.Second
+
+// p2RefreshNow is the throttle's clock (tests move it).
+var p2RefreshNow = time.Now
+
+// p2Refresh is the per-book throttle: what the events since the last
+// reload asked for, and whether a trailing reload is scheduled.
+type p2Refresh struct {
+	book                     string
+	last                     time.Time
+	pending                  bool
+	settings, notes, folders bool
+}
+
+// p2RefreshMsg is the trailing reload of a book's project screens.
+type p2RefreshMsg struct{ book string }
+
+// p2RefreshCmd reloads the project screens for a feed event: at once
+// when the last reload is 2 s old, else once when the 2 s are up, with
+// every event of the gap folded in (settings: the property sources;
+// notes: every screen; folders: Ciclo and Relatórios, whose points
+// follow the caller's access).
+func (m *Model) p2RefreshCmd(settings, notes, folders bool) tea.Cmd {
+	r := &m.p2ref
+	if r.book != m.activeBookID {
+		*r = p2Refresh{book: m.activeBookID}
+	}
+	r.settings, r.notes, r.folders = r.settings || settings, r.notes || notes, r.folders || folders
+	if r.pending {
+		return nil
+	}
+	if wait := r.last.Add(p2RefreshEvery).Sub(p2RefreshNow()); wait > 0 {
+		r.pending = true
+		book := r.book
+		return tea.Tick(wait, func(time.Time) tea.Msg { return p2RefreshMsg{book: book} })
+	}
+	return m.p2RefreshFire()
+}
+
+// p2RefreshFire runs the reload the events asked for and restarts the gap.
+func (m *Model) p2RefreshFire() tea.Cmd {
+	r := &m.p2ref
+	settings, notes, folders := r.settings, r.notes, r.folders
+	r.last, r.pending, r.settings, r.notes, r.folders = p2RefreshNow(), false, false, false, false
+	if settings || notes {
+		return m.staleP2Props(settings, notes) // every screen, Ciclo included
+	}
+	if folders {
+		return m.reloadP2Cycles()
+	}
+	return nil
+}
+
 // reloadP2Cycles reads Ciclo and Relatórios again after a folder rule
 // changed (vault.updated {folders}): the points are the caller's visible
 // issues only (§6.1.1), so a change of access changes them. Settings and
@@ -708,7 +764,9 @@ func (v *p2View) cycNext() (p2Cycle, bool) {
 	}
 	cur := v.cycles[vi]
 	for _, c := range v.cycles[vi+1:] {
-		if c.State() != "closed" && (cur.End == "" || c.Start > cur.End) {
+		// a dated cycle after this one's end: cycle.close {carry: next}
+		// refuses an undated one
+		if c.State() != "closed" && c.Start != "" && (cur.End == "" || c.Start > cur.End) {
 			return c, true
 		}
 	}

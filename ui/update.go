@@ -104,6 +104,12 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case p2LoadedMsg:
 		return m.onP2Loaded(msg)
 
+	case p2RefreshMsg:
+		if msg.book != m.p2ref.book || !m.p2ref.pending {
+			return m, nil
+		}
+		return m, m.p2RefreshFire()
+
 	case p2DoneMsg:
 		return m.onP2Done(msg)
 

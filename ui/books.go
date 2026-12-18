@@ -53,18 +53,18 @@ func (m Model) onBooksChanged() (tea.Model, tea.Cmd) {
 	if ok && v.FoldersGen != m.lastFoldersGen {
 		// a folder rule changed: the locks are read again
 		m.lastFoldersGen = v.FoldersGen
-		cmds = append(cmds, m.refreshRestrictedCmd(), m.loadItems, m.reloadP2Cycles())
+		cmds = append(cmds, m.refreshRestrictedCmd(), m.loadItems, m.p2RefreshCmd(false, false, true))
 	}
 	if ok && v.SettingsGen != m.lastSettingsGen {
 		// The book settings changed (property schema): project screens re-read them.
 		m.lastSettingsGen = v.SettingsGen
-		cmds = append(cmds, m.staleP2Props(true, false))
+		cmds = append(cmds, m.p2RefreshCmd(true, false, false))
 	}
 	if ok && v.MirrorGen != m.lastMirrorGen {
 		// The feed pulled server changes into this folder.
 		m.lastMirrorGen = v.MirrorGen
 		m.mo.flash(beatSync) // the sync dot lights once
-		cmds = append(cmds, m.loadItems, m.staleP2Props(false, true))
+		cmds = append(cmds, m.loadItems, m.p2RefreshCmd(false, true, false))
 		if m.showNav {
 			cmds = append(cmds, m.loadNavItems)
 		}
