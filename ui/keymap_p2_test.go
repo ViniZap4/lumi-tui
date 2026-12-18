@@ -140,7 +140,29 @@ func kmP2(m Model) *p2View {
 var kmP2Tabs = map[string][2]int{"list": {p2TabIssues, p2List}, "board": {p2TabIssues, p2Board}, "tree": {p2TabIssues, p2Tree},
 	"roadmap": {p2TabRoadmap, -1}, "cycle": {p2TabCycle, -1}, "reports": {p2TabReports, -1}}
 
+// The LUMI-345 link row (state row: link): its item, the file it lives
+// in and what y copied.
+const kmLinkURL = "https://forge.example/acme/app/pull/12"
+
+var kmLinkFile, kmClip string
+
 var kmP2Checks = map[string]kmCheckFn{
+	"link.item.add": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		return want(a.input && a.inputMode == "p2link:add", "no add box (%q)", a.inputMode)
+	},
+	"link.item.open": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		return want(len(openedURLs) == 1 && openedURLs[0] == kmLinkURL, "opened %v", openedURLs)
+	},
+	"link.item.copy": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		return want(kmClip == kmLinkURL, "copied %q", kmClip)
+	},
+	"link.item.retitle": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		return want(a.input && strings.HasPrefix(a.inputMode, "p2link:title:"), "no title box (%q)", a.inputMode)
+	},
+	"link.item.remove": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
+		data, _ := os.ReadFile(kmLinkFile)
+		return want(kmLinkFile != "" && !strings.Contains(string(data), kmLinkURL), "link still in the file")
+	},
 	"project.tab": func(c kmCase, fx kmFix, b, a kmSnap, m Model) string {
 		w := kmP2Tabs[argS(c.expect.Args, "view")]
 		if a.p2.tab != w[0] || (w[1] >= 0 && a.p2.display != w[1]) {
@@ -331,7 +353,18 @@ func kmPanelFixture(t *testing.T, m Model, state map[string]any) Model {
 	}
 	abs := filepath.Join(v.root, filepath.FromSlash(r.Path))
 	b, _ := os.ReadFile(abs)
-	text := string(b) + "\n- [ ] uma tarefa\n\n## Comentários\n\n> [!comment] @ana · 2026-12-05 10:00 ^c1\n> Olá\n\n" +
+	head := string(b)
+	if row, _ := state["row"].(string); row == "link" && strings.HasPrefix(head, "---\n") {
+		// an external link on the issue (SPEC-PROJECTS §3.4)
+		head = "---\nlinks:\n  - " + kmLinkURL + "\n" + head[len("---\n"):]
+		kmLinkFile = abs
+		old := projClipboard
+		kmClip = ""
+		projClipboard = func(s string) error { kmClip = s; return nil }
+		t.Cleanup(func() { projClipboard = old })
+		openedURLs = nil
+	}
+	text := head + "\n- [ ] uma tarefa\n\n## Comentários\n\n> [!comment] @ana · 2026-12-05 10:00 ^c1\n> Olá\n\n" +
 		"> [!comment] @bia · 2026-12-05 11:00 ^c2\n> Outra\n\n> [!comment] @bia · 2026-12-05 12:00 ^c3\n> Mais uma\n"
 	_ = os.WriteFile(abs, []byte(text), 0o644)
 	if v.details == nil {

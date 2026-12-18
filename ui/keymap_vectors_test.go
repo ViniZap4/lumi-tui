@@ -123,9 +123,18 @@ var kmTUIGatesN5 = map[string]bool{
 	"km.projects2.h.board": true,
 }
 
-// kmTUIGates: a PNAV case the TUI's N1 / N2 / N5 gate (the lists above, every
+// kmTUIGatesLinks are the LINKS cases (the issue panel's link row,
+// SPEC-PROJECTS §3.4, LUMI-345) the TUI gates.
+var kmTUIGatesLinks = map[string]bool{
+	"km.panel.a.link": true, "km.panel.cr.link": true, "km.panel.y.link": true, "km.panel.e.link": true, "km.panel.dd.link": true,
+}
+
+// kmTUIGates: a LINKS case above, or a PNAV case the TUI's N1 / N2 / N5 gate (the lists above, every
 // shell `Space P` case of a v2 book, and the view picker's cases).
 func kmTUIGates(c kmCase) bool {
+	if c.Change == "LINKS" {
+		return kmTUIGatesLinks[c.ID]
+	}
 	if c.Change != "PNAV" {
 		return false
 	}
