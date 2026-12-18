@@ -1100,6 +1100,8 @@ func (m Model) p2Submit(mode, value string) (tea.Model, tea.Cmd) {
 		return m.p2SetField(v, "title", value)
 	case mode == "p2cmd":
 		return m.p2Command(v, value)
+	case strings.HasPrefix(mode, "p2link:"):
+		return m.p2LinkSubmit(v, mode, value)
 	case strings.HasPrefix(mode, "p2set:"):
 		field := strings.TrimPrefix(mode, "p2set:")
 		var val any

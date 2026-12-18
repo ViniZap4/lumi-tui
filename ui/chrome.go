@@ -190,6 +190,12 @@ func promptLabel(mode string) string {
 	case "newbook":
 		return i18n.T(i18n.CorePromptNewBook)
 	}
+	if mode == "p2link:add" {
+		return i18n.T(i18n.LinkPromptAdd)
+	}
+	if strings.HasPrefix(mode, "p2link:title:") {
+		return i18n.T(i18n.LinkPromptTitle)
+	}
 	if f, ok := strings.CutPrefix(mode, "p2set:"); ok {
 		return i18n.T(i18n.PromptP2Set, f)
 	}

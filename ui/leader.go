@@ -123,6 +123,9 @@ func (m Model) runLeaderCommand(id string) (tea.Model, tea.Cmd, bool) {
 	case id == "props:grid":
 		mm, cmd := m.propsGrid()
 		return mm, cmd, true
+	case id == "issue:link":
+		mm, cmd := m.issueLinkAddCmd()
+		return mm, cmd, true
 	case id == "nav:back" || id == "nav:forward":
 		mm, cmd := m.navMove(map[string]int{"nav:back": -1, "nav:forward": 1}[id])
 		return mm, cmd, true

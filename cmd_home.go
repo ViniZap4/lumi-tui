@@ -12,6 +12,7 @@ import (
 	"github.com/vinizap/lumi/tui-client/i18n"
 	"io"
 	"path/filepath"
+	"strings"
 	"sync"
 
 	"github.com/ViniZap4/lumi-spec/go/ops"
@@ -328,6 +329,9 @@ func homeProjectOp(bookID, root, op string, args map[string]any) (any, string, e
 	}
 	res, resp, cerr := runOp(op, args, t)
 	if cerr != nil {
+		if strings.HasPrefix(op, "issue.link.") {
+			cerr = linkReasonErr(cerr) // §3.4: the refusal reads as its reason
+		}
 		return nil, "", cerr
 	}
 	cs := ""

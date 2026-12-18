@@ -546,6 +546,7 @@ Livros no modelo de projetos 2 (docs/SPEC-PROJECTS-V2.md; projects.model: 2):
           [--before K | --after K]   captura: !tipo @pessoa p1 #rótulo +Projeto >CHAVE ~5 título…
   lumi issue set <livro>/<chave> <campo> <valor|+v|-v|nenhum>   (tipo, projetos, pai, ciclo, release…)
   lumi issue move <livro>/<chave> [<status>] [--before K | --after K]
+  lumi issue link add|remove <livro>/<chave> <url> [--title T]   (só https; nunca abre o link)
   lumi issue list|tree <livro>[/<projeto>] [<filtro>] [--tree] [--limit N] [--json]
   lumi issue rerank|relink <livro>   ·   lumi issue remap <livro> status|type <de> <para>
   lumi project list|status|create <livro>[/<projeto>] [--all]   (--all: visão geral)
@@ -581,6 +582,7 @@ Books on projects model 2 (docs/SPEC-PROJECTS-V2.md; projects.model: 2):
           [--before K | --after K]   capture: !type @person p1 #label +Project >KEY ~5 title…
   lumi issue set <book>/<key> <campo> <value|+v|-v|none>   (type, projects, parent, cycle, release…)
   lumi issue move <book>/<key> [<status>] [--before K | --after K]
+  lumi issue link add|remove <book>/<key> <url> [--title T]   (https only; the link is never fetched)
   lumi issue list|tree <book>[/<project>] [<filter>] [--tree] [--limit N] [--json]
   lumi issue rerank|relink <book>   ·   lumi issue remap <book> status|type <from> <to>
   lumi project list|status|create <book>[/<project>] [--all]   (--all: the overview)

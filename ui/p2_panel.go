@@ -45,8 +45,8 @@ type p2Panel struct {
 // the grid open, its fields and `+ propriedade`), the flow line, the
 // tasks, the conversation line.
 type p2PRow struct {
-	kind  string // line | field | add | flow | task | comment
-	line  int    // task: its file line
+	kind  string // line | field | add | link | linkadd | flow | task | comment
+	line  int    // task: its file line; link: its index in `links`
 	field string // field: the property key
 }
 
@@ -65,6 +65,13 @@ func (v *p2View) panelRows() []p2PRow {
 		out = append(out, p2PRow{kind: "add"})
 	case len(v.propsLine(r).Items) > 0:
 		out = append(out, p2PRow{kind: "line"})
+	}
+	// the issue's external links (SPEC-PROJECTS §3.4)
+	for i := range v.issueLinkItems(r) {
+		out = append(out, p2PRow{kind: "link", line: i})
+	}
+	if v.panel.grid && v.details[r.Path] != nil {
+		out = append(out, p2PRow{kind: "linkadd"})
 	}
 	if v.flowText(r) != "" {
 		out = append(out, p2PRow{kind: "flow"})
@@ -130,6 +137,9 @@ func (v *p2View) panelCard() {
 // p2PanelKey runs one key while the panel has the focus; ok=false lets
 // the screen handle it (u, f, q, …).
 func (m Model) p2PanelKey(v *p2View, key string) (Model, tea.Cmd, bool) {
+	if mm, cmd, ok := m.p2LinkKey(v, key); ok {
+		return mm, cmd, true
+	}
 	if mm, cmd, ok := m.p2PropKey(v, key); ok {
 		return mm, cmd, true
 	}
@@ -498,6 +508,16 @@ func (m Model) renderP2Panel(v *p2View, w, h int) []string {
 				lines = append(lines, truncateToVisualWidth(p, iw))
 			}
 			s = dim.Render(i18n.T(i18n.NotaAddProp))
+		case "link", "linkadd":
+			if i == 0 || (rows[i-1].kind != "link" && rows[i-1].kind != "linkadd") {
+				lines = append(lines, lipgloss.NewStyle().Foreground(t.TextDim).Render(i18n.T(i18n.LinkSection)))
+			}
+			if row.kind == "linkadd" {
+				s = dim.Render(i18n.T(i18n.LinkAddRow))
+				break
+			}
+			it, _ := v.linkRowItem(r, row)
+			s = linkRowText(it)
 		case "flow":
 			s = v.flowText(r)
 		case "task":

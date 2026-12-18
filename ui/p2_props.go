@@ -156,7 +156,8 @@ func (v *p2View) propDesc(r p2Row, k string) ops.PropDesc {
 func (v *p2View) propKeys(r p2Row) []string {
 	var out []string
 	add := func(k string) {
-		if !hasStr(out, k) && !notaline.Empty(v.propVal(r, k)) && v.propDesc(r, k).Type != ops.PropHidden {
+		// an issue's links have their own section (SPEC-PROJECTS §3.4)
+		if k != ops.IssueLinksKey && !hasStr(out, k) && !notaline.Empty(v.propVal(r, k)) && v.propDesc(r, k).Type != ops.PropHidden {
 			out = append(out, k)
 		}
 	}
@@ -639,7 +640,7 @@ func (m Model) p2PropAdd(v *p2View) (Model, tea.Cmd) {
 	var items []propSugg
 	seen := map[string]bool{}
 	add := func(k string) {
-		if seen[k] || hasStr(have, k) || ops.PropResolve(k, nil, v.propCtx()).Type == ops.PropHidden {
+		if seen[k] || hasStr(have, k) || k == ops.IssueLinksKey || ops.PropResolve(k, nil, v.propCtx()).Type == ops.PropHidden {
 			return
 		}
 		seen[k] = true

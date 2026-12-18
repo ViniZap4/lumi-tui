@@ -69,6 +69,7 @@ var paletteCommands = []paletteEntry{
 	{kind: palCommand, lk: i18n.PalTaskPromote, detail: "task promote tarefa nota", keys: "␣tn", id: "task:promote"},
 	{kind: palCommand, lk: i18n.PalTaskToggle, detail: "task toggle tarefa", keys: "␣tt gt", id: "task:toggle"},
 	{kind: palCommand, lk: i18n.PalTaskStatus, detail: "task status", keys: "gS", id: "task:status"},
+	{kind: palCommand, lk: i18n.PalIssueLinkAdd, detail: "issue link url commit pr vincular", id: "issue:link"},
 	{kind: palCommand, lk: i18n.PalCreate, keys: "a", id: "create"},
 	{kind: palCommand, lk: i18n.PalRename, keys: "r", id: "rename"},
 	{kind: palCommand, lk: i18n.PalDelete, keys: "d", id: "delete"},
