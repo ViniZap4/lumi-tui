@@ -230,6 +230,8 @@ type Model struct {
 	legendOn bool
 	paneNav  bool
 	mouseOn  bool
+	// tellRecovered: this program is lumi's first (flush.go).
+	tellRecovered bool
 	// zen: Modo zen, no legend / status line at rest (zen.go).
 	zen bool
 	// filter narrows the current folder in place (`/`). allItems is the

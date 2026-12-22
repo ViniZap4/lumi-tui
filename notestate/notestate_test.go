@@ -145,6 +145,8 @@ func TestRecoveredTextsAreWiped(t *testing.T) {
 	if err := os.Chtimes(files["local"], old, old); err != nil {
 		t.Fatal(err)
 	}
-	SweepRecovered(now)
+	if _, left := SweepRecovered(now); left != 1 {
+		t.Fatalf("%d left", left)
+	}
 	gone("ana b1", "ana b2", "local")
 }

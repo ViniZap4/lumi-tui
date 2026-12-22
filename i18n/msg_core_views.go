@@ -54,6 +54,7 @@ const (
 	CoreFlushLost           Key = "core.flush_lost"
 	CoreFlushBefore         Key = "core.flush_before"
 	CoreFlushConflict       Key = "core.flush_conflict"
+	CoreRecovered           Key = "core.recovered"
 	CoreUndoRestarts        Key = "core.undo_restarts"
 	CoreLeaveUnsavedQ       Key = "core.leave_unsaved_q"
 	CoreLeaveUnsavedHint    Key = "core.leave_unsaved_hint"
@@ -291,5 +292,8 @@ func init() {
 		CoreAlignLeft:           {"esquerda", "left"},
 		CoreAlignCenter:         {"centro", "center"},
 		CoreAlignRight:          {"direita", "right"},
+	})
+	defN(map[Key][2][2]string{
+		CoreRecovered: {{"%d texto recuperado em %s", "%d textos recuperados em %s"}, {"%d recovered text in %s", "%d recovered texts in %s"}},
 	})
 }

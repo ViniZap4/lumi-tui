@@ -22,6 +22,9 @@ func (m Model) Init() tea.Cmd {
 	if m.viewMode == ViewStart {
 		cmds = append(cmds, m.loadStartAgenda(0))
 	}
+	if m.tellRecovered {
+		cmds = append(cmds, sweepRecovered)
+	}
 	m.afterUpdate()
 	m.refreshLostNotes()
 	cmds = append(cmds, m.settleEmptyBook(), m.mo.kick(), m.refreshFolderStylesCmd(), m.refreshRestrictedCmd(), settingsProblem(m.cfg))
@@ -298,6 +301,14 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case settingsProblemMsg:
 		return m, m.showToast(loadProblemText(msg.err), ToastError, 10*time.Second)
+
+	case recoveredMsg:
+		if m.toastMsg != "" { // the other notice first
+			return m, tea.Tick(time.Second, func(time.Time) tea.Msg { return msg })
+		}
+		text := i18n.N(i18n.CoreRecovered, msg.n, msg.n, tildePath(msg.dir))
+		m.statusMsg = text // a toast wider than the terminal is not drawn
+		return m, m.showToast(text, ToastInfo, 10*time.Second)
 
 	case ThemesChangedMsg:
 		return m.onThemesChanged()

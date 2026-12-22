@@ -5,7 +5,9 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"time"
 
+	tea "github.com/charmbracelet/bubbletea"
 	"github.com/vinizap/lumi/tui-client/i18n"
 	"github.com/vinizap/lumi/tui-client/notestate"
 )
@@ -82,6 +84,26 @@ func (e *Edits) save(b *noteBuffer) (ok bool) {
 	m := Model{ws: e.ws} // no bookMgr: no push while exiting
 	m.saveBuffer(b)
 	return !b.dirty()
+}
+
+// TellRecovered makes m say at start that there are recovered texts, and where.
+func (m Model) TellRecovered() Model {
+	m.tellRecovered = true
+	return m
+}
+
+type recoveredMsg struct {
+	dir string
+	n   int
+}
+
+// sweepRecovered deletes the old ones and reports the others.
+func sweepRecovered() tea.Msg {
+	dir, n := notestate.SweepRecovered(time.Now())
+	if n == 0 {
+		return nil
+	}
+	return recoveredMsg{dir, n}
 }
 
 // keep writes text to a recovery file of b's note.

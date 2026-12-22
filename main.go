@@ -22,7 +22,6 @@ import (
 	"github.com/vinizap/lumi/tui-client/i18n"
 	"github.com/vinizap/lumi/tui-client/image"
 	"github.com/vinizap/lumi/tui-client/internal/opsreg"
-	"github.com/vinizap/lumi/tui-client/notestate"
 	"github.com/vinizap/lumi/tui-client/ui"
 	"github.com/vinizap/lumi/tui-client/vim"
 )
@@ -219,10 +218,9 @@ func main() {
 	acctSync := startAccountSync(ctx, mgr, accounts)
 	defer acctSync.stop()
 	installHomeServices(mgr)
-	go notestate.SweepRecovered(time.Now())
 	hup := watchHangups()
 
-	for {
+	for first := true; ; first = false {
 		activeID := ""
 		if startHome {
 			if b, ok := mgr.BookByPath(rootDir); ok {
@@ -251,6 +249,10 @@ func main() {
 			startHome = false
 		} else {
 			model = ui.NewModelWithInitialNote(rootDir, initialNote).WithBooks(mgr, activeID)
+		}
+
+		if first {
+			model = model.TellRecovered()
 		}
 
 		p := tea.NewProgram(model, ui.ProgramOptions(nil, nil)...)

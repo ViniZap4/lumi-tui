@@ -70,13 +70,14 @@ func Recover(k Key, gen int, text string, now time.Time) (file string, err error
 	return f.Name(), nil
 }
 
-// SweepRecovered deletes the recovered texts older than RecoveredFor.
-func SweepRecovered(now time.Time) {
+// SweepRecovered deletes the recovered texts older than RecoveredFor and says
+// how many are left, and under which folder.
+func SweepRecovered(now time.Time) (dir string, left int) {
 	mu.Lock()
 	defer mu.Unlock()
 	base, err := RecoveredDir()
 	if err != nil || base == "" {
-		return
+		return "", 0
 	}
 	var dirs []string
 	_ = filepath.WalkDir(base, func(p string, d fs.DirEntry, err error) error {
@@ -87,10 +88,13 @@ func SweepRecovered(now time.Time) {
 			dirs = append(dirs, p)
 		} else if info, err := d.Info(); err == nil && now.Sub(info.ModTime()) > RecoveredFor {
 			_ = os.Remove(p)
+		} else {
+			left++
 		}
 		return nil
 	})
 	for _, dir := range slices.Backward(dirs) {
 		_ = os.Remove(dir) // only an empty one goes
 	}
+	return base, left
 }

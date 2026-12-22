@@ -7,8 +7,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/vinizap/lumi/tui-client/notestate"
 )
 
 type breakMsg struct{}
@@ -119,5 +121,41 @@ func TestAnOpenNoteStaysWithItsAccount(t *testing.T) {
 	m = typeText(t, m, "x")
 	if got := *m.ws.focus.buf.owner; got != was || got == m.noteKey(got.Note) {
 		t.Fatalf("%+v, was %+v", got, was)
+	}
+}
+
+// Recovered texts are told when lumi starts, after any other notice.
+func TestRecoveredTextsAreToldAtStart(t *testing.T) {
+	root := newYaziVault(t)
+	forgetLastNote(t, root)
+	told := func(m Model) (Model, string) {
+		for _, msg := range drainFast(m.Init()) {
+			if msg, ok := msg.(recoveredMsg); ok {
+				m.toastMsg = "outro aviso"
+				next, _ := m.Update(msg)
+				if m = next.(Model); m.toastMsg != "outro aviso" {
+					t.Fatalf("over the other notice: %q", m.toastMsg)
+				}
+				m.toastMsg = ""
+				next, _ = m.Update(msg)
+				m = next.(Model)
+			}
+		}
+		return m, m.toastMsg
+	}
+	first := NewModelWithInitialNote(root, "").TellRecovered()
+	if _, s := told(first); s != "" {
+		t.Fatalf("nothing to tell: %q", s)
+	}
+	f, err := notestate.Recover(notestate.Key{Book: "b", Note: "n.md"}, notestate.Gen(), "texto", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Remove(f) })
+	if _, s := told(first); s != "1 texto recuperado em ~/.config/lumi/state/recovered" {
+		t.Fatalf("%q", s)
+	}
+	if _, s := told(NewModelWithInitialNote(root, "")); s != "" { // another book, later
+		t.Fatalf("told again: %q", s)
 	}
 }
