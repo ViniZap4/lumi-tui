@@ -5,6 +5,7 @@ import (
 	"errors"
 	"github.com/vinizap/lumi/tui-client/i18n"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -56,6 +57,8 @@ type feedInfo struct {
 type bookInfo struct {
 	catchUp     books.CatchUp
 	revoked     bool
+	lost        bool // the server confirmed it does not have the book for this account
+	told        bool // the user knows about the unsent texts of the lost book
 	reason      string
 	canEdit     bool
 	role        string
@@ -360,9 +363,11 @@ func (m *Manager) handle(a account.Account, u Update) {
 	}
 	var schedule []books.Book
 	refresh := false
+	var lost []books.Book
 	switch p := u.Payload.(type) {
 	case *Hello:
 		f.err = nil
+		complete := p.Protocol > 0 && p.Vaults != nil && a.UserID != "" && strings.EqualFold(a.UserID, p.UserID)
 		f.hello = map[string]HelloVault{}
 		for _, v := range p.Vaults {
 			f.hello[v.VaultID] = v
@@ -378,9 +383,13 @@ func (m *Manager) handle(a account.Account, u Update) {
 			hv, ok := f.hello[b.VaultID]
 			if !ok {
 				bi.revoked, bi.reason = true, "removed"
+				if complete && !bi.lost {
+					lost = append(lost, b)
+				}
 				continue
 			}
 			bi.revoked, bi.reason = false, ""
+			m.reachable(bi, b)
 			bi.canEdit, bi.role, bi.access = hv.CanEdit, hv.Role, true
 			bi.ent = mergeAccess(bi.ent, hv.Access)
 			bi.catchUp.Head = hv.Seq
@@ -406,6 +415,7 @@ func (m *Manager) handle(a account.Account, u Update) {
 		if b := m.bookForLocked(a, p.VaultID); b != nil {
 			bi := m.infoLocked(*b)
 			bi.canEdit, bi.role, bi.revoked, bi.reason, bi.access = p.CanEdit, p.Role, false, "", true
+			m.reachable(bi, *b)
 			bi.ent = mergeAccess(bi.ent, p.Access)
 		} else if m.store.Registry.ByVaultID(p.VaultID) == nil {
 			refresh = true
@@ -434,9 +444,69 @@ func (m *Manager) handle(a account.Account, u Update) {
 	for _, b := range schedule {
 		m.scheduleCatchUp(a, b)
 	}
+	if len(lost) > 0 && m.ctx != nil {
+		go func() {
+			for _, b := range lost {
+				m.confirmLost(a, b)
+			}
+		}()
+	}
 	if refresh {
 		go m.refreshBooks()
 	}
+}
+
+// reachable: the server lists b for its account, so its texts are in view.
+func (m *Manager) reachable(bi *bookInfo, b books.Book) {
+	bi.lost = false
+	notestate.Hide(b.ServerURL, b.Account, b.ID, false)
+}
+
+// confirmLost asks the server for a book its hello did not list. Its "no such
+// book for you" takes the book's unsent texts out of view and says where they
+// are, once. It never deletes them: a server can give that answer by a fault,
+// and one restored from a backup gives it truthfully.
+func (m *Manager) confirmLost(a account.Account, b books.Book) {
+	_, vapi, err := m.API(a)
+	if err != nil || vapi == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(m.ctx, 30*time.Second)
+	defer cancel()
+	_, err = vapi.GetVault(ctx, b.VaultID)
+	var ae *account.APIError
+	if !errors.As(err, &ae) || ae.Status != 404 || ae.Code != "not_found" {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	cur := m.bookForLocked(a, b.VaultID)
+	if cur == nil || cur.ID != b.ID || m.feeds[acctKey(a.Server, a.Username)] == nil {
+		return
+	}
+	bi := m.infoLocked(*cur)
+	if !bi.revoked || bi.lost {
+		return
+	}
+	bi.lost = true
+	notestate.Hide(cur.ServerURL, cur.Account, cur.ID, true)
+	if n, dirs := notestate.Unsent(cur.ServerURL, cur.Account, cur.ID); n > 0 && !bi.told {
+		bi.told = true
+		m.notices = append(m.notices, i18n.N(i18n.CliFeedLostUnsent, n, cur.Name, n, shortDirs(dirs)))
+	}
+	m.ping()
+}
+
+// shortDirs joins folders for a notice, the home folder as ~.
+func shortDirs(dirs []string) string {
+	home, _ := os.UserHomeDir()
+	out := slices.Clone(dirs)
+	for i, d := range out {
+		if rest, ok := strings.CutPrefix(d, home+string(filepath.Separator)); ok && home != "" {
+			out[i] = filepath.Join("~", rest)
+		}
+	}
+	return strings.Join(out, ", ")
 }
 
 func (m *Manager) refreshVault(a account.Account, b books.Book) {

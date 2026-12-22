@@ -31,6 +31,7 @@ type convSheet struct {
 	resolved  bool   // the resolved threads are listed
 	gPend     bool   // the first g of `g g`
 	composing bool
+	hidden    bool // the note's book is out of reach (notestate.Hidden)
 	draft     notestate.Draft
 	note      notestate.Key   // the note the draft belongs to
 	gen       int             // notestate.Gen when it opened (a wipe since drops it)
@@ -68,8 +69,9 @@ type sheetRow struct {
 func (s *convSheet) openSheet(k notestate.Key, compose bool, now time.Time) {
 	if s.note != k {
 		s.flush()
-		*s = convSheet{note: k, draft: notestate.LoadDraft(k), members: s.members}
+		*s = convSheet{note: k, hidden: notestate.Hidden(k), draft: notestate.LoadDraft(k), members: s.members}
 	}
+	compose = compose && !notestate.Hidden(k)
 	s.gen, s.me = notestate.Gen(), meFor(k)
 	s.open, s.composing = true, compose || s.composing && s.draft.Body != ""
 	if compose {
@@ -85,9 +87,10 @@ func (s *convSheet) close() {
 }
 
 // flush stores the draft now when it changed since the last store
-// (never after a wipe covered the note: then the sheet is dropped).
+// (never after a wipe covered the note: then the sheet is dropped; nor over
+// the draft of a hidden book).
 func (s *convSheet) flush() {
-	if s.edits == s.saved || s.note.Note == "" {
+	if s.edits == s.saved || s.note.Note == "" || s.hidden {
 		return
 	}
 	if notestate.WipedSince(s.note, s.gen) {
@@ -96,6 +99,24 @@ func (s *convSheet) flush() {
 	}
 	_ = notestate.SaveDraft(s.note, s.draft)
 	s.saved = s.edits
+}
+
+// follow keeps the sheet in step with its book. While the book is out of reach
+// nothing is written: what is there is stored and leaves the view. When the
+// access comes back, so does the draft.
+func (s *convSheet) follow() {
+	switch h := notestate.Hidden(s.note); {
+	case h:
+		s.flush()
+		if s.hidden = true; s.composing || s.draft.Body != "" {
+			*s = convSheet{}
+		}
+	case s.hidden:
+		s.hidden = false
+		if s.edits == s.saved {
+			s.draft = notestate.LoadDraft(s.note)
+		}
+	}
 }
 
 // sent is a send that landed: the draft goes when it still holds the

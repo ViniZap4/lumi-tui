@@ -20,6 +20,7 @@ const (
 	CliDestMissing         Key = "cli.dest.missing"
 	CliDestInsideBook      Key = "cli.dest.inside_book"
 	CliFeedLostAccess      Key = "cli.feed.lost_access"
+	CliFeedLostUnsent      Key = "cli.feed.lost_unsent"
 	CliFeedSevered         Key = "cli.feed.severed"
 	CliFeedConflictLineage Key = "cli.feed.conflict_lineage"
 	CliFeedConflict        Key = "cli.feed.conflict"
@@ -62,6 +63,8 @@ func init() {
 		CliFeedHiddenText:      {"tem o mesmo texto de uma nota a que você não tem mais acesso; não foi enviado. Se o texto mudar, será enviado como nota nova", "it has the same text as a note you no longer have access to; it was not sent. If its text changes, it will be sent as a new note"},
 	})
 	defN(map[Key][2][2]string{
+		CliFeedLostUnsent: {{"Você não tem mais acesso a %q; %d texto não enviado continua em %s", "Você não tem mais acesso a %q; %d textos não enviados continuam em %s"},
+			{"You no longer have access to %q; %d unsent text is still in %s", "You no longer have access to %q; %d unsent texts are still in %s"}},
 		CliFeedBooksAdded: {{"%d livro adicionado de %s", "%d livros adicionados de %s"}, {"%d book added from %s", "%d books added from %s"}},
 	})
 }

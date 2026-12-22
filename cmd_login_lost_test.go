@@ -100,7 +100,7 @@ func TestTheAccountsFaultLastsAsLongAsTheFault(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := &accountSync{ch: ch, known: map[string]string{}, asked: map[string]bool{}}
+	s := &accountSync{ch: ch, known: map[string]account.Account{}, asked: map[string]bool{}}
 	s.tick(context.Background())
 	if err := ui.AccountsFault(); err != nil {
 		t.Fatal(err)

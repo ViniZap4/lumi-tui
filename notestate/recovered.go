@@ -70,6 +70,30 @@ func Recover(k Key, gen int, text string, now time.Time) (file string, err error
 	return f.Name(), nil
 }
 
+// Unsent counts the comment drafts and recovered texts of a book, which
+// WipeBook deletes, and names the folders they are under.
+func Unsent(server, account, book string) (n int, dirs []string) {
+	mu.Lock()
+	defer mu.Unlock()
+	for _, kind := range []string{recovered, drafts} {
+		dir := accountDir(kind, server, account)
+		if dir == "" {
+			continue
+		}
+		had := n
+		files, _ := os.ReadDir(filepath.Join(dir, hash(book)))
+		for _, f := range files {
+			if !f.IsDir() && !strings.HasSuffix(f.Name(), ".tmp") {
+				n++
+			}
+		}
+		if n > had {
+			dirs = append(dirs, filepath.Dir(dir))
+		}
+	}
+	return n, dirs
+}
+
 // SweepRecovered deletes the recovered texts older than RecoveredFor and says
 // how many are left, and under which folder.
 func SweepRecovered(now time.Time) (dir string, left int) {

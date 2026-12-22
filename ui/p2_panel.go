@@ -253,6 +253,9 @@ func (m Model) p2SheetOpen(v *p2View, compose bool) (Model, tea.Cmd) {
 	k := v.noteKey(r.Path)
 	v.panel.sheet.members = v.members
 	v.panel.sheet.openSheet(k, compose, p2Now())
+	if compose && notestate.Hidden(k) {
+		m.statusMsg = i18n.T(i18n.EntNoteUnsynced)
+	}
 	do := v.opFn()
 	return m, verifyCmd(k, func(args map[string]any) (any, error) {
 		args[NoteArg] = r.Path

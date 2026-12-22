@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -101,5 +102,80 @@ func TestVerifyOnlyBound(t *testing.T) {
 	msg, ok := verifyCmd(k, list)().(sheetVerifyMsg)
 	if !ok || msg.note != k || !msg.unverified["c1"] {
 		t.Fatalf("%+v", msg)
+	}
+}
+
+// A book out of reach: the draft is stored and leaves the view, and no new one
+// goes over it. It is back when the access is.
+func TestALostBooksDraftLeavesTheViewAndComesBack(t *testing.T) {
+	m := openNamed(t, noteGoldenModel(t), "One")
+	m = keys(t, m, " ", "v", "c")
+	p := m.ws.focus
+	k := notestate.Key{Server: "https://s", Account: "ana", Book: "b1", Note: "one.md"}
+	t.Cleanup(func() {
+		notestate.Hide(k.Server, k.Account, k.Book, false)
+		_ = notestate.WipeAccount(k.Server, k.Account)
+	})
+	p.sheet.note, p.sheet.gen = k, notestate.Gen()
+	m = keys(t, m, "C", "o", "i") // not stored yet
+	notestate.Hide(k.Server, k.Account, k.Book, true)
+	m = keys(t, m, "x")
+	if p.sheet.open || p.sheet.draft.Body != "" || notestate.LoadDraft(k).Body != "" {
+		t.Fatalf("still in view: %+v", p.sheet.draft)
+	}
+	p.sheet.openSheet(k, true, p2Now())
+	if p.sheet.composing || p.sheet.draft.Body != "" {
+		t.Fatal("a new comment can be written over the one out of view")
+	}
+	p.sheet.composing, p.sheet.draft.Body = true, "outro" // from inside the sheet
+	p.sheet.edits++
+	m.Update(sheetFlushMsg{})
+	p.sheet.openSheet(k, false, p2Now())
+	notestate.Hide(k.Server, k.Account, k.Book, false)
+	m.Update(sheetFlushMsg{})
+	if p.sheet.draft.Body != "oi" || notestate.LoadDraft(k).Body != "oi" {
+		t.Fatalf("not back: %+v", p.sheet.draft)
+	}
+}
+
+// The book goes out of reach while a comment is being sent. It landed, so it is
+// not back as a draft with the access; one that did not land is, and so is what
+// was typed since.
+func TestACommentSentFromABookThatIsLostIsNotADraftAgain(t *testing.T) {
+	for name, c := range map[string]struct {
+		stored string
+		err    error
+		reopen bool
+		left   string
+	}{
+		"landed":              {"oi", nil, false, ""},
+		"landed, sheet again": {"oi", nil, true, ""},
+		"did not land":        {"oi", errors.New("network"), false, "oi"},
+		"typed since":         {"oi, tudo bem?", nil, false, "oi, tudo bem?"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := openNamed(t, noteGoldenModel(t), "One")
+			m = keys(t, m, " ", "v", "c")
+			p := m.ws.focus
+			k := notestate.Key{Server: "https://s", Account: "ana", Book: "b1", Note: "one.md"}
+			t.Cleanup(func() {
+				notestate.Hide(k.Server, k.Account, k.Book, false)
+				_ = notestate.WipeAccount(k.Server, k.Account)
+			})
+			p.sheet.note, p.sheet.gen = k, notestate.Gen()
+			p.sheet.draft.Body, p.sheet.sending = c.stored, "oi"
+			p.sheet.edits++
+			sent := p.sheet.sendingDraft()
+			notestate.Hide(k.Server, k.Account, k.Book, true)
+			m.dropWiped()
+			if c.reopen {
+				p.sheet.openSheet(k, false, p2Now())
+			}
+			m.draftSent(sent, c.err)
+			notestate.Hide(k.Server, k.Account, k.Book, false)
+			if got := notestate.LoadDraft(k).Body; got != c.left {
+				t.Fatalf("draft %q, want %q", got, c.left)
+			}
+		})
 	}
 }

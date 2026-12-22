@@ -175,6 +175,9 @@ func (m Model) paneSheetOpen(p *notePane, compose bool) (Model, tea.Cmd) {
 	}
 	k := m.noteKey(m.relOf(p.buf.path))
 	p.sheet.openSheet(k, compose, p2Now())
+	if compose && notestate.Hidden(k) {
+		m.statusMsg = i18n.T(i18n.EntNoteUnsynced)
+	}
 	info, bookID, root, path := PropsInfo, m.activeBookID, m.rootDir, p.buf.path
 	var members tea.Cmd
 	if info != nil && p.sheet.members == nil {
@@ -317,10 +320,10 @@ func (m Model) draftSent(sd *sentDraft, err error) {
 	switch {
 	case s != nil && err != nil:
 		s.sending, s.composing = "", s.open
-	case s != nil:
+	case s != nil && !s.hidden:
 		s.sent(sd.body)
-	case err == nil && notestate.LoadDraft(sd.note).Body == sd.body:
-		_ = notestate.SaveDraft(sd.note, notestate.Draft{})
+	case err == nil:
+		notestate.DropDraft(sd.note, sd.body)
 	}
 }
 
@@ -371,12 +374,14 @@ func (m Model) onSheetFlush(msg sheetFlushMsg) {
 }
 
 // dropWiped drops every sheet whose note a wipe covered since it opened
-// (sign-out, a revoked book): closed, its draft and state gone unsaved.
+// (sign-out, a revoked book): closed, its draft and state gone unsaved. The
+// others follow their book's access.
 func (m Model) dropWiped() {
 	for _, s := range m.sheets() {
 		if s.note.Note != "" && notestate.WipedSince(s.note, s.gen) {
 			*s = convSheet{}
 		}
+		s.follow()
 	}
 }
 

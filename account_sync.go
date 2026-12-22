@@ -14,6 +14,7 @@ import (
 	"github.com/vinizap/lumi/tui-client/account"
 	"github.com/vinizap/lumi/tui-client/books"
 	"github.com/vinizap/lumi/tui-client/feed"
+	"github.com/vinizap/lumi/tui-client/notestate"
 	"github.com/vinizap/lumi/tui-client/theme"
 	"github.com/vinizap/lumi/tui-client/ui"
 )
@@ -30,7 +31,7 @@ type accountSync struct {
 	mgr   *feed.Manager
 	mu    sync.Mutex
 	send  func(tea.Msg)
-	known map[string]string // account key -> token
+	known map[string]account.Account // by account key, with its session
 	asked map[string]bool
 	stamp string
 	needs []account.Account
@@ -42,9 +43,9 @@ func startAccountSync(ctx context.Context, mgr *feed.Manager, initial []account.
 	if err != nil {
 		return nil
 	}
-	s := &accountSync{ch: ch, mgr: mgr, known: map[string]string{}, asked: map[string]bool{}}
+	s := &accountSync{ch: ch, mgr: mgr, known: map[string]account.Account{}, asked: map[string]bool{}}
 	for _, a := range initial {
-		s.known[syncKey(a)] = a.Token
+		s.known[syncKey(a)] = a
 	}
 	if err := ch.WritePresence(); err != nil {
 		fmt.Fprintf(os.Stderr, i18n.T(i18n.CliWarnLinkPresence), err)
@@ -182,23 +183,29 @@ func (s *accountSync) tick(ctx context.Context) {
 }
 
 // reconcile tells the feed manager about accounts added, removed or
-// re-tokened by another process.
+// re-tokened by another process. An account that signed out leaves nothing here
+// (LGPD), but only when the registry says so: its row has a new signed_out_at,
+// or is gone from a registry with a valid version. A session that
+// is just missing from tokens.yaml says nothing.
 func (s *accountSync) reconcile(f *account.File) {
 	seen := map[string]bool{}
 	changed := false
 	for _, a := range f.Accounts {
 		k := syncKey(a)
 		seen[k] = true
-		if tok, ok := s.known[k]; ok && tok == a.Token {
-			continue
+		had, ok := s.known[k]
+		s.known[k] = a
+		if !ok || had.Token != a.Token {
+			if s.mgr != nil {
+				s.mgr.AddAccount(a)
+			}
+			changed = true
 		}
-		s.known[k] = a.Token
-		if s.mgr != nil {
-			s.mgr.AddAccount(a)
+		if ok && a.Token == "" && a.SignedOutAt.After(had.SignedOutAt) && !had.SignedInAt.Truncate(time.Second).After(a.SignedOutAt) {
+			_ = notestate.WipeAccount(a.Server, a.Username)
 		}
-		changed = true
 	}
-	for k := range s.known {
+	for k, had := range s.known {
 		if seen[k] {
 			continue
 		}
@@ -210,6 +217,9 @@ func (s *accountSync) reconcile(f *account.File) {
 					break
 				}
 			}
+		}
+		if f.Version >= account.RegistryVersion && !f.ReadOnly {
+			_ = notestate.WipeAccount(had.Server, had.Username)
 		}
 		changed = true
 	}

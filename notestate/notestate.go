@@ -43,6 +43,7 @@ var (
 	mu    sync.Mutex
 	mem   = map[string][]byte{} // file → contents (nil: absent)
 	wipes []Key                 // every wipe so far (Book "" = the account)
+	lost  = map[Key]bool{}      // books out of reach now (Hide)
 )
 
 const (
@@ -111,8 +112,44 @@ func write(file string, data []byte) error {
 	return os.Rename(tmp, file)
 }
 
-// LoadDraft is the note's draft (zero when none).
+// Hide takes the texts of a book out of view, or puts them back. The files
+// stay: the server's "no such book" can be false for a while.
+func Hide(server, account, book string, on bool) {
+	mu.Lock()
+	defer mu.Unlock()
+	if k := (Key{Server: server, Account: account, Book: book}); on {
+		lost[k] = true
+	} else {
+		delete(lost, k)
+	}
+}
+
+// Hidden reports whether k's book is hidden: a draft written for it now would
+// go over one the user does not see.
+func Hidden(k Key) bool {
+	mu.Lock()
+	defer mu.Unlock()
+	k.Note = ""
+	return lost[k]
+}
+
+// LoadDraft is the note's draft (zero when none, or when its book is hidden).
 func LoadDraft(k Key) Draft {
+	if Hidden(k) {
+		return Draft{}
+	}
+	return stored(k)
+}
+
+// DropDraft removes k's draft if it still holds body, which was sent, also
+// when its book is hidden: else it would be back later, and sent twice.
+func DropDraft(k Key, body string) {
+	if stored(k).Body == body {
+		_ = SaveDraft(k, Draft{})
+	}
+}
+
+func stored(k Key) Draft {
 	var d Draft
 	if f := k.file(drafts); f != "" {
 		_ = json.Unmarshal(read(f), &d)

@@ -35,7 +35,7 @@ func TestThemesReloadDuringAStalledFirstTick(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := &accountSync{ch: ch, known: map[string]string{}, asked: map[string]bool{}}
+	s := &accountSync{ch: ch, known: map[string]account.Account{}, asked: map[string]bool{}}
 	got := make(chan struct{}, 100)
 	s.setSend(func(m tea.Msg) {
 		if _, ok := m.(ui.ThemesChangedMsg); ok {
