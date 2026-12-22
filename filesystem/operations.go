@@ -73,7 +73,7 @@ func RenameNote(note *domain.Note, newTitle string) error {
 		}
 		now := time.Now()
 		head, _ := splitHead(data)
-		next, err := editHead(head, setText("title", newTitle), setTime("updated_at", now).ifPresent())
+		next, err := renameHead(head, newTitle, now)
 		if err != nil {
 			return err
 		}
@@ -112,8 +112,12 @@ func CheckRename(note *domain.Note, newTitle string) error {
 		return err
 	}
 	head, _ := splitHead(data)
-	_, err = editHead(head, setText("title", newTitle))
+	_, err = renameHead(head, newTitle, time.Now())
 	return err
+}
+
+func renameHead(head, title string, now time.Time) (string, error) {
+	return editHead(head, setText("title", title), setTime("updated_at", now).ifPresent())
 }
 
 // RenameTarget is the file RenameNote would move a plain markdown note

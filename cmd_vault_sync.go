@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/vinizap/lumi/tui-client/i18n"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"sort"
@@ -340,7 +341,10 @@ func runVaultSyncCmd(args []string, stdout, stderr io.Writer) int {
 			var fm []byte
 			c, err := client.GetNoteContent(ctx, vault.ID, n.ID)
 			if err == nil {
-				fm, err = filesystem.RenderFrontmatter(c.Frontmatter, n.ID)
+				// a header without title or dates gets the list's
+				front := filesystem.MissingFromRow(c.Frontmatter, n.Title, n.CreatedAt, n.UpdatedAt)
+				maps.Copy(front, c.Frontmatter)
+				fm, err = filesystem.RenderFrontmatter(front, n.ID)
 			}
 			if err != nil {
 				fmt.Fprintf(stderr, i18n.T(i18n.CliSyncErrPull), n.Path, err)

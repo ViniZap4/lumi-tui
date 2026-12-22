@@ -135,3 +135,82 @@ func TestMirrorChangesOnlyTheHeaderLinesThatDiffer(t *testing.T) {
 		t.Fatalf("files %v", m)
 	}
 }
+
+// A server header with only the id: a new file takes the title and dates of
+// the note list, and later passes neither remove nor leave them behind.
+func TestMirrorFillsTitleAndDatesFromTheList(t *testing.T) {
+	e := newPushEnv(t)
+	catchUp := func() {
+		t.Helper()
+		if _, err := e.s.CatchUp(context.Background(), e.cl); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.srv.AddNote("a", "a.md", "um")
+	e.srv.SetFrontmatter("a", map[string]any{"id": "a"})
+	catchUp()
+	want := "---\nid: a\ntitle: A\ncreated_at: 2026-11-01T10:00:00Z\nupdated_at: 2026-11-01T10:00:00Z\n---\n\n"
+	if got := e.file("a.md"); got != want+"um\n" {
+		t.Fatalf("new file:\n%s", got)
+	}
+	e.srv.RemoteEdit("a", "dois")
+	catchUp()
+	if got := e.file("a.md"); got != want+"dois\n" {
+		t.Fatalf("second pass:\n%s", got)
+	}
+	e.put("a.md", "---\nid: a # x\ntitle: Velho # t\n---\n\ndois\n")
+	e.srv.RemoteEdit("a", "tres")
+	catchUp()
+	if got := e.file("a.md"); got != "---\nid: a # x\ntitle: A # t\n---\n\ntres\n" {
+		t.Fatalf("own header:\n%s", got)
+	}
+}
+
+// A server text that starts with blank lines: they are written once, and
+// the file is not a local edit afterwards.
+func TestLeadingBlankLinesAreNotALocalEdit(t *testing.T) {
+	e := newPushEnv(t)
+	ctx := context.Background()
+	e.srv.AddNote("a", "a.md", "\nfoo")
+	e.srv.SetFrontmatter("a", map[string]any{"id": "a", "title": "A"})
+	if _, err := e.s.CatchUp(ctx, e.cl); err != nil {
+		t.Fatal(err)
+	}
+	was := e.file("a.md")
+	quiet := func(step string) {
+		t.Helper()
+		if p := e.s.Pending(); len(p) != 0 {
+			t.Fatalf("%s: pending %v", step, p)
+		}
+		if res := e.push("a.md"); res.Outcome != PushNoop || len(e.srv.Diffs()) != 0 {
+			t.Fatalf("%s: outcome %v, sent %+v", step, res.Outcome, e.srv.Diffs())
+		}
+	}
+	quiet("first write")
+	for range 2 { // the header's seq moves, the text does not
+		e.srv.SetFrontmatter("a", map[string]any{"id": "a", "title": "A"})
+		if _, err := e.s.CatchUp(ctx, e.cl); err != nil {
+			t.Fatal(err)
+		}
+		if got := e.file("a.md"); got != was {
+			t.Fatalf("file grew:\n%q\nwas\n%q", got, was)
+		}
+		quiet("again")
+	}
+	// ReplaceBody's way in, a pull through SyncNote
+	e.srv.RemoteEdit("a", "\nfoo bar")
+	for range 2 {
+		if _, err := e.s.SyncNote(ctx, e.path("a.md")); err != nil {
+			t.Fatal(err)
+		}
+		if got := e.file("a.md"); got != strings.Replace(was, "foo", "foo bar", 1) {
+			t.Fatalf("pulled:\n%q", got)
+		}
+		quiet("pulled")
+	}
+	// a real edit sends the text with the server's own blank line
+	e.put("a.md", strings.Replace(was, "foo", "foo baz", 1))
+	if res := e.push("a.md"); res.Outcome != PushMerged || e.srv.Text("a") != "\nfoo baz" {
+		t.Fatalf("outcome %v, server %q", res.Outcome, e.srv.Text("a"))
+	}
+}

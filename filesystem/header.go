@@ -468,8 +468,17 @@ func copyHead(head, id, title string, dates ...headerChange) string {
 		}
 		out = string(b)
 	} else {
+		// not valid YAML: the id line of the outer level, which is where the
+		// first key is (a nested id is someone else's)
+		pad, seen := "", false
 		for _, l := range strings.SplitAfter(string(y), "\n") {
-			if k, _, ok := strings.Cut(l, ":"); !ok || strings.Trim(strings.TrimRight(k, " \t"), `"'`) != "id" {
+			t := strings.TrimLeft(l, " \t")
+			if !seen && strings.TrimSpace(t) != "" && t[0] != '#' {
+				pad, seen = l[:len(l)-len(t)], true
+			}
+			k, _, ok := strings.Cut(l, ":")
+			k = strings.TrimRight(k, " \t")
+			if !ok || strings.Trim(k, `"'`) != "id" && strings.Trim(strings.TrimPrefix(k, pad), `"'`) != "id" {
 				out += l
 			}
 		}
@@ -477,36 +486,43 @@ func copyHead(head, id, title string, dates ...headerChange) string {
 	return head[:at] + out + head[at+len(y):]
 }
 
-// MirrorNote writes the server's note over a mirrored file and reports
-// whether anything changed: fm (as RenderFrontmatter returns it) and body.
-// A header that is there keeps its bytes but for the lines of the keys that
-// differ; one that is not valid YAML is left alone, and one that cannot be
-// edited line by line is replaced.
-func MirrorNote(path string, fm []byte, body string) (bool, error) {
+// MirrorNote writes the server's note to path and reports whether anything
+// changed: fm (as RenderFrontmatter returns it), row (MissingFromRow) and
+// body. A header that is there keeps its bytes but for the lines of the keys
+// that differ; one that is not valid YAML is left alone, and one that cannot
+// be edited line by line is replaced. A file without a header gets fm, and
+// row with it when fm says nothing but the id.
+func MirrorNote(path string, fm, row []byte, body string) (bool, error) {
 	data, err := os.ReadFile(path)
 	if err != nil && !os.IsNotExist(err) {
 		return false, err
 	}
 	if head, _ := splitHead(data); head != "" {
 		y, _, _ := splitFrontmatter(data)
-		merged, ok := mergeHead(head, string(y), string(fm))
+		merged, ok := mergeHead(head, string(y), string(fm), string(row))
 		if !ok && yaml.Unmarshal(y, &map[string]any{}) != nil {
 			merged, ok = head, true
 		}
 		if ok {
-			if !strings.HasSuffix(merged, "\n") {
-				merged += "\n"
-			}
-			return WriteIfChanged(path, []byte(merged+strings.TrimRight(body, "\n")+"\n"))
+			return WriteIfChanged(path, []byte(joinBody(merged, body)))
 		}
+	}
+	if r, err := headerRoot(string(fm)); err == nil && r != nil && len(r.Content) == 2 && find(r, "id") == 0 && len(row) > 0 {
+		fm = slices.Concat(fm, []byte("\n"), row)
 	}
 	return WriteIfChanged(path, MarkdownBytes(fm, body))
 }
 
-// mergeHead is head (y is its YAML) with the values of fm.
-func mergeHead(head, y, fm string) (string, bool) {
+// mergeHead is head (y is its YAML) with the values of fm. The title and
+// dates the server's header lacks are not removed: where the file has them
+// (lumi fills them in for a new file) they take the values of row.
+func mergeHead(head, y, fm, row string) (string, bool) {
 	want, err := headerRoot(fm + "\n") // a block scalar at the end needs it
 	if err != nil || want == nil {
+		return "", false
+	}
+	known, err := headerRoot(row)
+	if err != nil {
 		return "", false
 	}
 	have, err := headerRoot(y)
@@ -519,7 +535,13 @@ func mergeHead(head, y, fm string) (string, bool) {
 	}
 	if have != nil {
 		for i := 0; i < len(have.Content); i += 2 {
-			if k := have.Content[i].Value; find(want, k) < 0 {
+			k := have.Content[i].Value
+			if find(want, k) >= 0 {
+				continue
+			}
+			if j := find(known, k); j >= 0 {
+				changes = append(changes, headerChange{key: k, value: known.Content[j+1]})
+			} else if k != "title" && k != "created_at" && k != "updated_at" {
 				changes = append(changes, headerChange{key: k})
 			}
 		}

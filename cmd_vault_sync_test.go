@@ -365,6 +365,8 @@ func TestVaultSyncFirstPullWritesServerHeader(t *testing.T) {
 	seedAccount(t, gate.URL)
 	srv.AddNote("n1", "a.md", "corpo")
 	srv.SetFrontmatter("n1", map[string]any{"title": "A", "due": "2026-03-01T00:00:00Z", "longform": map[string]any{"format": "scenes"}, "tags": []any{"x"}})
+	srv.AddNote("sem", "sem.md", "corpo")
+	srv.SetFrontmatter("sem", map[string]any{"created_at": "2020-01-02T00:00:00Z", "key": "LUMI-7"})
 	dir := filepath.Join(tmp, "work")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
@@ -383,9 +385,14 @@ func TestVaultSyncFirstPullWritesServerHeader(t *testing.T) {
 		t.Fatalf("exit %d: %s", code, errOut.String())
 	}
 	raw, _ := os.ReadFile(file)
-	want := "---\nid: n1\ntitle: A\ntags:\n  - x\ndue: 2026-03-01\nlongform:\n  format: scenes\n---\n\ncorpo\n"
+	want := "---\nid: n1\ntitle: A\ncreated_at: 2026-11-01T10:00:00Z\nupdated_at: 2026-11-01T10:00:00Z\ntags:\n  - x\ndue: 2026-03-01\nlongform:\n  format: scenes\n---\n\ncorpo\n"
 	if string(raw) != want {
 		t.Fatalf("file:\n%s\nwant:\n%s", raw, want)
+	}
+	raw, _ = os.ReadFile(filepath.Join(dir, "sem.md"))
+	want = "---\nid: sem\ntitle: Sem\ncreated_at: 2020-01-02\nupdated_at: 2026-11-01T10:00:00Z\nkey: LUMI-7\n---\n\ncorpo\n"
+	if string(raw) != want {
+		t.Fatalf("no title on the server, file:\n%s\nwant:\n%s", raw, want)
 	}
 	if got := srv.ImportedPaths(); len(got) != 0 {
 		t.Fatalf("sent back as new: %v", got)

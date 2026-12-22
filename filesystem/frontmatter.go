@@ -53,6 +53,24 @@ func RenderFrontmatter(fm map[string]any, id string) ([]byte, error) {
 	return bytes.TrimRight(buf.Bytes(), "\n"), nil
 }
 
+// MissingFromRow is the title and dates of a note's list row that fm, its
+// header on the server, does not have.
+func MissingFromRow(fm map[string]any, title, createdAt, updatedAt string) map[string]any {
+	out := map[string]any{}
+	add := func(k, v string) {
+		if _, ok := fm[k]; !ok && v != "" {
+			out[k] = v
+		}
+	}
+	add("title", title)
+	for k, v := range map[string]string{"created_at": createdAt, "updated_at": updatedAt} {
+		if _, err := time.Parse(time.RFC3339, v); err == nil {
+			add(k, v)
+		}
+	}
+	return out
+}
+
 func mappingNode(m map[string]any, top bool) *yaml.Node {
 	keys := make([]string, 0, len(m))
 	for k := range m {

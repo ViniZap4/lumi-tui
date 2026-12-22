@@ -493,12 +493,26 @@ func WriteBody(path, body string, bump bool, now time.Time) error {
 	return writeHeadBody(path, head, body)
 }
 
-// writeHeadBody writes a note file, keeping the mode of one that is there.
-func writeHeadBody(path, head, body string) error {
-	if head != "" && !strings.HasSuffix(head, "\n") {
+// joinBody is the note file of head and body. The blank lines after the
+// closing fence are head's (splitHead), so the ones body starts with (a
+// server text may) are not added to them on every write.
+func joinBody(head, body string) string {
+	if head == "" {
+		return strings.TrimRight(body, "\n") + "\n"
+	}
+	if !strings.HasSuffix(head, "\n") {
 		head += "\n"
 	}
-	out := head + strings.TrimRight(body, "\n") + "\n"
+	body = strings.TrimRight(strings.TrimLeft(body, "\r\n"), "\n")
+	if body == "" {
+		return head
+	}
+	return head + body + "\n"
+}
+
+// writeHeadBody writes a note file, keeping the mode of one that is there.
+func writeHeadBody(path, head, body string) error {
+	out := joinBody(head, body)
 	perm := os.FileMode(0o644)
 	if info, err := os.Stat(path); err == nil {
 		perm = info.Mode().Perm()

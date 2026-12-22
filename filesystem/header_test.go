@@ -272,3 +272,78 @@ func TestRandomHeadersKeepTheirBytes(t *testing.T) {
 		}
 	}
 }
+
+// Blank lines at the start of a server text do not pile up under the header.
+func TestLeadingBlankLinesAreWrittenOnce(t *testing.T) {
+	for _, body := range []string{"\nfoo", "\r\n\n  foo", "  \nfoo", "", "\n\n"} {
+		for _, head := range []string{"---\nid: a\n---\n\n", "---\nid: a\n---\n", "---\nid: a\n---"} {
+			p, n := headerFile(t, head)
+			n.Content = body
+			writers := map[string]func() error{
+				"ReplaceBody": func() error { return ReplaceBody(n) },
+				"MirrorNote":  func() error { _, err := MirrorNote(p, []byte("id: a"), nil, body); return err },
+				"WriteBody":   func() error { return WriteBody(p, body, false, time.Time{}) },
+			}
+			for name, write := range writers {
+				if err := write(); err != nil {
+					t.Fatal(err)
+				}
+				first, _ := os.ReadFile(p)
+				if err := write(); err != nil {
+					t.Fatal(err)
+				}
+				if second, _ := os.ReadFile(p); string(second) != string(first) {
+					t.Fatalf("%s %q over %q: %q then %q", name, body, head, first, second)
+				}
+			}
+			if wrote, err := MirrorNote(p, []byte("id: a"), nil, body); wrote || err != nil {
+				t.Fatalf("MirrorNote wrote %v, %v", wrote, err)
+			}
+		}
+	}
+	// a new mirror file, then the same text again
+	p := filepath.Join(t.TempDir(), "n.md")
+	for i, want := range []bool{true, false, false} {
+		if wrote, err := MirrorNote(p, []byte("id: a"), nil, "\nfoo"); wrote != want || err != nil {
+			t.Fatalf("pass %d: wrote %v, %v", i, wrote, err)
+		}
+	}
+	// plain notes keep theirs
+	p, n := headerFile(t, "x\n")
+	n.Content = "\n\n  foo"
+	if err := ReplaceBody(n); err != nil {
+		t.Fatal(err)
+	}
+	sameFile(t, p, "\n\n  foo\n")
+}
+
+// CheckRename answers for the change RenameNote makes, updated_at included.
+func TestCheckRenameAgreesWithRename(t *testing.T) {
+	for _, head := range []string{
+		richHeader, "title: a\ntitle: b\n", "{title: a}\n",
+		"title: a\nupdated_at: &t 2026-01-01\nx: *t\n", // an anchor the edit would take away
+	} {
+		p, n := headerFile(t, "---\n"+head+"---\n\nc\n")
+		check := CheckRename(n, "Novo")
+		if raw, _ := os.ReadFile(p); string(raw) != "---\n"+head+"---\n\nc\n" {
+			t.Fatalf("CheckRename wrote:\n%s", raw)
+		}
+		if err := RenameNote(n, "Novo"); (err == nil) != (check == nil) {
+			t.Fatalf("%q: check %v, rename %v", head, check, err)
+		}
+	}
+}
+
+func TestCopyOfABrokenHeaderDropsItsID(t *testing.T) {
+	for in, want := range map[string]string{
+		"id: a\nx: [1\n":                   "x: [1\n",
+		"# c\n  id: a\n  x: [1\n":          "# c\n  x: [1\n",
+		"  x: [1\n  \"id\" : a\n":          "  x: [1\n",
+		"  id: a\r\n  x: 1\r\n  x: [2\r\n": "  x: 1\r\n  x: [2\r\n",
+		"x: [1\nlongform:\n  id: dentro\n": "x: [1\nlongform:\n  id: dentro\n",
+	} {
+		if got := copyHead("---\n"+in+"---\n\n", "", "T"); got != "---\n"+want+"---\n\n" {
+			t.Errorf("%q: %q", in, got)
+		}
+	}
+}

@@ -171,10 +171,10 @@ func (m *Mirror) ApplyNote(ctx context.Context, rn account.RemoteNote, st *Mirro
 	}
 	text := snap.Text
 	canvas := filesystem.IsCanvas(dest)
-	var fm []byte
+	var fm, row []byte
 	fmKnown := false
 	if !canvas {
-		fm, fmKnown = m.serverFrontmatter(ctx, rn.ID)
+		fm, row, fmKnown = m.serverFrontmatter(ctx, rn)
 	}
 	wrote := true
 	if exists {
@@ -198,7 +198,7 @@ func (m *Mirror) ApplyNote(ctx context.Context, rn account.RemoteNote, st *Mirro
 			// and every detector (kanban-plugin, lumi-view) see what the
 			// server holds. It comes as JSON, so lines that already say
 			// the same keep their bytes (comments, order, spelling).
-			if wrote, err = filesystem.MirrorNote(dest, fm, text); err != nil {
+			if wrote, err = filesystem.MirrorNote(dest, fm, row, text); err != nil {
 				return err
 			}
 		case !canvas && local.HadFrontmatter:
@@ -231,7 +231,7 @@ func (m *Mirror) ApplyNote(ctx context.Context, rn account.RemoteNote, st *Mirro
 			return err
 		}
 		if fmKnown {
-			if _, err := filesystem.WriteIfChanged(dest, filesystem.MarkdownBytes(fm, text)); err != nil {
+			if _, err := filesystem.MirrorNote(dest, fm, row, text); err != nil {
 				return err
 			}
 		} else {
@@ -262,23 +262,28 @@ type ContentAPI interface {
 }
 
 // serverFrontmatter is the YAML of the note's frontmatter on the server,
-// with its id. ok is false when it is unknown (no ContentAPI, the
-// request failed) or the server file has none: the caller then keeps the
-// local head.
-func (m *Mirror) serverFrontmatter(ctx context.Context, id string) ([]byte, bool) {
+// with its id; row is the title and dates only the note
+// list has. ok is false when it is unknown (no ContentAPI, the request
+// failed) or the server file has none: the caller then keeps the local head.
+func (m *Mirror) serverFrontmatter(ctx context.Context, rn account.RemoteNote) (fm, row []byte, ok bool) {
 	api, ok := m.API.(ContentAPI)
 	if !ok {
-		return nil, false
+		return nil, nil, false
 	}
-	c, err := api.GetNoteContent(ctx, m.VaultID, id)
+	c, err := api.GetNoteContent(ctx, m.VaultID, rn.ID)
 	if err != nil || c == nil || len(c.Frontmatter) == 0 {
-		return nil, false
+		return nil, nil, false
 	}
-	fm, err := filesystem.RenderFrontmatter(c.Frontmatter, id)
+	fm, err = filesystem.RenderFrontmatter(c.Frontmatter, rn.ID)
 	if err != nil {
-		return nil, false
+		return nil, nil, false
 	}
-	return fm, true
+	if missing := filesystem.MissingFromRow(c.Frontmatter, rn.Title, rn.CreatedAt, rn.UpdatedAt); len(missing) > 0 {
+		if row, err = filesystem.RenderFrontmatter(missing, ""); err != nil {
+			return nil, nil, false
+		}
+	}
+	return fm, row, true
 }
 
 // ApplyDelete removes a tombstoned note when it is clean.
