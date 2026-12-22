@@ -253,6 +253,8 @@ func TestRunVaultCloneSkipsExistingFiles(t *testing.T) {
 			_, _ = w.Write([]byte(`{"notes":[{"id":"n1","vault_id":"v1","path":"x.md","title":"x","created_at":"","updated_at":""}],"limit":200,"offset":0}`))
 		case "/api/vaults/v1/notes/n1/content":
 			_, _ = w.Write([]byte(`{"id":"n1","path":"x.md","body":"REMOTE\n"}`))
+		default:
+			http.NotFound(w, r) // no attachments route
 		}
 	}))
 	defer srv.Close()

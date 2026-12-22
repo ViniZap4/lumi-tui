@@ -83,6 +83,10 @@ func (e *APIError) Error() string {
 // for the typed error or check via errors.Is.
 var ErrUnauthorized = errors.New("unauthorized")
 
+// ErrNoAnswer: a 2xx without the body the call needs. A failing server can
+// send one, so it says nothing about what was asked.
+var ErrNoAnswer error = i18n.Error(i18n.CliErrNoAnswer)
+
 // Client is a small `net/http` wrapper for the server's auth endpoints.
 // Keeps a base URL + optional token; safe for single-thread use.
 type Client struct {
@@ -267,8 +271,11 @@ func (c *Client) doOnce(ctx context.Context, method, path string, body any, requ
 		return &APIError{Status: resp.StatusCode, Code: env.Error, Detail: env.Detail, Raw: respBytes, RetryAfter: wait}
 	}
 
-	if out == nil || len(respBytes) == 0 {
+	if out == nil {
 		return nil
+	}
+	if len(bytes.TrimSpace(respBytes)) == 0 {
+		return ErrNoAnswer
 	}
 	if err := json.Unmarshal(respBytes, out); err != nil {
 		return fmt.Errorf("decode response: %w", err)

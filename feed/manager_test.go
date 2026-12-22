@@ -45,7 +45,7 @@ func fakeServer(t *testing.T, head *int64) *httptest.Server {
 		json.NewEncoder(w).Encode(page)
 	})
 	mux.HandleFunc("/api/vaults/"+vid+"/notes/n1/snapshot", func(w http.ResponseWriter, r *http.Request) {
-		json.NewEncoder(w).Encode(account.NoteSnapshot{ID: "n1", Text: "hello from web"})
+		json.NewEncoder(w).Encode(account.NoteSnapshot{ID: "n1", Text: "hello from web", VectorClock: "AA=="})
 	})
 	return httptest.NewServer(mux)
 }

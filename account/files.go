@@ -121,7 +121,9 @@ func (c *Client) ListFiles(ctx context.Context, vaultID, prefix string) ([]Remot
 		return nil, err
 	}
 	var out []RemoteFile
-	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil && !errors.Is(err, io.EOF) {
+	if err := json.NewDecoder(resp.Body).Decode(&out); errors.Is(err, io.EOF) {
+		return nil, ErrNoAnswer // not a book without files
+	} else if err != nil {
 		return nil, fmt.Errorf("decode file list: %w", err)
 	}
 	return out, nil

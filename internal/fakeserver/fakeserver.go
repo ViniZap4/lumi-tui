@@ -117,6 +117,9 @@ type Server struct {
 	rows    map[string]bool
 	// FailSnapshots makes GET .../snapshot answer 503.
 	FailSnapshots bool
+	// Broken makes GET or POST .../<op> answer 200 with this body and do
+	// nothing, as a failing server can.
+	Broken map[string]string
 	// TakenIDs are ids an import may not have (a hidden note has them) ->
 	// the id it gives instead.
 	TakenIDs map[string]string
@@ -534,7 +537,10 @@ func (s *Server) note(w http.ResponseWriter, r *http.Request, id, op string) {
 		writeJSON(w, 404, map[string]string{"error": "not_found"})
 		return
 	}
+	broken, isBroken := s.Broken[op]
 	switch {
+	case isBroken:
+		_, _ = w.Write([]byte(broken))
 	case op == "snapshot" && s.FailSnapshots:
 		writeJSON(w, 503, map[string]string{"error": "refused"})
 	case op == "snapshot" && r.Method == http.MethodGet:

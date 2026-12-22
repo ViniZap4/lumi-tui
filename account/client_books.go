@@ -224,5 +224,12 @@ func (c *Client) PatchBookSettings(ctx context.Context, vaultID string, body map
 	if vaultID == "" {
 		return fmt.Errorf("PatchBookSettings: vaultID is required")
 	}
-	return c.do(ctx, "PATCH", "/api/vaults/"+url.PathEscape(vaultID)+"/settings", body, true, nil)
+	var v map[string]json.RawMessage // the settings as they are now
+	if err := c.do(ctx, "PATCH", "/api/vaults/"+url.PathEscape(vaultID)+"/settings", body, true, &v); err != nil {
+		return err
+	}
+	if v == nil {
+		return ErrNoAnswer
+	}
+	return nil
 }

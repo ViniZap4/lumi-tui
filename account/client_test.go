@@ -166,7 +166,7 @@ func TestDoSendsEscapedIDOnce(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		got = r.RequestURI
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"id":"x","text":""}`))
+		_, _ = w.Write([]byte(`{"id":"x","text":"","vector_clock":"AA=="}`))
 	}))
 	defer srv.Close()
 	for _, base := range []string{srv.URL, srv.URL + "/lumi/"} {

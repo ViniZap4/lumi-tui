@@ -98,9 +98,9 @@ type RemoteNote struct {
 
 // noteListResponse is the envelope returned by `GET /api/vaults/:vault/notes`.
 type noteListResponse struct {
-	Notes  []RemoteNote `json:"notes"`
-	Limit  int          `json:"limit"`
-	Offset int          `json:"offset"`
+	Notes  *[]RemoteNote `json:"notes"` // nil: not an answer
+	Limit  int           `json:"limit"`
+	Offset int           `json:"offset"`
 }
 
 // NoteContent mirrors the body shape of `GET /api/vaults/:vault/notes/:id/content`.
@@ -198,7 +198,10 @@ func (c *Client) ListNotes(ctx context.Context, vaultID string, limit, offset in
 	if err := c.do(ctx, "GET", path, nil, true, &resp); err != nil {
 		return nil, err
 	}
-	return resp.Notes, nil
+	if resp.Notes == nil {
+		return nil, ErrNoAnswer
+	}
+	return *resp.Notes, nil
 }
 
 // ListAllNotes walks all paginated pages of `ListNotes`, returning the
@@ -244,9 +247,16 @@ func (c *Client) GetNoteContent(ctx context.Context, vaultID, noteID string) (*N
 	}
 	path := fmt.Sprintf("/api/vaults/%s/notes/%s/content",
 		url.PathEscape(vaultID), url.PathEscape(noteID))
-	var resp NoteContent
+	var resp struct {
+		NoteContent
+		Body *string `json:"body"`
+	}
 	if err := c.do(ctx, "GET", path, nil, true, &resp); err != nil {
 		return nil, err
 	}
-	return &resp, nil
+	if resp.Body == nil { // the clone would write an empty note
+		return nil, ErrNoAnswer
+	}
+	resp.NoteContent.Body = *resp.Body
+	return &resp.NoteContent, nil
 }

@@ -570,7 +570,10 @@ func (r *linkRun) finish(job *booklink.Job, name string) int {
 		e := &job.Files[i]
 		if e.State == booklink.StateSkipped && e.Err == booklink.ReasonKeepServer && e.Conflict != nil {
 			if r.takeServer(e, vault) {
-				syncer.Record(e.Conflict.OtherNoteID, filepath.Join(r.abs, filepath.FromSlash(e.Path)), mustSnap(r.ctx, r.client, vault, e.Conflict.OtherNoteID))
+				// without a snapshot there is no base: the first sync finds one
+				if snap, err := r.client.GetNoteSnapshot(r.ctx, vault, e.Conflict.OtherNoteID); err == nil {
+					_ = syncer.Record(e.Conflict.OtherNoteID, filepath.Join(r.abs, filepath.FromSlash(e.Path)), snap)
+				}
 			}
 			continue
 		}
@@ -736,14 +739,6 @@ func (r *linkRun) takeServer(e *booklink.Entry, vault string) bool {
 	}
 	fmt.Fprintf(r.say, i18n.T(i18n.LinkKeepServer), e.Path, relTo(r.abs, backup))
 	return true
-}
-
-func mustSnap(ctx context.Context, c *account.Client, vault, id string) *account.NoteSnapshot {
-	s, err := c.GetNoteSnapshot(ctx, vault, id)
-	if err != nil {
-		return &account.NoteSnapshot{}
-	}
-	return s
 }
 
 func (r *linkRun) printJSON(v any) {

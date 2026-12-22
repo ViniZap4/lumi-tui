@@ -99,7 +99,7 @@ func (c *Client) PushEdit(ctx context.Context, vaultID, noteID string, base Edit
 	}
 	path := fmt.Sprintf("/api/vaults/%s/notes/%s/diff",
 		url.PathEscape(vaultID), url.PathEscape(noteID))
-	var resp NoteSnapshot
+	var resp *NoteSnapshot
 	err := c.do(ctx, "POST", path, pushEditRequest{Text: edited, BaseState: base.State, Origin: PushOrigin}, true, &resp)
 	var apiErr *APIError
 	if errors.As(err, &apiErr) && apiErr.Status == http.StatusConflict {
@@ -115,5 +115,8 @@ func (c *Client) PushEdit(ctx context.Context, vaultID, noteID string, base Edit
 	if err != nil {
 		return nil, err
 	}
-	return &resp, nil
+	if resp == nil { // null
+		return nil, ErrNoAnswer
+	}
+	return resp, nil
 }

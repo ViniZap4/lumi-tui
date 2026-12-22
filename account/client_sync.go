@@ -2,6 +2,7 @@ package account
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -23,6 +24,24 @@ type NoteSnapshot struct {
 	Text        string `json:"text"`
 	VectorClock string `json:"vector_clock"`
 	State       string `json:"state,omitempty"`
+}
+
+// UnmarshalJSON refuses an object without the fields every server sends: a
+// missing text would read as an empty note, and be written over the file.
+func (s *NoteSnapshot) UnmarshalJSON(data []byte) error {
+	type plain NoteSnapshot
+	v := struct {
+		*plain
+		Text *string `json:"text"`
+	}{plain: (*plain)(s)}
+	if err := json.Unmarshal(data, &v); err != nil {
+		return err
+	}
+	if v.Text == nil || s.ID == "" || s.VectorClock == "" {
+		return ErrNoAnswer
+	}
+	s.Text = *v.Text
+	return nil
 }
 
 // NoteStateVector is the body of `GET …/notes/:id/state-vector`
@@ -62,9 +81,12 @@ func (c *Client) GetNoteSnapshot(ctx context.Context, vaultID, noteID string) (*
 		url.PathEscape(vaultID), url.PathEscape(noteID))
 	var err error
 	for i := 0; i <= epochRetries; i++ {
-		var resp NoteSnapshot
-		if err = c.do(ctx, "GET", path, nil, true, &resp); err == nil {
-			return &resp, nil
+		var resp *NoteSnapshot
+		if err = c.do(ctx, "GET", path, nil, true, &resp); err == nil && resp == nil {
+			err = ErrNoAnswer // null
+		}
+		if err == nil {
+			return resp, nil
 		}
 		if !isEpochUnstable(err) {
 			return nil, err
@@ -86,6 +108,9 @@ func (c *Client) GetStateVector(ctx context.Context, vaultID, noteID string) (*N
 	for i := 0; i <= epochRetries; i++ {
 		var resp NoteStateVector
 		err = c.do(ctx, "GET", path, nil, true, &resp)
+		if err == nil && resp.StateVector == "" {
+			err = ErrNoAnswer // without it an ended history would pass for the current one
+		}
 		if err == nil {
 			return &resp, nil
 		}

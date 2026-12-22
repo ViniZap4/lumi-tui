@@ -87,6 +87,7 @@ const (
 	CliLinkNotBound         Key = "cli.link.not_bound"
 	CliLinkGone             Key = "cli.link.gone"
 	CliLinkAlready          Key = "cli.link.already"
+	CliErrNoAnswer          Key = "cli.err_no_answer"
 )
 
 func init() {
@@ -111,5 +112,6 @@ func init() {
 		CliLinkNotBound:         {"o livro %q não está ligado a um servidor", "the book %q is not bound to a server"},
 		CliLinkGone:             {"livro %q não está mais na lista", "book %q is no longer in the list"},
 		CliLinkAlready:          {"a pasta já é o livro %q", "the folder already is the book %q"},
+		CliErrNoAnswer:          {"o servidor respondeu sem o conteúdo pedido; tente de novo", "the server answered without what was asked for; try again"},
 	})
 }
