@@ -5,9 +5,9 @@
 // not know) stays.
 //
 // What cannot be changed safely is refused and the file is left as it is:
-// one that cannot be read or parsed, a section written on one line
-// (`issues: {seq: 4}`), with an anchor, an alias or a tag, or holding
-// something else than expected. The new text is parsed before it replaces
+// one that cannot be read or parsed or is read-only, a section with an
+// anchor, an alias or a tag, a list written on one line, or something else
+// than expected. The new text is parsed before it replaces
 // the old one and has to say exactly what was asked, and nothing else.
 package bookyaml
 
@@ -44,6 +44,13 @@ type UnreadableError struct{ Err error }
 func (e *UnreadableError) Error() string { return ".lumi/book.yaml cannot be read: " + e.Err.Error() }
 func (e *UnreadableError) Unwrap() error { return e.Err }
 
+// ErrReadOnly: the person made the file read-only.
+var ErrReadOnly = errors.New(".lumi/book.yaml is read-only")
+
+// ErrNoBook: the book's folder is not there (deleted, or on a disk that is
+// not mounted). It is not made again.
+var ErrNoBook = errors.New("the book's folder does not exist")
+
 // ErrBusy: the file kept changing while it was being written.
 var ErrBusy = errors.New(".lumi/book.yaml keeps changing")
 
@@ -56,6 +63,10 @@ func Message(err error) string {
 		return i18n.T(i18n.BookYamlRefused, r.Section)
 	case errors.As(err, &u):
 		return i18n.T(i18n.BookYamlUnreadable, u.Err.Error())
+	case errors.Is(err, ErrReadOnly):
+		return i18n.T(i18n.BookYamlReadOnly)
+	case errors.Is(err, ErrNoBook):
+		return i18n.T(i18n.BookYamlNoBook)
 	case errors.Is(err, ErrBusy):
 		return i18n.T(i18n.BookYamlBusy)
 	}
@@ -65,7 +76,16 @@ func Message(err error) string {
 // SetScalar sets section.key to what fn makes of its value now (nil when
 // absent): a string or an int. fn returning nil leaves the file alone.
 func SetScalar(root, section, key string, fn func(old any) any) error {
-	return edit(root, func(d *doc) (*doc, error) {
+	return edit(root, false, setScalar(section, key, fn))
+}
+
+// CanSetScalar is SetScalar without the write: the error it would give.
+func CanSetScalar(root, section, key string, v any) error {
+	return edit(root, true, setScalar(section, key, func(any) any { return v }))
+}
+
+func setScalar(section, key string, fn func(old any) any) func(d *doc) (*doc, error) {
+	return func(d *doc) (*doc, error) {
 		v := fn(get(get(d.tree, section), key))
 		if v == nil {
 			return d, nil
@@ -75,12 +95,21 @@ func SetScalar(root, section, key string, fn func(old any) any) error {
 		if err != nil {
 			return nil, refused
 		}
-		sk, sv, err := d.block(d.top, section, yaml.MappingNode)
-		if err != nil {
-			return nil, err
+		sk, sv := find(d.top, section)
+		inline := sk != nil && !marked(sk) && !marked(sv) && sv.Kind == yaml.MappingNode && sv.Style&yaml.FlowStyle != 0
+		if !inline || d.top.Style&yaml.FlowStyle != 0 {
+			if sk, sv, err = d.block(d.top, section, yaml.MappingNode); err != nil {
+				return nil, err
+			}
 		}
 		var next string
-		if sk == nil {
+		if _, old := find(sv, key); inline && old == nil { // {…} or {}
+			at := d.off(sv) + 1
+			if len(sv.Content) > 0 {
+				text += ", "
+			}
+			next = splice(d.text, at, at, key+": "+text)
+		} else if sk == nil {
 			next = d.appendTop(section+":", "  "+key+": "+text)
 		} else if _, old := find(sv, key); old == nil {
 			next = d.insertAfter(d.off(sk), d.childIndent(sk, sv)+key+": "+text)
@@ -88,7 +117,7 @@ func SetScalar(root, section, key string, fn func(old any) any) error {
 			return nil, refused
 		}
 		return d.checked(next, section, key, v)
-	})
+	}
 }
 
 // KV is one key of a list entry; a nil V removes the key.
@@ -148,7 +177,7 @@ func Apply(list []any, edits []Edit, add [][]KV) []any {
 // so does a section that held nothing else.
 func EditList(root, section, key string, fn func(list []any) ([]Edit, [][]KV, error)) ([]any, error) {
 	var stored []any
-	err := edit(root, func(d *doc) (*doc, error) {
+	err := edit(root, false, func(d *doc) (*doc, error) {
 		name := section + "." + key
 		cur := get(get(d.tree, section), key)
 		list, ok := cur.([]any)
@@ -696,12 +725,15 @@ func without(tree any, section, key string) map[any]any {
 var mu sync.Mutex // one change at a time in this process
 
 // edit applies fn to the file as it is on disk and replaces it, starting
-// over when somebody else wrote it in between.
-func edit(root string, fn func(d *doc) (*doc, error)) error {
+// over when somebody else wrote it in between. dry stops before writing.
+func edit(root string, dry bool, fn func(d *doc) (*doc, error)) error {
 	mu.Lock()
 	defer mu.Unlock()
+	if st, err := os.Stat(root); err != nil || !st.IsDir() {
+		return ErrNoBook
+	}
 	for range 5 {
-		done, err := editOnce(Path(root), fn)
+		done, err := editOnce(Path(root), dry, fn)
 		if done || err != nil {
 			return err
 		}
@@ -722,7 +754,7 @@ func read(path string) (data []byte, there bool, err error) {
 	return nil, true, &UnreadableError{err} // a link to nowhere too
 }
 
-func editOnce(path string, fn func(d *doc) (*doc, error)) (done bool, err error) {
+func editOnce(path string, dry bool, fn func(d *doc) (*doc, error)) (done bool, err error) {
 	if p, err := filepath.EvalSymlinks(path); err == nil {
 		path = p // the file a link points to, not the link
 	}
@@ -747,9 +779,23 @@ func editOnce(path string, fn func(d *doc) (*doc, error)) (done bool, err error)
 		if err != nil {
 			return false, err
 		}
-		mode = st.Mode().Perm()
+		// the rename below would replace it all the same
+		if mode = st.Mode().Perm(); mode&0o222 == 0 {
+			return false, ErrReadOnly
+		}
+		f, err := os.OpenFile(path, os.O_WRONLY, 0)
+		if errors.Is(err, fs.ErrPermission) {
+			return false, ErrReadOnly
+		}
+		if err != nil {
+			return false, err
+		}
+		_ = f.Close()
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	if dry {
+		return true, nil
+	}
+	if err := os.Mkdir(filepath.Dir(path), 0o755); err != nil && !errors.Is(err, fs.ErrExist) {
 		return false, err
 	}
 	tmp, err := os.CreateTemp(filepath.Dir(path), ".book-*.tmp")

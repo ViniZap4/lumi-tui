@@ -17,6 +17,8 @@ const (
 	BookYamlRefused    Key = "book_yaml.refused"
 	BookYamlUnreadable Key = "book_yaml.unreadable"
 	BookYamlBusy       Key = "book_yaml.busy"
+	BookYamlReadOnly   Key = "book_yaml.read_only"
+	BookYamlNoBook     Key = "book_yaml.no_book"
 	BookYamlSeq        Key = "book_yaml.seq"
 	FsLgChoose         Key = "fs.lg_choose"
 	FsLgLine           Key = "fs.lg_line"
@@ -67,6 +69,8 @@ func init() {
 		BookYamlRefused:    {"o lumi não edita %s como está escrito no .lumi/book.yaml (em uma linha, com âncora ou outro formato); o arquivo não foi alterado", "lumi does not edit %s as it is written in .lumi/book.yaml (on one line, with an anchor or another form); the file was not changed"},
 		BookYamlUnreadable: {"o .lumi/book.yaml não pôde ser lido e não foi alterado: %s", ".lumi/book.yaml could not be read and was not changed: %s"},
 		BookYamlBusy:       {"o .lumi/book.yaml está sendo alterado por outro programa; tente de novo", "another program is changing .lumi/book.yaml; try again"},
+		BookYamlReadOnly:   {"o .lumi/book.yaml é somente leitura e não foi alterado", ".lumi/book.yaml is read-only and was not changed"},
+		BookYamlNoBook:     {"a pasta do livro não existe", "the book's folder does not exist"},
 		BookYamlSeq:        {"A numeração das issues não foi guardada (issues.seq): %s", "The issue numbering was not saved (issues.seq): %s"},
 		FsLgChoose:         {"escolher", "choose"},
 		FsLgLine:           {"cor/ícone", "colour/icon"},

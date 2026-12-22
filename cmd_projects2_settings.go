@@ -363,6 +363,16 @@ func setLocalProjectsModel(root string, model int) error {
 	return bookyaml.SetScalar(root, "projects", "model", func(any) any { return model })
 }
 
+// canSetLocalModel reports, before anything is written, whether
+// projects.model could be stored: without it a migrated book would be read
+// as model 1.
+func canSetLocalModel(root string, model int) *cliErr {
+	if err := bookyaml.CanSetScalar(root, "projects", "model", model); err != nil {
+		return newCliErr("internal", bookyaml.Message(err), nil)
+	}
+	return nil
+}
+
 // raiseLocalIssuesSeq stores issues.seq after an issue.create so a
 // deleted newest issue never gets its key back (§13). Never lowers it.
 func raiseLocalIssuesSeq(root string, seq int) error {
@@ -375,8 +385,8 @@ func raiseLocalIssuesSeq(root string, seq int) error {
 }
 
 // localWarn tells the person about a side effect that failed after the op
-// itself was written. The CLI prints it on stderr (main.go); the
-// full-screen TUI cannot.
+// itself was written: on stderr for a command, as a toast in the
+// full-screen TUI (main.go).
 var localWarn = func(string) {}
 
 // sortedKeys is the keys of a string map, sorted.

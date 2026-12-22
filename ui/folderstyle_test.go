@@ -158,3 +158,41 @@ func TestFolderRenameSaysWhenStylesCannotFollow(t *testing.T) {
 		t.Errorf("%q", b)
 	}
 }
+
+// A folder whose name the file system gives decomposed has the style of its
+// NFC entry in the picker too.
+func TestFolderPickFindsADecomposedName(t *testing.T) {
+	root := folderStyleBook(t)
+	nfd := "Memo\u0301ria"
+	mustMkdir(t, filepath.Join(root, nfd))
+	p := filepath.Join(root, ".lumi", "book.yaml")
+	mustWrite(t, p, "explorer:\n  folders:\n    - {path: Memória, tone: info}\n")
+	m := drive(NewModelWithInitialNote(root, ""))
+	m.width, m.height = 100, 24
+	for i, it := range m.items {
+		if strings.HasPrefix(it.Name, "Mem") {
+			m.cursor = i
+		}
+	}
+	m = keys(t, m, "s")
+	if m.fsPick == nil || m.fsPick.rel != "Memória" || m.fsPick.toneID() != "info" {
+		t.Fatalf("picker %+v", m.fsPick)
+	}
+}
+
+// What an op could not store is shown in the full-screen terminal, once.
+func TestWarningOfAnOpIsShown(t *testing.T) {
+	m := drive(NewModelWithInitialNote(folderStyleBook(t), ""))
+	m.width, m.height = 100, 24
+	Warn("A numeração das issues não foi guardada")
+	next, cmd := m.Update(struct{}{}) // whatever ends the op
+	m = next.(Model)
+	if !strings.Contains(stripAnsi(m.View()), "A numeração das issues não foi guardada") || cmd == nil {
+		t.Errorf("toast %q", m.toastMsg)
+	}
+	m.toastMsg = ""
+	next, _ = m.Update(struct{}{})
+	if next.(Model).toastMsg != "" {
+		t.Error("shown twice")
+	}
+}

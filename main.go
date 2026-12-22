@@ -130,7 +130,7 @@ func main() {
 	// Past this point the full-screen TUI runs (`lumi`, `lumi <dir>`,
 	// `lumi open` falling through): it must never prompt on the terminal.
 	disableStepUpForTUI()
-	localWarn = func(string) {}
+	localWarn = ui.Warn
 
 	rootDir, initialNote, splash, exitCode, ok := parseArgs(takeReduceMotion(os.Args[1:]))
 	if !ok {

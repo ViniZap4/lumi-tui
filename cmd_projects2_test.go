@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -180,6 +181,40 @@ func TestProjectsV2MigrateAndVerbsLocal(t *testing.T) {
 	}
 }
 
+// projects.model is checked before anything is written: when book.yaml does
+// not take it, neither phase of the migration nor the revert touches a note.
+func TestMigrationNeedsTheModelBeforeTouchingNotes(t *testing.T) {
+	root := projects2Env(t)
+	b := []string{"--book", root}
+	p := bookYAMLPath(root)
+	step := func(name, bad string, args ...string) {
+		t.Helper()
+		was, _ := os.ReadFile(p)
+		writeFiles(t, root, map[string]string{".lumi/book.yaml": bad})
+		before := t.TempDir()
+		copyTree(t, root, before)
+		if code, out, errOut := runDates(t, runProjectCmd, append(append([]string{"migrate"}, args...), b...)...); code == 0 || !strings.Contains(errOut, "projects") {
+			t.Errorf("%s: %d %s %s", name, code, out, errOut)
+		}
+		assertSameTree(t, before, root)
+		if was != nil {
+			writeFiles(t, root, map[string]string{".lumi/book.yaml": string(was)})
+		} else if err := os.RemoveAll(filepath.Dir(p)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	step("convert", "issues:\n  prefix: LUMI\nprojects: &p\n  model: 1\nz: *p\n")
+	step("convert, new prefix", "projects: &p\n  model: 1\nz: *p\n")
+	if code, out, errOut := runDates(t, runProjectCmd, append([]string{"migrate"}, b...)...); code != 0 {
+		t.Fatalf("migrate: %d %s %s", code, out, errOut)
+	}
+	step("finish", "issues:\n  prefix: LUMI\nprojects: &p\n  model: 1\nz: *p\n", "--finish")
+	if code, out, errOut := runDates(t, runProjectCmd, append([]string{"migrate", "--finish"}, b...)...); code != 0 {
+		t.Fatalf("finish: %d %s %s", code, out, errOut)
+	}
+	step("revert", "issues:\n  prefix: LUMI\nprojects: &p\n  model: 2\nz: *p\n", "--revert")
+}
+
 func cycleCmd(argv []string, o, e io.Writer) int   { return runCycleCmd("cycle", argv, o, e) }
 func releaseCmd(argv []string, o, e io.Writer) int { return runCycleCmd("release", argv, o, e) }
 
@@ -243,7 +278,7 @@ func TestLocalSettingsWritersNeverEraseASection(t *testing.T) {
 	old := localWarn
 	t.Cleanup(func() { localWarn = old })
 	for _, in := range []string{
-		"issues: {prefix: ZZ, seq: 2}\nprojects: {model: 1, overview: true}\n",
+		"issues: &i {prefix: ZZ, seq: 2}\nprojects: &p {model: 1, overview: true}\nx: [*i, *p]\n",
 		"base: &b\n  model: 1\nissues: *b\nprojects: *b\n",
 		"issues: [\n",
 	} {
@@ -275,6 +310,14 @@ func TestLocalSettingsWritersNeverEraseASection(t *testing.T) {
 	}
 	if cerr := ensureLocalPrefix(&opTarget{root: root}, "NEW"); cerr != nil {
 		t.Fatal(cerr)
+	}
+	oneLine := t.TempDir()
+	writeFiles(t, oneLine, map[string]string{".lumi/book.yaml": "issues: {prefix: ZZ}\nprojects: {}\n"})
+	if err := errors.Join(raiseLocalIssuesSeq(oneLine, 9), setLocalProjectsModel(oneLine, 2)); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(bookYAMLPath(oneLine)); string(b) != "issues: {seq: 9, prefix: ZZ}\nprojects: {model: 2}\n" {
+		t.Errorf("one line: %q", b)
 	}
 	want := strings.NewReplacer("prefix: ZZ", "prefix: NEW", "issues:\r\n", "issues:\r\n  seq: 9\r\n", "model: 1", "model: 2").Replace(in)
 	if b, _ := os.ReadFile(bookYAMLPath(root)); string(b) != want {

@@ -307,8 +307,18 @@ func load(home string, mode loadMode) (cfg *Config, pending bool) {
 	dir := filepath.Join(home, ".config", "lumi")
 	path, legacyPath := filepath.Join(dir, "settings.yaml"), filepath.Join(dir, "config.yaml")
 	var raw map[string]string // nil without a config.yaml
+	var listed, hold, edited unsavedList
 	if data, err := os.ReadFile(legacyPath); err == nil {
 		raw = parseLegacy(cfg, string(data))
+		there := *cfg
+		there.sanitize()
+		listed = readUnsaved(string(data))
+		hold, edited = listed.split(raw, &there)
+		for _, b := range bindings { // some have no other line there
+			if v, ok := hold[b.id]; ok && v != nil {
+				b.set(cfg, v)
+			}
+		}
 	}
 	existing, exists, readable := readStore(path)
 	cfg.readThemeLines(raw)
@@ -338,25 +348,23 @@ func load(home string, mode loadMode) (cfg *Config, pending bool) {
 			}
 		}
 		in := legacyInput(raw)
-		unsaved := readUnsaved(raw)
 		for _, r := range themeRows {
-			// starting never adds a theme row to the shared file, unless
-			// the person picked it and it could not be written then
-			_, has := existing.Settings[r.id]
-			if !has && !slices.Contains(unsaved, r.key) || cfg.themeLines[r.id] == "" {
+			// starting never adds a theme row to the shared file
+			if _, has := existing.Settings[r.id]; !has || cfg.themeLines[r.id] == "" {
 				delete(in, r.key)
 			}
 		}
-		var reset []string
-		if len(unsaved) > 0 && exists {
-			reset = preferUnsaved(in, existing, unsaved, raw)
-			legacyNewer = true
+		if len(listed) > 0 {
+			// the other lines are old copies: a row there wins over them
+			for _, row := range settings.Default().Rows {
+				_, has := existing.Settings[row.ID]
+				if _, byHand := edited[row.ID]; has && !byHand {
+					delete(in, row.Legacy["tui"])
+				}
+			}
 		}
 		merged, _ = settings.Migrate(settings.Default(), "tui-config", in, ex, legacyNewer)
-		for _, id := range reset {
-			delete(merged.Settings, id)
-			delete(merged.Unknown, id)
-		}
+		hold.apply(&merged)
 	}
 	for _, b := range bindings {
 		if v, ok := merged.Settings[b.id]; ok {
@@ -367,8 +375,8 @@ func load(home string, mode loadMode) (cfg *Config, pending bool) {
 	cfg.store = &storeState{file: merged, base: cfg.snapshot()}
 	write := (raw != nil && !exists) || (exists && !sameSettings(existing, merged))
 	stale := staleThemeKeys(raw, merged)
-	if _, ok := raw[unsavedKey]; ok {
-		stale = append(stale, unsavedKey) // written now
+	if len(listed) > 0 {
+		stale = append(stale, listed.lines()...) // written now
 	}
 	if mode == lookOnly && (write || len(stale) > 0) {
 		return cfg, true
@@ -401,6 +409,8 @@ func (c *Config) keepUnsaved(existing, merged settings.File) {
 		v, ok := merged.Settings[b.id]
 		old, had := existing.Settings[b.id]
 		switch {
+		case !ok && had && isThemeRow(b.id):
+			c.actOnTheme(b.id, themeReset)
 		case !ok || had && settings.Equal(v, old):
 		case isThemeRow(b.id):
 			c.actOnTheme(b.id, themePicked) // written by hand in config.yaml
@@ -433,6 +443,9 @@ func dropLines(path string, keys []string) error {
 	var keep []string
 	for _, l := range strings.Split(string(data), "\n") {
 		k, _, ok := strings.Cut(strings.TrimSpace(l), ":")
+		if slices.Contains(keys, strings.TrimSpace(l)) {
+			continue // a comment
+		}
 		if !ok || !slices.Contains(keys, strings.TrimSpace(k)) {
 			keep = append(keep, l)
 		}
@@ -558,11 +571,6 @@ func (c *Config) saveStore(home string) error {
 	f, exists, readable := readStore(path)
 	if !readable {
 		c.themesToLines()
-		for id, a := range c.themeActs { // the acts stay for the next Save
-			if a == themeReset {
-				c.setThemeLine(id, "")
-			}
-		}
 		return ErrUnreadable // config.yaml still gets written
 	}
 	if !exists {
@@ -572,10 +580,11 @@ func (c *Config) saveStore(home string) error {
 	for _, b := range bindings {
 		cur := b.get(c)
 		_, present := f.Settings[b.id]
+		_, earlier := c.unsaved[b.id]
 		if isThemeRow(b.id) {
 			continue // only by an explicit act (themes.go)
 		}
-		if c.store != nil && settings.Equal(cur, c.store.base[b.id]) && !slices.Contains(c.unsaved, legacyKey(b.id)) {
+		if c.store != nil && settings.Equal(cur, c.store.base[b.id]) && !earlier {
 			continue // unchanged here: keep whatever is on disk (maybe from the Mac app)
 		}
 		if !present && settings.Equal(cur, reg.ByID[b.id].Default) {

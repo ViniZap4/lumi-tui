@@ -1161,6 +1161,9 @@ func runProjectMigrate(args []string, stdout, stderr io.Writer) int {
 	// real run: the key prefix first (phase 1 mints keys with it), then one
 	// project per call, following `next`
 	if !t.remote() && t.root != "" {
+		if cerr := canSetLocalModel(t.root, 2); cerr != nil {
+			return emit(stdout, stderr, f.json, nil, cerr, nil)
+		}
 		if cerr := ensureLocalPrefix(t, f.get("prefix")); cerr != nil {
 			return emit(stdout, stderr, f.json, nil, cerr, nil)
 		}

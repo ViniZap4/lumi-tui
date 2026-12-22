@@ -52,6 +52,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if c := nm.quietNote(); c != nil {
 		cmd = tea.Batch(cmd, c)
 	}
+	if c := nm.showWarning(); c != nil {
+		cmd = tea.Batch(cmd, c)
+	}
 	if k := nm.mo.kick(); k != nil {
 		cmd = tea.Batch(cmd, k)
 	}

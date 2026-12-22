@@ -455,8 +455,11 @@ func TestUnwritableSettingsFileLosesNothing(t *testing.T) {
 		if err := c.Save(); err == nil {
 			t.Error("a reset that did not happen is not reported")
 		}
-		if s := readFile(t, legacy); !strings.Contains(s, "\ndark_theme: monokai\n") {
-			t.Errorf("the line went before the row did:\n%s", s)
+		if s := readFile(t, legacy); strings.Contains(s, "\ndark_theme:") {
+			t.Errorf("the pick before the reset is still there:\n%s", s)
+		}
+		if c = Load(); c.ThemeChosen(true) || c.DarkTheme != Defaults().DarkTheme {
+			t.Errorf("the reset is lost at the next start: %s", c.DarkTheme)
 		}
 		// writable again: the pending reset goes through, and so do the edits
 		way.mend()
@@ -640,10 +643,146 @@ func TestOnlyWhatChangedHereWinsAfterAnUnreadableFile(t *testing.T) {
 			if s := readFile(t, p); !strings.Contains(s, "appearance.zen: true") || !strings.Contains(s, "theme-dark: nord") || strings.Contains(s, "theme-light") {
 				t.Errorf("settings.yaml:\n%s", s)
 			}
-			if s := readFile(t, legacy); strings.Contains(s, unsavedKey) {
+			if s := readFile(t, legacy); strings.Contains(s, unsavedPrefix) || strings.Contains(s, unsavedComment[0]) {
 				t.Error("still listed as unsaved")
 			}
 		})
+	}
+}
+
+// other is a value b takes that is not v.
+func other(t *testing.T, b binding, v any) any {
+	t.Helper()
+	row := settings.Default().ByID[b.id]
+	try := []any{"nvim -n", "https://a.example=https://b.example", "~/outro: lugar", "/tmp/x"}
+	switch row.Type {
+	case "bool":
+		return v != true
+	case "list":
+		return []any{"jj", "kj"}
+	case "int", "float":
+		f, _ := v.(float64)
+		try = []any{f + 5, f + 1, f - 1, f + 100, f - 100}
+	case "enum":
+		try, _ = row.Values.([]any)
+	}
+	for _, x := range try {
+		c := Defaults()
+		if b.set(c, x); row.Valid(x) && !settings.Equal(x, v) && settings.Equal(b.get(c), x) {
+			return x
+		}
+	}
+	t.Fatalf("no other value for %s", b.id)
+	return nil
+}
+
+// Every setting outlives a Save that settings.yaml did not take, also the
+// ones without a key of their own in config.yaml: with a second Save here,
+// at the next start, and at a start that still cannot read the file.
+func TestEverySettingSurvivesAFailedSave(t *testing.T) {
+	for _, b := range bindings {
+		if isThemeRow(b.id) {
+			continue // TestThemeActIsRetriedOnceSettingsCanBeRead
+		}
+		for _, way := range []string{"save again", "start", "start twice"} {
+			d := cfgDir(t)
+			p := filepath.Join(d, "settings.yaml")
+			write(t, p, storeHead+"  editor.autosave-ms: 900\n", time.Now().Add(-time.Hour))
+			c := Load()
+			want := other(t, b, b.get(c))
+			mend := breakStore(t, p)
+			b.set(c, want)
+			if err := c.Save(); !errors.Is(err, ErrUnreadable) {
+				t.Fatal(err)
+			}
+			if way == "start twice" {
+				if c = Load(); !settings.Equal(b.get(c), want) {
+					t.Errorf("%s: %v at a start without settings.yaml", b.id, b.get(c))
+				}
+				if err := c.Save(); !errors.Is(err, ErrUnreadable) {
+					t.Fatal(err)
+				}
+			}
+			mend(storeHead + "  editor.autosave-ms: 900\n")
+			if way == "save again" {
+				mustSave(t, c)
+			}
+			if c = Load(); !settings.Equal(b.get(c), want) {
+				t.Errorf("%s, %s: %v, want %v", b.id, way, b.get(c), want)
+			}
+			if f, _, _ := readStore(p); !settings.Equal(f.Settings[b.id], want) && !settings.Equal(want, settings.Default().ByID[b.id].Default) {
+				t.Errorf("%s, %s: settings.yaml has %v", b.id, way, f.Settings[b.id])
+			}
+		}
+	}
+}
+
+// Once config.yaml has them, what this process did is history: another
+// lumi delivers it, the Mac goes on, and a later Save here brings neither
+// the theme nor the value back.
+func TestFailedSaveIsNotRepeatedOverLaterChanges(t *testing.T) {
+	d := cfgDir(t)
+	p := filepath.Join(d, "settings.yaml")
+	text := storeHead + "  appearance.theme-light: gruvbox-light\n"
+	write(t, p, text, time.Now().Add(-time.Hour))
+	c := Load()
+	mend := breakStore(t, p)
+	c.EscapeTimeoutMs = 450
+	if err := c.PickTheme(true, "nord"); err != nil {
+		t.Fatal(err)
+	}
+	c.ResetTheme(false)
+	if err := c.Save(); !errors.Is(err, ErrUnreadable) {
+		t.Fatal(err)
+	}
+	if !c.ThemeChosen(true) || c.ThemeChosen(false) {
+		t.Error("the acts are forgotten here")
+	}
+	mend(text)
+	if o := Load(); o.DarkTheme != "nord" || o.EscapeTimeoutMs != 450 || o.ThemeChosen(false) {
+		t.Fatalf("not delivered: %s %d", o.DarkTheme, o.EscapeTimeoutMs)
+	}
+	write(t, p, storeHead+"  appearance.theme-dark: dracula\n  appearance.theme-light: catppuccin-latte\n  editor.escape-timeout: 700\n", time.Now())
+	c.Zen = true
+	mustSave(t, c)
+	if s := readFile(t, p); !strings.Contains(s, "theme-dark: dracula") || !strings.Contains(s, "theme-light: catppuccin-latte") || !strings.Contains(s, "escape-timeout: 700") || !strings.Contains(s, "zen: true") {
+		t.Errorf("settings.yaml:\n%s", s)
+	}
+}
+
+// A line edited by hand after the failed save is newer than the list.
+func TestHandEditAfterAFailedSaveWins(t *testing.T) {
+	d := cfgDir(t)
+	p, legacy := filepath.Join(d, "settings.yaml"), filepath.Join(d, "config.yaml")
+	text := storeHead + "  appearance.theme-dark: dracula\n  appearance.zen: false\n  editor.escape-timeout: 300\n"
+	write(t, p, text, time.Now().Add(-time.Hour))
+	c := Load()
+	mend := breakStore(t, p)
+	c.Zen, c.EscapeTimeoutMs = true, 450
+	if err := c.PickTheme(true, "nord"); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Save(); !errors.Is(err, ErrUnreadable) {
+		t.Fatal(err)
+	}
+	edited := strings.NewReplacer("\nescape_timeout_ms: 450", "\nescape_timeout_ms: 600", "\ndark_theme: nord", "\ndark_theme: monokai").Replace(readFile(t, legacy))
+	if !strings.Contains(edited, unsavedComment[0]) || !strings.Contains(edited, "600") || !strings.Contains(edited, "monokai") {
+		t.Fatalf("config.yaml:\n%s", edited)
+	}
+	for _, again := range []bool{false, true} { // a failed save in between
+		write(t, legacy, edited, time.Now())
+		mend("version: 9\n")
+		if again {
+			c = Load()
+			c.PreviewLines = 20
+			if err := c.Save(); !errors.Is(err, ErrUnreadable) {
+				t.Fatal(err)
+			}
+		}
+		mend(text)
+		if c = Load(); !c.Zen || c.EscapeTimeoutMs != 600 || c.DarkTheme != "monokai" {
+			t.Errorf("again %v: %v %d %s", again, c.Zen, c.EscapeTimeoutMs, c.DarkTheme)
+		}
 	}
 }
 

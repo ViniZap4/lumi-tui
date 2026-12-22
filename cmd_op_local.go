@@ -219,6 +219,11 @@ func execLocalMulti(inv *opInvocation, t *opTarget, raw json.RawMessage, ctx ops
 				cs.Book = t.book.ID
 			}
 		}
+		if inv.op.Name == "project.migrate" { // before any note changes
+			if err := canSetLocalModel(t.root, 2); err != nil {
+				return err
+			}
+		}
 		cs.Ops = append(cs.Ops, inv.op.Name)
 		// steps run in order: inserts before deletes (§4.4)
 		for i, s := range out.Steps {

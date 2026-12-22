@@ -127,6 +127,31 @@ func TestUnknownEntriesSurviveChangesAndMoves(t *testing.T) {
 	}
 }
 
+// macOS can hand over a name decomposed: the entry is found, and what is
+// written is NFC.
+func TestPathsAreNormalised(t *testing.T) {
+	nfc, nfd := "Diário", "Dia\u0301rio"
+	if nfc == nfd {
+		t.Fatal("the test itself")
+	}
+	list := "explorer:\n  folders:\n    - {path: Diário, tone: info}\n"
+	root := putBook(t, list)
+	if _, err := ChangeLocal(root, nfd, Change{Tone: sp("danger")}); err != nil || bookText(root) != strings.Replace(list, "info", "danger", 1) {
+		t.Errorf("change: %v\n%s", err, bookText(root))
+	}
+	if err := FollowLocal(root, nfd, sp("Notas/"+nfd)); err != nil || js(ReadLocal(root)) != `[{"path":"Notas/Diário","tone":"danger"}]` {
+		t.Errorf("follow: %v %s", err, js(ReadLocal(root)))
+	}
+	root = putBook(t, "timezone: UTC\n")
+	if raw, err := ChangeLocal(root, nfd, Change{Tone: sp("info")}); err != nil || js(raw) != `[{"path":"Diário","tone":"info"}]` {
+		t.Errorf("add: %v %s", err, js(raw))
+	}
+	root = putBook(t, strings.Replace(list, nfc, nfd, 1)) // written by another tool
+	if err := FollowLocal(root, nfc, sp("Novo")); err != nil || js(ReadLocal(root)) != `[{"path":"Novo","tone":"info"}]` {
+		t.Errorf("follow from the file: %v %s", err, js(ReadLocal(root)))
+	}
+}
+
 func TestChangeLocalChecksWhatItBrings(t *testing.T) {
 	root := putBook(t, newer)
 	for _, bad := range []Change{{Tone: sp("#ff0000")}, {Icon: sp("star")}} {

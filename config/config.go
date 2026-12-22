@@ -58,7 +58,7 @@ type Config struct {
 	// `lumi open --web` (default: lumi-api.<host> → lumi.<host>).
 	WebOrigins map[string]string
 	store      *storeState         // settings.yaml bookkeeping (store.go); nil for Defaults()
-	unsaved    []string            // config.yaml keys settings.yaml lacks (unsaved.go)
+	unsaved    unsavedList         // changes settings.yaml lacks (unsaved.go)
 	loadErr    error               // LoadError
 	themeActs  map[string]themeAct // picked or reset since the last save (themes.go)
 	themeLines map[string]string   // theme rows that live in config.yaml, by id
@@ -417,7 +417,7 @@ func (c *Config) Save() error {
 		storeErr = c.saveStore(home)
 	}
 	if storeErr != nil {
-		c.unsaved = c.unsavedKeys()
+		c.unsaved = c.listUnsaved()
 	} else {
 		c.unsaved = nil
 	}
@@ -426,9 +426,7 @@ func (c *Config) Save() error {
 		return err
 	}
 	if storeErr != nil {
-		if c.store != nil { // from here on, what differs from config.yaml
-			c.store.base = c.snapshot()
-		}
+		c.keptUnsaved()
 		return storeErr
 	}
 	return rejected
@@ -524,9 +522,7 @@ project_display: %s
 	if c.CommentsAuthor != "" {
 		content += "\n# The name comments are signed with on local books (empty = the login name)\ncomments.author: " + c.CommentsAuthor + "\n"
 	}
-	if len(c.unsaved) > 0 {
-		content += "\n" + unsavedKey + ": " + strings.Join(c.unsaved, " ") + "\n"
-	}
+	content += c.unsaved.text()
 	return os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte(content), 0644)
 }
 

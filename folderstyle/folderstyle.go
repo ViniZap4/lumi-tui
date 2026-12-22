@@ -18,6 +18,7 @@ import (
 	"strings"
 	"sync"
 
+	"golang.org/x/text/unicode/norm"
 	"gopkg.in/yaml.v3"
 
 	"github.com/vinizap/lumi/tui-client/account"
@@ -171,7 +172,9 @@ func FromRaw(raw []any) []Folder {
 	return out
 }
 
-func pathOf(e any) string { return folderOf(e).Path }
+// pathOf is the entry's path in NFC, the form the setting has (§7.1): file
+// systems and other tools may give the same name in another one.
+func pathOf(e any) string { return norm.NFC.String(folderOf(e).Path) }
 
 // FindRaw is path's entry in the list as stored, also when it holds
 // something this version does not know.
@@ -185,6 +188,7 @@ func FindRaw(raw []any, path string) (Folder, bool) {
 // indexOf is the entry that counts for path: the first valid one, else
 // the first.
 func indexOf(raw []any, path string) int {
+	path = norm.NFC.String(path)
 	first := -1
 	for i, e := range raw {
 		if path == "" || pathOf(e) != path {
@@ -205,7 +209,7 @@ func invalid(msg string) error { return errors.Join(ErrInvalid, errors.New(msg))
 // changeEdits is what ch does to the stored list: one entry changes, is
 // added or goes, and only in the keys ch names.
 func changeEdits(raw []any, path string, ch Change) (edits []bookyaml.Edit, add [][]bookyaml.KV, err error) {
-	path = strings.Trim(path, "/")
+	path = norm.NFC.String(strings.Trim(path, "/"))
 	if ch.Clear {
 		for i, e := range raw {
 			if path != "" && pathOf(e) == path {
@@ -305,6 +309,11 @@ func ChangeLocal(root, path string, ch Change) ([]any, error) {
 // this version does not understand. A moved entry whose new path already
 // has an entry that did not move is dropped.
 func followEdits(raw []any, from string, to *string) (edits []bookyaml.Edit) {
+	from = norm.NFC.String(from)
+	if to != nil {
+		n := norm.NFC.String(*to)
+		to = &n
+	}
 	stay := map[string]bool{}
 	hit := map[int]string{}
 	for i, e := range raw {

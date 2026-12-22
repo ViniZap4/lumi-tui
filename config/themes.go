@@ -162,13 +162,15 @@ func (c *Config) adoptThemes(f settings.File) {
 	c.themeActs = nil
 }
 
-// themesToLines puts the picks in config.yaml when the shared file could
-// not be written, so that they are not lost. The acts stay for the next
-// Save; a reset waits for it, and its line stays as it was.
+// themesToLines puts the acts in config.yaml when the shared file could
+// not be written: a pick is a line, a reset is none, and the list of what
+// is unsaved (unsaved.go) tells the next start and Save about both.
 func (c *Config) themesToLines() {
 	for id, a := range c.themeActs {
 		if a == themePicked {
 			c.setThemeLine(id, *c.themeField(id))
+		} else {
+			c.setThemeLine(id, "")
 		}
 	}
 }

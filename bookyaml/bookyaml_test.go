@@ -93,15 +93,21 @@ func TestScalarsChangeOnlyTheirLine(t *testing.T) {
 
 func TestScalarShapes(t *testing.T) {
 	for in, want := range map[string]string{
-		"":                               "issues:\n  seq: 5\n",
-		"# only this":                    "# only this\nissues:\n  seq: 5\n",
-		"timezone: UTC":                  "timezone: UTC\nissues:\n  seq: 5\n",
-		"\ufefftimezone: UTC\r\n":        "\ufefftimezone: UTC\r\nissues:\r\n  seq: 5\r\n",
-		"\ufeffissues:\n  seq: 1\n":      "\ufeffissues:\n  seq: 5\n",
-		"issues: # soon\n":               "issues: # soon\n  seq: 5\n",
-		"issues:\n  seq:\n  prefix: A\n": "issues:\n  seq: 5\n  prefix: A\n",
-		"issues:\n  seq: \"4\"   # x\n":  "issues:\n  seq: 5   # x\n",
-		"issues:\n  prefix: A":           "issues:\n  seq: 5\n  prefix: A",
+		"":                                "issues:\n  seq: 5\n",
+		"# only this":                     "# only this\nissues:\n  seq: 5\n",
+		"timezone: UTC":                   "timezone: UTC\nissues:\n  seq: 5\n",
+		"\ufefftimezone: UTC\r\n":         "\ufefftimezone: UTC\r\nissues:\r\n  seq: 5\r\n",
+		"\ufeffissues:\n  seq: 1\n":       "\ufeffissues:\n  seq: 5\n",
+		"issues: # soon\n":                "issues: # soon\n  seq: 5\n",
+		"issues:\n  seq:\n  prefix: A\n":  "issues:\n  seq: 5\n  prefix: A\n",
+		"issues:\n  seq: \"4\"   # x\n":   "issues:\n  seq: 5   # x\n",
+		"issues: {}\n":                    "issues: {seq: 5}\n",
+		"issues: { } # none\r\n":          "issues: {seq: 5 } # none\r\n",
+		"issues: {prefix: \"a, b}\"} # x": "issues: {seq: 5, prefix: \"a, b}\"} # x",
+		"issues: {prefix: A, seq: 4, new: [1]}\nz: 1\n": "issues: {prefix: A, seq: 5, new: [1]}\nz: 1\n",
+		"issues: {\"seq\":4}\n":                         "issues: {\"seq\":5}\n",
+		"issues: {\n  prefix: A # x\n}\n":               "issues: {seq: 5, \n  prefix: A # x\n}\n",
+		"issues:\n  prefix: A":                          "issues:\n  seq: 5\n  prefix: A",
 	} {
 		root := book(t, in)
 		if err := SetScalar(root, "issues", "seq", to(5)); err != nil {
@@ -120,7 +126,10 @@ func TestScalarShapes(t *testing.T) {
 // byte: never replaced by an empty section.
 func TestOtherFormsAreRefusedNotErased(t *testing.T) {
 	for _, in := range []string{
-		"issues: {prefix: LUMI, seq: 4}\n",
+		"issues: &i {seq: 4}\nother: *i\n",
+		"issues: !t {seq: 4}\n",
+		"issues: {seq}\n",
+		"issues: {seq: &n 4}\nother: *n\n",
 		"issues: &i\n  prefix: LUMI\nother: *i\n",
 		"base: &b\n  prefix: A\nissues: *b\n",
 		"issues: !custom\n  prefix: A\n",
@@ -191,6 +200,37 @@ func TestUnreadableFileIsNeverReplaced(t *testing.T) {
 		if l, _ := os.ReadDir(filepath.Dir(p)); len(l) != 1 {
 			t.Errorf("%s: left files behind: %v", name, l)
 		}
+	}
+}
+
+// A read-only file is the person's word, and a book that is gone is not
+// made again. The check says the same as the write, and writes nothing.
+func TestReadOnlyFileAndMissingBookAreRefused(t *testing.T) {
+	both := func(root string) [2]error {
+		return [2]error{CanSetScalar(root, "issues", "seq", 5), SetScalar(root, "issues", "seq", to(5))}
+	}
+	in := "timezone: UTC\n"
+	root := book(t, in)
+	if err := os.Chmod(Path(root), 0o444); err != nil {
+		t.Fatal(err)
+	}
+	for _, err := range both(root) {
+		if !errors.Is(err, ErrReadOnly) || text(t, root) != in {
+			t.Errorf("read-only: %v %q", err, text(t, root))
+		}
+	}
+	_ = os.Chmod(Path(root), 0o644)
+	if err := CanSetScalar(root, "issues", "seq", 5); err != nil || text(t, root) != in {
+		t.Errorf("the check: %v %q", err, text(t, root))
+	}
+	gone := filepath.Join(t.TempDir(), "gone")
+	for _, err := range both(gone) {
+		if !errors.Is(err, ErrNoBook) {
+			t.Errorf("missing book: %v", err)
+		}
+	}
+	if _, err := os.Stat(gone); err == nil {
+		t.Error("the book's folder was made")
 	}
 }
 

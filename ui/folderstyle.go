@@ -20,6 +20,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"golang.org/x/text/unicode/norm"
 
 	"github.com/vinizap/lumi/tui-client/account"
 	"github.com/vinizap/lumi/tui-client/books"
@@ -179,7 +180,7 @@ func (m Model) openFolderStyle() (Model, tea.Cmd) {
 	if !ok || !it.IsFolder {
 		return m, m.showToast(i18n.T(i18n.FsOnlyFolders), ToastInfo, 2*time.Second)
 	}
-	rel := filepath.ToSlash(m.relOf(it.Path))
+	rel := norm.NFC.String(filepath.ToSlash(m.relOf(it.Path)))
 	p := &folderPick{rel: rel, inherit: true, orig: m.currentFolders()}
 	if b := m.activeBook(); b != nil && b.IsBound() {
 		bb := *b
