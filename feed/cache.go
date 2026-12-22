@@ -68,6 +68,9 @@ type StuckNote struct {
 type NoteEntry struct {
 	Path string `json:"path"` // relative to the book folder
 	Hash string `json:"hash"` // sha256 of the body (frontmatter excluded)
+	// Plain: the file had no id in its header at the last sync, so only its
+	// path says which note it is (the server made the id from the path).
+	Plain bool `json:"plain,omitempty"`
 }
 
 // BodyHash hashes a note body, normalised the way filesystem.ReadNote

@@ -95,7 +95,7 @@ func (m *Mirror) refreshIndex() {
 // returns false.
 func (s *Syncer) walkNotes(fn func(p string, n *domain.Note) bool) {
 	s.walks++
-	_ = filepath.WalkDir(s.Root, func(p string, d fs.DirEntry, err error) error {
+	_ = filesystem.WalkDir(s.Root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil
 		}
@@ -108,7 +108,7 @@ func (s *Syncer) walkNotes(fn func(p string, n *domain.Note) bool) {
 		if !filesystem.IsNoteFile(d.Name()) {
 			return nil
 		}
-		if n, _ := filesystem.ReadNote(p); n != nil && n.ID != "" && !fn(p, n) {
+		if n, _ := filesystem.ReadNote(p); n != nil && s.idOf(p, n) != "" && !fn(p, n) {
 			return filepath.SkipAll
 		}
 		return nil
@@ -279,9 +279,11 @@ func (m *Mirror) ApplyNote(ctx context.Context, rn account.RemoteNote, st *Mirro
 	wrote := true
 	if exists {
 		if localPath != dest {
-			if _, err := os.Lstat(dest); err == nil || !m.inside(dest) {
+			link, _ := os.Lstat(localPath)
+			if _, err := os.Lstat(dest); err == nil || !m.inside(dest) || link != nil && link.Mode()&os.ModeSymlink != 0 {
 				// Target occupied by another file, or in a folder that is a
-				// link out of the book: update in place.
+				// link out of the book; or the file is a link, which may be
+				// relative to where it is: update in place.
 				dest = localPath
 			} else {
 				if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
@@ -435,6 +437,42 @@ func (m *Mirror) ApplyDelete(id string, st *MirrorStats) error {
 	delete(m.index, id)
 	st.Deleted++
 	return m.Forget(id)
+}
+
+// ApplyGone is for a note that is not in the server's list, with no word on
+// why (the tombstones are gone: 410). What this client cannot tell from a
+// hidden note (SPEC-ENTERPRISE §8.8) stops syncing instead of becoming a
+// local note, which would go back to the server as a new one: a file with
+// edits, or one that cannot be read. A clean file goes, as with a tombstone.
+func (m *Mirror) ApplyGone(id string, st *MirrorStats) error {
+	m.buildIndex()
+	p, ok := m.index[id]
+	if ok {
+		if n, _ := filesystem.ReadNote(p); n != nil && m.IsClean(id, n) && m.inside(p) {
+			return m.ApplyDelete(id, st)
+		}
+	}
+	delete(m.index, id)
+	return m.stopHidden(id, p, st)
+}
+
+// stopHidden is StopSyncing for a note that is out of the server's list; the
+// file it leaves, at p or where the cache says, goes to st.Unsynced.
+func (s *Syncer) stopHidden(id, p string, st *MirrorStats) error {
+	if err := s.StopSyncing(id, UnsyncedHidden); err != nil {
+		return err
+	}
+	u := s.Cache.Unsynced[id]
+	if p != "" {
+		u.Path = s.rel(p)
+		s.Cache.Unsynced[id] = u
+	}
+	if rel, err := safeRel(u.Path); err == nil && s.Root != "" {
+		if _, err := os.Lstat(filepath.Join(s.Root, rel)); err == nil {
+			st.Unsynced = append(st.Unsynced, filepath.ToSlash(rel))
+		}
+	}
+	return nil
 }
 
 func relOrSelf(root, p string) string {

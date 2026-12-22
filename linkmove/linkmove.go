@@ -36,7 +36,7 @@ type Plan struct {
 // Dot folders and dot files are skipped.
 func LoadBook(root string) (ops.MultiIn, error) {
 	in := ops.MultiIn{Notes: map[string]ops.NoteIn{}}
-	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+	err := filesystem.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil
 		}

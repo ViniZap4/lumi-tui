@@ -105,6 +105,10 @@ type Server struct {
 	epochSeq     int
 	contents     int
 
+	// FailChanges makes GET .../changes answer this status. 410: the
+	// tombstones after any older cursor are gone.
+	FailChanges int
+
 	// tombs are /changes tombstones (SPEC-ENTERPRISE §8.8 reasons).
 	tombs []map[string]any
 
@@ -448,6 +452,10 @@ func (s *Server) changes(w http.ResponseWriter, r *http.Request) {
 	after, _ := strconv.ParseInt(r.URL.Query().Get("after"), 10, 64)
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.FailChanges != 0 && (s.FailChanges != 410 || after < s.head) {
+		writeJSON(w, s.FailChanges, map[string]any{"error": "resync_required", "head": s.head})
+		return
+	}
 	notes := []map[string]any{}
 	for _, id := range s.order {
 		if n := s.notes[id]; n.Seq > after {

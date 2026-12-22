@@ -68,7 +68,7 @@ func (m Model) templateList() ([]tplItem, error) {
 		folder = ctx.Templates.Folder
 	}
 	for _, p := range in.Paths {
-		if strings.HasPrefix(p, folder+"/") && strings.HasSuffix(p, ".canvas") {
+		if strings.HasPrefix(p, folder+"/") && strings.HasSuffix(p, ".canvas") && pathIsInsideVault(m.rootDir, m.absOf(p)) {
 			if b, rerr := os.ReadFile(m.absOf(p)); rerr == nil {
 				in.Notes[p] = ops.NoteIn{Text: string(b)}
 			}

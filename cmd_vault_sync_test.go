@@ -530,4 +530,76 @@ func TestVaultSyncNamesFilesWithTheSameID(t *testing.T) {
 	if strings.TrimSpace(readBody(t, filepath.Join(dir, "um.md")).Content) != "corpo" || readBody(t, filepath.Join(dir, "copia.md")).Content != "outro" {
 		t.Fatal("one of them was written")
 	}
+	// from now on each is known by its path, not by its name
+	if err := os.Remove(filepath.Join(dir, "copia.md")); err != nil {
+		t.Fatal(err)
+	}
+	if code, out = sync(); code != 0 || len(srv.ImportedPaths()) != 2 {
+		t.Fatalf("exit %d, imported %v\n%s", code, srv.ImportedPaths(), out)
+	}
+	writeFile(t, dir, "b/leia.md", "dois, meu\n")
+	if code, out = sync(); code != 0 || len(srv.ImportedPaths()) != 2 || srv.Text("b-leia") != "dois, meu\n" || srv.Text("a-leia") != "um\n" {
+		t.Fatalf("exit %d, imported %v, server %q\n%s", code, srv.ImportedPaths(), srv.Text("b-leia"), out)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "b", "leia.md")); string(b) != "dois, meu\n" {
+		t.Fatalf("file %q", b)
+	}
+}
+
+func TestVaultSyncKeepsAPlainFileInAFolder(t *testing.T) {
+	srv, dir, sync := syncEnv(t)
+	writeFile(t, dir, "sub/leia.md", "um\n")
+	writeFile(t, dir, "sub/cab.md", "---\ntags: [x]\n---\n\num\n") // a header without an id
+	for _, text := range []string{"", "", "meu"} {
+		if text != "" {
+			writeFile(t, dir, "sub/leia.md", text+"\n")
+			writeFile(t, dir, "sub/cab.md", "---\ntags: [x]\n---\n\n"+text+"\n")
+		}
+		if code, out := sync(); code != 0 || len(srv.ImportedPaths()) != 2 {
+			t.Fatalf("exit %d, imported %v\n%s", code, srv.ImportedPaths(), out)
+		}
+	}
+	if strings.TrimSpace(srv.Text("sub-leia")) != "meu" || strings.TrimSpace(srv.Text("sub-cab")) != "meu" {
+		t.Fatalf("server %q, %q", srv.Text("sub-leia"), srv.Text("sub-cab"))
+	}
+	srv.RemoteEdit("sub-leia", "do servidor")
+	if code, out := sync(); code != 0 {
+		t.Fatalf("exit %d\n%s", code, out)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "sub", "leia.md")); string(b) != "do servidor\n" {
+		t.Fatalf("file %q", b)
+	}
+}
+
+// A note this device synced is out of the list and nobody can say why: its
+// text never goes back as a new note.
+func TestVaultSyncNeverImportsWhatMayBeHidden(t *testing.T) {
+	for _, status := range []int{410, 503} {
+		srv, dir, sync := syncEnv(t)
+		writeFile(t, dir, "sub/leia.md", "um\n")
+		srv.AddNote("n2", "dois.md", "corpo")
+		if code, out := sync(); code != 0 {
+			t.Fatal(out)
+		}
+		writeFile(t, dir, "dois.md", "---\nid: n2\ntags: [x\n---\n\ncorpo\n") // its id cannot be read
+		imported := len(srv.ImportedPaths())
+		file := filepath.Join(dir, "um.md")
+		before, _ := os.ReadFile(file)
+		for _, id := range []string{"n1", "n2", "sub-leia"} {
+			srv.RemoveNote(id, "hidden", "")
+		}
+		srv.FailChanges = status
+		for range 2 {
+			_, out := sync()
+			if len(srv.ImportedPaths()) != imported || len(srv.Diffs()) != 0 {
+				t.Fatalf("%d: imported %v, sent %v\n%s", status, srv.ImportedPaths(), srv.Diffs(), out)
+			}
+			if strings.Count(out, "no access") < 2 {
+				t.Fatalf("%d: not told\n%s", status, out)
+			}
+		}
+		if after, _ := os.ReadFile(file); string(after) != string(before) {
+			t.Fatalf("%d: file changed:\n%s", status, after)
+		}
+	}
 }

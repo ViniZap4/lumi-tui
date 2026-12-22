@@ -14,7 +14,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/ViniZap4/lumi-spec/go/ops"
@@ -109,6 +108,9 @@ func (m Model) createByRule(folder, title string) (abs string, ok bool, err erro
 			continue
 		}
 		for _, rel := range cands {
+			if !pathIsInsideVault(m.rootDir, m.absOf(rel)) {
+				continue
+			}
 			if data, rerr := os.ReadFile(m.absOf(rel)); rerr == nil {
 				in.Notes[rel] = ops.NoteIn{Text: string(data)}
 				break
@@ -136,7 +138,7 @@ func (m Model) createByRule(folder, title string) (abs string, ok bool, err erro
 		return "", true, aerr
 	}
 	abs = m.absOf(st.Note)
-	if !strings.HasPrefix(abs, filepath.Clean(m.rootDir)+string(filepath.Separator)) {
+	if !filepath.IsLocal(filepath.FromSlash(st.Note)) || !pathIsInsideVault(m.rootDir, abs) {
 		return "", true, fmt.Errorf(i18n.T(i18n.CoreErrOutsideBook), st.Note)
 	}
 	if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {

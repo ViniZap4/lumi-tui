@@ -190,15 +190,15 @@ func runVaultSyncCmd(args []string, stdout, stderr io.Writer) int {
 		remoteByID[n.ID] = n
 	}
 
-	scan, err := scanLocalNotesDetail(absTarget)
+	syncer, saveCache := newBookSyncer(client, opts.Server, vault.ID, absTarget)
+	defer saveCache(stderr)
+
+	scan, err := scanLocalNotesDetail(absTarget, syncer.PlainID)
 	localByID, noID := scan.byID, scan.noID
 	if err != nil {
 		fmt.Fprintf(stderr, i18n.T(i18n.CliSyncErrScan), err)
 		return 1
 	}
-
-	syncer, saveCache := newBookSyncer(client, opts.Server, vault.ID, absTarget)
-	defer saveCache(stderr)
 
 	stats := syncStats{}
 	for _, p := range scan.outside {
@@ -242,8 +242,8 @@ func runVaultSyncCmd(args []string, stdout, stderr io.Writer) int {
 			continue // removed below, with the one that has the same id
 		}
 		sid := syncer.ServerID(id)
-		if _, ok := remoteByID[sid]; !ok && !opts.DryRun && syncer.Known(id) {
-			newID, how, c := syncer.SettleMissing(ctx, id, local.Path)
+		if _, ok := remoteByID[sid]; !ok && !opts.DryRun && syncer.Known(sid) {
+			newID, how, c := syncer.SettleMissing(ctx, sid, local.Path)
 			switch how {
 			case feed.SettledRekeyed:
 				sid = newID
@@ -333,6 +333,10 @@ func runVaultSyncCmd(args []string, stdout, stderr io.Writer) int {
 	for _, u := range syncer.Cache.Unsynced {
 		hidden[filepath.ToSlash(u.Path)] = true
 	}
+	synced := map[string]bool{}
+	for _, e := range syncer.Cache.Notes {
+		synced[filepath.ToSlash(e.Path)] = true
+	}
 	kept := fresh[:0]
 	for _, p := range fresh {
 		rel := relTo(absTarget, p)
@@ -345,6 +349,15 @@ func runVaultSyncCmd(args []string, stdout, stderr io.Writer) int {
 			if n, _ := filesystem.ReadNote(p); n == nil || !filesystem.HasHeaderID(n) {
 				stats.Unsynced++
 				fmt.Fprintf(stdout, i18n.T(i18n.EntSyncUnsynced), rel)
+				continue
+			}
+		}
+		if synced[filepath.ToSlash(rel)] {
+			// A synced note whose header has a slip: its id cannot be read,
+			// which does not make it a new one.
+			if n, _ := filesystem.ReadNote(p); n != nil && n.HadFrontmatter && n.ID != "" && !filesystem.HasHeaderID(n) {
+				stats.PushFailed++
+				fmt.Fprintf(stderr, i18n.T(i18n.CliSyncErrPush), rel, errors.New(i18n.T(i18n.CliFeedUnreadable)))
 				continue
 			}
 		}
@@ -518,7 +531,7 @@ func resolveSyncPath(opts syncOpts, vaultID string) (string, error) {
 // how many were ignored. Hidden directories (.git, .lumi, etc.) are
 // skipped wholesale.
 func scanLocalNotes(root string) (map[string]*domain.Note, int, error) {
-	s, err := scanLocalNotesDetail(root)
+	s, err := scanLocalNotesDetail(root, nil)
 	return s.byID, len(s.noID), err
 }
 
@@ -533,9 +546,11 @@ type localScan struct {
 }
 
 // scanLocalNotesDetail is scanLocalNotes with the rest of what it saw.
-func scanLocalNotesDetail(root string) (localScan, error) {
+// plainID, when not nil, knows the files without an id in their header by
+// their path.
+func scanLocalNotesDetail(root string, plainID func(string, *domain.Note) (string, bool)) (localScan, error) {
 	s := localScan{byID: map[string]*domain.Note{}, twice: map[string][]string{}, headerID: map[string]bool{}}
-	err := filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
+	err := filesystem.WalkDir(root, func(p string, d os.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -550,15 +565,27 @@ func scanLocalNotesDetail(root string) (localScan, error) {
 			return nil
 		}
 		link := d.Type()&os.ModeSymlink != 0
-		if link && !filesystem.Inside(root, p) {
-			s.outside = append(s.outside, p)
-			return nil
+		if link || d.Type()&os.ModeIrregular != 0 { // or a Windows junction
+			if !filesystem.Inside(root, p) {
+				s.outside = append(s.outside, p)
+				return nil
+			}
+			if info, err := os.Stat(p); err == nil && info.IsDir() {
+				return nil
+			}
 		}
 		note, readErr := filesystem.ReadNote(p)
 		if note != nil && filesystem.IsCanvas(p) {
 			// canvas id = its book-relative path (`<slug>.canvas`)
 			if rel, err := filepath.Rel(root, p); err == nil {
 				note.ID = filepath.ToSlash(rel)
+			}
+		}
+		known := false
+		if note != nil && plainID != nil {
+			var id string
+			if id, known = plainID(p, note); known {
+				note.ID = id
 			}
 		}
 		if readErr != nil && note == nil {
@@ -583,7 +610,7 @@ func scanLocalNotesDetail(root string) (localScan, error) {
 			s.twice[note.ID] = []string{first.Path}
 		}
 		s.twice[note.ID] = append(s.twice[note.ID], p)
-		s.headerID[note.ID] = s.headerID[note.ID] || filesystem.HasHeaderID(note) || filesystem.HasHeaderID(first)
+		s.headerID[note.ID] = s.headerID[note.ID] || known || filesystem.HasHeaderID(note) || filesystem.HasHeaderID(first)
 		return nil
 	})
 	return s, err
@@ -731,6 +758,9 @@ func createNewNotes(ctx context.Context, client *account.Client, syncer *feed.Sy
 					if local != nil && err == nil && strings.TrimSpace(snap.Text) == strings.TrimSpace(local.Content) {
 						if err := syncer.Record(r.NoteID, abs, snap); err != nil {
 							fmt.Fprintf(stderr, i18n.T(i18n.CliSyncBaseNotSaved), r.Path, err)
+						}
+						if filesystem.HasHeaderID(local) {
+							syncer.Alias(local.ID, r.NoteID)
 						}
 					}
 				default:

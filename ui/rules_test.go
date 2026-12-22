@@ -67,3 +67,35 @@ func TestExplorerCreateFollowsFolderRules(t *testing.T) {
 		t.Fatalf("missing template: %v", err)
 	}
 }
+
+// A folder rule neither reads its template nor creates its note through a
+// link out of the book.
+func TestCreateByRuleStaysInTheBook(t *testing.T) {
+	dir, away := t.TempDir(), t.TempDir()
+	mustWrite(t, filepath.Join(away, "segredo.md"), "PRIVATE\n")
+	for _, d := range []string{".lumi", "Modelos", "Atas"} {
+		if err := os.Mkdir(filepath.Join(dir, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mustWrite(t, filepath.Join(dir, ".lumi", "book.yaml"), "rules:\n  - folder: Atas\n    template: Modelos/Ata.md\n  - folder: Fora\n    name: \"x {{title}}\"\n")
+	for at, to := range map[string]string{"Modelos/Ata.md": filepath.Join(away, "segredo.md"), "Fora": away} {
+		if err := os.Symlink(to, filepath.Join(dir, filepath.FromSlash(at))); err != nil {
+			t.Skip(err)
+		}
+	}
+	m := newTreeModel(t, dir)
+	if _, _, err := m.createByRule("Atas", "Reunião"); err == nil {
+		t.Fatal("a template out of the book was used")
+	}
+	if _, _, err := m.createByRule("Fora", "Reunião"); err == nil {
+		t.Fatal("created out of the book")
+	}
+	if got, _ := os.ReadDir(away); len(got) != 1 {
+		t.Fatalf("outside: %v", got)
+	}
+	in, err := m.projectNotes(".")
+	if _, read := in.Notes["Modelos/Ata.md"]; err != nil || read {
+		t.Fatalf("read %v, %v", read, err)
+	}
+}

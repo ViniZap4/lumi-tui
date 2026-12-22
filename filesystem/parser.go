@@ -324,7 +324,7 @@ func RealPath(path string) string {
 	if info, err := os.Lstat(path); err != nil || info.Mode()&os.ModeSymlink == 0 {
 		return path
 	}
-	if real, err := filepath.EvalSymlinks(path); err == nil {
+	if real, ok := resolve(path); ok {
 		return real
 	}
 	return path

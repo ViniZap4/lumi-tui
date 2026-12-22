@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/ViniZap4/lumi-spec/go/ops"
 )
 
 func TestWriteNoteAtomicRefusesALinkOutOfTheBook(t *testing.T) {
@@ -35,5 +37,25 @@ func TestWriteNoteAtomicRefusesALinkOutOfTheBook(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(filepath.Join(root, "real.md")); string(b) != "dois" {
 		t.Fatalf("real.md: %q", b)
+	}
+}
+
+func TestLocalOpsDoNotReadALinkOutOfTheBook(t *testing.T) {
+	root, away := t.TempDir(), t.TempDir()
+	writeFile(t, away, "segredo.md", "PRIVATE")
+	writeFile(t, root, "a.md", "um")
+	for _, link := range []string{"x.md", "Modelos/x.md"} {
+		at := filepath.Join(root, filepath.FromSlash(link))
+		_ = os.MkdirAll(filepath.Dir(at), 0o755)
+		if err := os.Symlink(filepath.Join(away, "segredo.md"), at); err != nil {
+			t.Skip(err)
+		}
+	}
+	in, err := loadBookNotes(root)
+	if _, read := in.Notes["x.md"]; err != nil || read || in.Notes["a.md"].Text != "um" {
+		t.Fatalf("%+v, %v", in, err)
+	}
+	if tpl := localTemplate(root, map[string]any{"template": "Modelos/x.md"}, ops.Ctx{}); tpl != nil {
+		t.Fatalf("template read: %+v", tpl)
 	}
 }

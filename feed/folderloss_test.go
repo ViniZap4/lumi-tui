@@ -293,7 +293,7 @@ func TestRekey_PushFollowsNewID(t *testing.T) {
 }
 
 // A file without frontmatter cannot carry the new id: an alias does.
-func TestRekey_NoFrontmatterUsesAlias(t *testing.T) {
+func TestRekey_NoFrontmatterIsKnownByItsPath(t *testing.T) {
 	e := newPushEnv(t)
 	e.srv.AddNote("plain", "plain.md", "body")
 	snap, _ := e.cl.GetNoteSnapshot(context.Background(), "v1", "plain")
@@ -310,8 +310,11 @@ func TestRekey_NoFrontmatterUsesAlias(t *testing.T) {
 	if raw, _ := os.ReadFile(e.path("plain.md")); string(raw) != "body\n" {
 		t.Fatalf("file changed: %q", raw)
 	}
-	if e.s.ServerID(n.ID) != "n0al" {
-		t.Fatal("no alias")
+	if id := e.s.idOf(e.path("plain.md"), n); id != "n0al" {
+		t.Fatalf("id %q", id)
+	}
+	if e.s.ServerID(n.ID) != n.ID { // another folder may have a plain.md too
+		t.Fatal("an alias of the file name")
 	}
 }
 

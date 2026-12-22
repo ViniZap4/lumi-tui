@@ -24,6 +24,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/vinizap/lumi/tui-client/attachments"
+	"github.com/vinizap/lumi/tui-client/filesystem"
 	"gopkg.in/yaml.v3"
 )
 
@@ -143,7 +144,7 @@ func Scan(root string, o ScanOpts) (*Manifest, error) {
 		newKey = NewULID
 	}
 	m := &Manifest{}
-	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+	err := filesystem.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}

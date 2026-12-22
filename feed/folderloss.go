@@ -109,6 +109,9 @@ func (s *Syncer) applyLoss(m *Mirror, d account.DeletedNote, st *MirrorStats) er
 // idOf is the server id of a local file: its own id (frontmatter id,
 // canvas path) through the re-key aliases.
 func (s *Syncer) idOf(absPath string, n *domain.Note) string {
+	if id, ok := s.PlainID(absPath, n); ok {
+		return id
+	}
 	id := noteIDFor(s.Root, absPath, n)
 	if id == "" {
 		return ""
@@ -117,6 +120,54 @@ func (s *Syncer) idOf(absPath string, n *domain.Note) string {
 		return a
 	}
 	return id
+}
+
+// noHeaderID: only the file's path can say which note it is. A header that is
+// not valid YAML is another case: it may well say an id.
+func noHeaderID(absPath string, n *domain.Note) bool {
+	return !filesystem.IsCanvas(absPath) && (!n.HadFrontmatter || n.ID == "")
+}
+
+// PlainID is the id of a file without one in its header, by its path: the
+// server made that id from the whole path, never from the file name alone.
+// ok is false when the last sync did not leave such a file there; a header
+// cut by a half-done save must not make one.
+func (s *Syncer) PlainID(absPath string, n *domain.Note) (id string, ok bool) {
+	if !noHeaderID(absPath, n) {
+		return "", false
+	}
+	if s.plain == nil {
+		s.plain = map[string]string{}
+		for id, e := range s.Cache.Notes {
+			if e.Plain {
+				s.plain[e.Path] = id
+			}
+		}
+	}
+	rel := s.rel(absPath)
+	id = s.plain[rel]
+	e, ok := s.Cache.Notes[id]
+	return id, ok && e.Plain && e.Path == rel
+}
+
+// setNote writes a cache entry.
+func (s *Syncer) setNote(id string, e NoteEntry) {
+	s.Cache.Notes[id] = e
+	if e.Plain && s.plain != nil {
+		s.plain[e.Path] = id
+	}
+}
+
+// Alias records that the file whose header says localID is the server's note
+// id (it gave another one, e.g. because that id was taken).
+func (s *Syncer) Alias(localID, id string) {
+	if localID == "" || localID == id {
+		return
+	}
+	if s.Cache.Aliases == nil {
+		s.Cache.Aliases = map[string]string{}
+	}
+	s.Cache.Aliases[localID] = id
 }
 
 // ServerID maps a local id through the re-key aliases.
@@ -175,7 +226,7 @@ func (s *Syncer) Rekey(oldID, newID, absPath string) (*Conflict, error) {
 		}
 	}
 	if e, ok := s.Cache.Notes[oldID]; ok {
-		s.Cache.Notes[newID] = e
+		s.setNote(newID, e)
 		delete(s.Cache.Notes, oldID)
 	}
 	delete(s.Cache.Unsynced, oldID)
@@ -202,6 +253,9 @@ func (s *Syncer) Rekey(oldID, newID, absPath string) (*Conflict, error) {
 	}
 	localID := oldID
 	if local != nil {
+		if _, ok := s.PlainID(absPath, local); ok {
+			return nil, nil // known by its path, which did not change
+		}
 		if localID = noteIDFor(s.Root, absPath, local); localID == "" {
 			return nil, nil // an alias of "" would take every note without an id
 		}
@@ -215,10 +269,7 @@ func (s *Syncer) Rekey(oldID, newID, absPath string) (*Conflict, error) {
 			return nil, nil
 		}
 	}
-	if s.Cache.Aliases == nil {
-		s.Cache.Aliases = map[string]string{}
-	}
-	s.Cache.Aliases[localID] = newID
+	s.Alias(localID, newID)
 	return nil, nil
 }
 
@@ -301,13 +352,14 @@ const (
 
 // SettleMissing is for a known note the server list no longer holds
 // (`lumi vault sync`): it reads the tombstone; hidden stops syncing,
-// rekeyed moves the note to its new id (then sync it as usual).
+// rekeyed moves the note to its new id (then sync it as usual). No tombstone,
+// or no answer, reads as hidden too (§8.8): a real delete says so.
 func (s *Syncer) SettleMissing(ctx context.Context, noteID, absPath string) (string, Settled, *Conflict) {
 	d, ok := s.tombstoneFor(ctx, noteID)
-	if !ok || d.IsDelete() {
+	if ok && d.IsDelete() {
 		return "", SettledNone, nil
 	}
-	if d.Reason == account.ReasonRekeyed && d.NewID != "" {
+	if ok && d.Reason == account.ReasonRekeyed && d.NewID != "" {
 		c, err := s.Rekey(noteID, d.NewID, absPath)
 		switch {
 		case err != nil:
@@ -463,16 +515,11 @@ func (s *Syncer) ResyncFolders(ctx context.Context, api ChangesAPI, st *MirrorSt
 	}
 	// A note only in Stuck may have a file too (its header had a slip): its
 	// text must not go back as a new note.
-	for id, sn := range s.Cache.Stuck {
+	for id := range s.Cache.Stuck {
 		if live[id] {
 			continue
 		}
-		if rel, err := safeRel(sn.Path); err == nil && s.Root != "" {
-			if _, err := os.Lstat(filepath.Join(s.Root, rel)); err == nil {
-				st.Unsynced = append(st.Unsynced, filepath.ToSlash(rel))
-			}
-		}
-		if err := s.StopSyncing(id, UnsyncedHidden); err != nil {
+		if err := s.stopHidden(id, "", st); err != nil {
 			return err
 		}
 	}

@@ -45,6 +45,8 @@ type Syncer struct {
 	// change, SPEC-ENTERPRISE §8.8).
 	FolderResync bool
 
+	// plain is path -> id of the Plain entries of Cache.Notes (setNote).
+	plain   map[string]string
 	retried bool // onGone already followed one re-key for this push
 	walks   int  // reads of the whole folder (tests count them)
 }
@@ -107,7 +109,8 @@ func sameBody(a, b string) bool { return strings.TrimSpace(a) == strings.TrimSpa
 // server text is written to (or found in) the file. A snapshot without
 // State drops the stored base; the next push then re-derives one.
 func (s *Syncer) Record(noteID, absPath string, snap *account.NoteSnapshot) error {
-	s.Cache.Notes[noteID] = NoteEntry{Path: s.rel(absPath), Hash: BodyHash(snap.Text)}
+	n, _ := filesystem.ReadNote(absPath)
+	s.setNote(noteID, NoteEntry{Path: s.rel(absPath), Hash: BodyHash(snap.Text), Plain: n != nil && noHeaderID(absPath, n)})
 	if snap.State == "" {
 		return s.Bases.Delete(noteID)
 	}
@@ -232,7 +235,7 @@ func (s *Syncer) push(ctx context.Context, local *domain.Note, res PushResult) (
 	base, hasBase := s.Bases.Load(id)
 	if hasBase && sameBody(local.Content, base.Text) {
 		if !s.IsClean(id, local) {
-			s.Cache.Notes[id] = NoteEntry{Path: res.Path, Hash: BodyHash(base.Text)}
+			s.setNote(id, NoteEntry{Path: res.Path, Hash: BodyHash(base.Text), Plain: noHeaderID(local.Path, local)})
 		}
 		return res, nil
 	}
@@ -377,7 +380,7 @@ func (s *Syncer) locate(id string) *domain.Note {
 func (s *Syncer) follow(id, path string) {
 	if e, ok := s.Cache.Notes[id]; ok {
 		e.Path = s.rel(path)
-		s.Cache.Notes[id] = e
+		s.setNote(id, e)
 	}
 }
 

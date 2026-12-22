@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -329,4 +330,82 @@ func TestRenamedNoteWithAnOddHeaderIsFoundByItsID(t *testing.T) {
 	if _, err := os.Stat(e.path("a.md")); err == nil {
 		t.Fatal("written twice")
 	}
+}
+
+// After a 410 nobody can say why a note is gone: what may be hidden text
+// stops syncing, and its file stays as it is.
+func TestResyncAfter410StopsWhatMayBeHidden(t *testing.T) {
+	e := newPushEnv(t)
+	ids := []string{"clean", "dirty", "slip", "plain"}
+	for _, id := range ids {
+		e.srv.AddNote(id, id+".md", "um")
+	}
+	e.catchUp()
+	e.editLocal("dirty.md", "um, meu")
+	e.put("plain.md", "um, meu\n") // its header removed by the person
+	slip := "---\nid: slip\ntags: [x\n---\n\num\n"
+	e.put("slip.md", slip)
+	e.s.Cache.Stuck = map[string]StuckNote{"slip": {Path: "slip.md"}}
+	delete(e.s.Cache.Notes, "slip") // only in Stuck
+	for _, id := range ids {
+		e.srv.RemoveNote(id, "hidden", "")
+	}
+	e.srv.FailChanges = 410
+	dirty := e.file("dirty.md")
+	res := e.catchUp()
+	if !res.Resync || res.Stats.Deleted != 1 || len(e.s.Cache.Notes)+len(e.s.Cache.Stuck) != 0 {
+		t.Fatalf("%+v, cache %+v", res, e.s.Cache)
+	}
+	slices.Sort(res.Stats.Unsynced)
+	if got := strings.Join(res.Stats.Unsynced, ","); got != "dirty.md,plain.md,slip.md" {
+		t.Fatalf("unsynced %s", got)
+	}
+	for _, id := range ids[1:] {
+		if !e.s.IsUnsynced(id) || e.s.Cache.Unsynced[id].Path != id+".md" {
+			t.Fatalf("%s: %+v", id, e.s.Cache.Unsynced[id])
+		}
+	}
+	if e.file("dirty.md") != dirty || e.file("slip.md") != slip || len(e.srv.Diffs()) != 0 {
+		t.Fatal("a file changed, or was sent")
+	}
+}
+
+// The server moved a note whose file is a link: the link stays where it is,
+// since its target may be relative.
+func TestServerMoveLeavesALinkInPlace(t *testing.T) {
+	e := newPushEnv(t)
+	e.srv.AddNote("a", "a.md", "um")
+	e.catchUp()
+	if err := os.Mkdir(e.path(".guarda"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	e.move("a.md", ".guarda/a.md")
+	e.link(filepath.Join(".guarda", "a.md"), "a.md")
+	e.srv.RekeyNote("a", "b", "sub/a.md")
+	e.srv.RemoteEdit("b", "dois")
+	e.catchUp()
+	e.want("a.md", "dois")
+	if info, err := os.Lstat(e.path("a.md")); err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("not a link any more: %v", err)
+	}
+	if _, err := os.Lstat(e.path("sub/a.md")); err == nil {
+		t.Fatal("moved")
+	}
+}
+
+// The book folder itself is a link.
+func TestCatchUpInALinkedBookFolder(t *testing.T) {
+	e := newPushEnv(t)
+	at := filepath.Join(t.TempDir(), ".livro")
+	if err := os.Symlink(e.root, at); err != nil {
+		t.Skip(err)
+	}
+	e.s.Root = at
+	e.srv.AddNote("a", "sub/a.md", "um")
+	e.catchUp()
+	e.srv.RemoteEdit("a", "dois")
+	if res := e.catchUp(); len(res.Stats.Refused) != 0 {
+		t.Fatalf("refused %v", res.Stats.Refused)
+	}
+	e.want("sub/a.md", "dois")
 }

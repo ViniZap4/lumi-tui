@@ -63,7 +63,7 @@ func (m Model) projectNotes(proj string) (ops.MultiIn, error) {
 	if proj != "." {
 		prefix = proj + "/"
 	}
-	err := filepath.WalkDir(m.rootDir, func(p string, d fs.DirEntry, err error) error {
+	err := filesystem.WalkDir(m.rootDir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil
 		}
@@ -82,7 +82,8 @@ func (m Model) projectNotes(proj string) (ops.MultiIn, error) {
 			return nil
 		}
 		rel := filepath.ToSlash(r)
-		if strings.HasSuffix(rel, ".md") && !attachments.IsConflictCopy(rel) && (prefix == "" || strings.HasPrefix(rel, prefix)) {
+		if strings.HasSuffix(rel, ".md") && !attachments.IsConflictCopy(rel) && (prefix == "" || strings.HasPrefix(rel, prefix)) &&
+			(d.Type()&fs.ModeSymlink == 0 || pathIsInsideVault(m.rootDir, p)) { // the text of a link out of the book is not the book's
 			data, rerr := os.ReadFile(p)
 			if rerr != nil {
 				return rerr

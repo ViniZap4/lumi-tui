@@ -323,7 +323,7 @@ func fileSum(p string) (sum string, exists bool, err error) {
 // skipping hidden entries, symlinks, notes and conflict copies.
 func localAttachments(root string) ([]string, error) {
 	var out []string
-	err := filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
+	err := filesystem.WalkDir(root, func(p string, d os.DirEntry, err error) error {
 		if err != nil {
 			if p == root {
 				return err

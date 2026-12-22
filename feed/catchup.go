@@ -37,7 +37,7 @@ type CatchUpResult struct {
 //     mid-page replays it next time (applying is idempotent);
 //   - on `410 resync_required` it records the reported head FIRST, relists
 //     every note, applies them, deletes clean notes the server no longer
-//     has, and sets cursor = that head; changes that land in between come
+//     has (the others stop syncing), and sets cursor = that head; changes that land in between come
 //     back in the next `changes` call.
 //
 // This form never pushes: dirty notes are reported and left alone, and no
@@ -141,17 +141,21 @@ func (s *Syncer) CatchUp(ctx context.Context, api ChangesAPI) (CatchUpResult, er
 						return res, err
 					}
 				}
+				gone := map[string]bool{}
 				for id := range cache.Stuck {
-					if !live[id] {
-						delete(cache.Stuck, id)
-					}
+					gone[id] = true
 				}
 				for id := range cache.Notes {
-					if !live[id] {
-						if err := m.ApplyDelete(id, &res.Stats); err != nil {
-							return res, err
-						}
+					gone[id] = true
+				}
+				for id := range gone {
+					if live[id] || s.IsUnsynced(id) {
+						continue
 					}
+					if err := m.ApplyGone(id, &res.Stats); err != nil {
+						return res, err
+					}
+					delete(cache.Stuck, id)
 				}
 			}
 			cache.Cursor = head

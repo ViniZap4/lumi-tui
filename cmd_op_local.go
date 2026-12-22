@@ -295,7 +295,7 @@ func localTemplate(root string, args map[string]any, ctx ops.Ctx) *ops.TemplateN
 		return nil
 	}
 	for _, rel := range cands {
-		if !safeRel(rel) {
+		if !safeRel(rel) || !insideBook(root, rel, false) {
 			continue
 		}
 		data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
@@ -351,7 +351,7 @@ func safeRel(rel string) bool {
 // multi-note planners, skipping dot folders and oversized files.
 func loadBookNotes(root string) (ops.MultiIn, error) {
 	in := ops.MultiIn{Notes: map[string]ops.NoteIn{}}
-	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+	err := filesystem.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil
 		}
@@ -374,6 +374,10 @@ func loadBookNotes(root string) (ops.MultiIn, error) {
 		if !strings.HasSuffix(low, ".md") && !strings.HasSuffix(low, ".canvas") {
 			// attachments: link targets for links.convert / note.move
 			in.Paths = append(in.Paths, rel)
+			return nil
+		}
+		if d.Type()&fs.ModeSymlink != 0 && !filesystem.Inside(root, p) {
+			in.Paths = append(in.Paths, rel) // a link target, never its text
 			return nil
 		}
 		info, ierr := d.Info()
