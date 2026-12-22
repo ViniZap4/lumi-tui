@@ -1,11 +1,15 @@
 package config
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/vinizap/lumi/tui-client/settings"
 )
@@ -174,6 +178,8 @@ func applyRegistryDefaults(c *Config) {
 type storeState struct {
 	file settings.File
 	base map[string]any
+	// unsaved: file holds values from config.yaml that are not on disk yet
+	unsaved bool
 }
 
 func (c *Config) snapshot() map[string]any {
@@ -261,17 +267,35 @@ func emptyFile() settings.File {
 	return settings.File{Registry: 1, Settings: map[string]any{}, Unknown: map[string]any{}, Legacy: map[string]any{}}
 }
 
-// loadStore overlays settings.yaml on cfg, migrating config.yaml values
-// (raw; nil when the file is absent) the new file lacks, and persists the
-// migration best-effort.
-func loadStore(cfg *Config, home string, raw map[string]string) {
+// What load does with values that belong in the other file.
+type loadMode int
+
+const (
+	lookOnly    loadMode = iota // report them
+	migrate                     // write them; the caller holds the lock
+	cannotWrite                 // keep them for the next Save
+)
+
+func lockStore(home string) (func(), error) {
+	return lockFile(filepath.Join(home, ".config", "lumi", "settings.yaml.lock"))
+}
+
+// load reads config.yaml and settings.yaml over it. pending reports that
+// config.yaml has values settings.yaml lacks, or a theme line the shared
+// row has replaced.
+func load(home string, mode loadMode) (cfg *Config, pending bool) {
+	cfg = Defaults()
 	dir := filepath.Join(home, ".config", "lumi")
-	path := filepath.Join(dir, "settings.yaml")
+	path, legacyPath := filepath.Join(dir, "settings.yaml"), filepath.Join(dir, "config.yaml")
+	var raw map[string]string // nil without a config.yaml
+	if data, err := os.ReadFile(legacyPath); err == nil {
+		raw = parseLegacy(cfg, string(data))
+	}
 	existing, exists, readable := readStore(path)
 	cfg.readThemeLines(raw)
 	if !readable {
 		cfg.store = nil // never write over a file we cannot parse
-		return
+		return cfg, false
 	}
 	merged := existing
 	if !exists {
@@ -285,7 +309,7 @@ func loadStore(cfg *Config, home string, raw map[string]string) {
 		legacyNewer := false
 		if exists {
 			if si, err := os.Stat(path); err == nil {
-				if ci, err := os.Stat(filepath.Join(dir, "config.yaml")); err == nil {
+				if ci, err := os.Stat(legacyPath); err == nil {
 					legacyNewer = ci.ModTime().After(si.ModTime())
 				}
 			}
@@ -293,7 +317,7 @@ func loadStore(cfg *Config, home string, raw map[string]string) {
 		in := legacyInput(raw)
 		for _, r := range themeRows {
 			// starting never adds a theme row to the shared file
-			if _, has := existing.Settings[r.id]; !has || !cfg.themeLines[r.id] {
+			if _, has := existing.Settings[r.id]; !has || cfg.themeLines[r.id] == "" {
 				delete(in, r.key)
 			}
 		}
@@ -304,12 +328,159 @@ func loadStore(cfg *Config, home string, raw map[string]string) {
 			b.set(cfg, v)
 		}
 	}
-	cfg.adoptThemes(merged)
 	cfg.sanitize()
 	cfg.store = &storeState{file: merged, base: cfg.snapshot()}
-	if (raw != nil && !exists) || (exists && !sameSettings(existing, merged)) {
-		_ = writeStore(dir, path, merged)
+	write := (raw != nil && !exists) || (exists && !sameSettings(existing, merged))
+	stale := staleThemeKeys(raw, merged)
+	if mode == lookOnly && (write || len(stale) > 0) {
+		return cfg, true
 	}
+	if write && (mode == cannotWrite || writeStore(dir, path, merged) != nil) {
+		cfg.keepUnsaved(existing, merged)
+		return cfg, true
+	}
+	if mode == migrate && len(stale) > 0 {
+		_ = dropLines(legacyPath, stale) // still there: tried again next time
+	}
+	cfg.adoptThemes(merged)
+	return cfg, false
+}
+
+// keepUnsaved makes what the migration could not write count as changed
+// here, so that the next Save writes it instead of going back to the older
+// rows on disk.
+func (c *Config) keepUnsaved(existing, merged settings.File) {
+	def := Defaults()
+	for _, b := range bindings {
+		v, ok := merged.Settings[b.id]
+		old, had := existing.Settings[b.id]
+		switch {
+		case !ok || had && settings.Equal(v, old):
+		case isThemeRow(b.id):
+			c.actOnTheme(b.id, themePicked) // written by hand in config.yaml
+		case had:
+			c.store.base[b.id] = old
+		default:
+			c.store.base[b.id] = b.get(def)
+		}
+	}
+	c.store.unsaved = true
+}
+
+// dropLines removes the lines of keys from config.yaml and nothing else.
+// The file keeps its time: a newer one would win over settings.yaml.
+func dropLines(path string, keys []string) error {
+	path, err := filepath.EvalSymlinks(path) // dotfile managers link it
+	if err != nil {
+		return err
+	}
+	st, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	var keep []string
+	for _, l := range strings.Split(string(data), "\n") {
+		k, _, ok := strings.Cut(strings.TrimSpace(l), ":")
+		if !ok || !slices.Contains(keys, strings.TrimSpace(k)) {
+			keep = append(keep, l)
+		}
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".config-*.tmp")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	_, err = tmp.WriteString(strings.Join(keep, "\n"))
+	if err == nil {
+		err = tmp.Chmod(st.Mode().Perm())
+	}
+	if err == nil {
+		err = tmp.Sync()
+	}
+	if cerr := tmp.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return err
+	}
+	if err := os.Chtimes(tmp.Name(), st.ModTime(), st.ModTime()); err != nil {
+		return err
+	}
+	// an editor saved meanwhile: its version stays, for the next start
+	if now, err := os.Stat(path); err != nil || !now.ModTime().Equal(st.ModTime()) || now.Size() != st.Size() {
+		return errors.New("config.yaml changed")
+	}
+	return os.Rename(tmp.Name(), path)
+}
+
+// storableText reports whether settings.yaml can hold s and be read back:
+// YAML has no plain form for control characters, and one would make the
+// whole file unreadable.
+func storableText(s string) bool {
+	if !utf8.ValidString(s) {
+		return false
+	}
+	for _, r := range s {
+		if r != '\t' && unicode.IsControl(r) || r == '\ufeff' || r == '\ufffe' || r == '\uffff' {
+			return false
+		}
+	}
+	return true
+}
+
+func storableValue(row *settings.Row, v any) bool {
+	if !row.Valid(v) {
+		return false
+	}
+	switch x := v.(type) {
+	case string:
+		return storableText(x)
+	case []any:
+		for _, e := range x {
+			if s, ok := e.(string); ok && !storableText(s) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// RejectedError names the settings (registry ids) whose new value cannot
+// be stored: they went back to the value before, the others were saved.
+type RejectedError struct{ IDs []string }
+
+func (e *RejectedError) Error() string {
+	return "value not accepted for " + strings.Join(e.IDs, ", ")
+}
+
+// rejectUnstorable puts back every changed value the files cannot hold.
+func (c *Config) rejectUnstorable() error {
+	reg, def := settings.Default(), Defaults()
+	var ids []string
+	for _, b := range bindings {
+		cur := b.get(c)
+		if isThemeRow(b.id) || storableValue(reg.ByID[b.id], cur) {
+			continue // PickTheme checks its own
+		}
+		old := b.get(def)
+		if c.store != nil {
+			// a config.yaml written by hand can hold a value the registry
+			// does not know: unchanged here, it is nobody's mistake now
+			if old = c.store.base[b.id]; settings.Equal(cur, old) {
+				continue
+			}
+		}
+		b.set(c, old)
+		ids = append(ids, b.id)
+	}
+	if ids == nil {
+		return nil
+	}
+	return &RejectedError{ids}
 }
 
 // sanitize re-applies the limits the hand parser always enforced.
@@ -332,7 +503,7 @@ func (c *Config) sanitize() {
 func (c *Config) saveStore(home string) error {
 	dir := filepath.Join(home, ".config", "lumi")
 	path := filepath.Join(dir, "settings.yaml")
-	unlock, err := lockFile(path + ".lock")
+	unlock, err := lockStore(home)
 	if err != nil {
 		c.themesToLines()
 		return err
@@ -341,6 +512,12 @@ func (c *Config) saveStore(home string) error {
 	f, exists, readable := readStore(path)
 	if !readable {
 		c.themesToLines()
+		for id, a := range c.themeActs {
+			if a == themeReset {
+				c.setThemeLine(id, "")
+			}
+		}
+		c.themeActs = nil
 		return nil // keep the unreadable file; config.yaml still gets written
 	}
 	if !exists {
@@ -359,15 +536,14 @@ func (c *Config) saveStore(home string) error {
 		if !present && settings.Equal(cur, reg.ByID[b.id].Default) {
 			continue
 		}
-		if !reg.ByID[b.id].Valid(cur) {
-			// the file cannot hold it, and one bad value must not stop
-			// the others from being saved
-			if c.store != nil {
-				b.set(c, c.store.base[b.id])
-			}
-			continue
-		}
 		f.Settings[b.id] = cur
+	}
+	if c.store != nil && c.store.unsaved {
+		for k, v := range c.store.file.Legacy {
+			if _, ok := f.Legacy[k]; !ok {
+				f.Legacy[k] = v
+			}
+		}
 	}
 	c.saveThemes(&f)
 	if err := writeStore(dir, path, f); err != nil {
@@ -390,6 +566,9 @@ func writeStore(dir, path string, f settings.File) error {
 	out, err := settings.Serialize(settings.Default(), f)
 	if err != nil {
 		return err
+	}
+	if _, err := settings.Parse(settings.Default(), out); err != nil {
+		return err // never replace the file with one we cannot read back
 	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err

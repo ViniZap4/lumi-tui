@@ -1,10 +1,12 @@
 package config
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/vinizap/lumi/tui-client/settings"
 )
@@ -302,7 +304,10 @@ func TestThemeIDWithControlCharactersNeverBlocksSaving(t *testing.T) {
 	}
 	c.Mouse = false
 	c.BooksDir = "bad\x01dir" // any other value the file refuses
-	mustSave(t, c)
+	var rejected *RejectedError
+	if err := c.Save(); !errors.As(err, &rejected) || len(rejected.IDs) != 1 || rejected.IDs[0] != "general.books-dir" || c.BooksDir != "~/lumi" {
+		t.Errorf("a refused value must be reported and put back: %v, %q", err, c.BooksDir)
+	}
 	if c = Load(); c.Mouse || c.EscapeTimeoutMs != 400 || strings.Contains(c.BooksDir, "\x01") {
 		t.Errorf("mouse %v, timeout %d, dir %q", c.Mouse, c.EscapeTimeoutMs, c.BooksDir)
 	}
@@ -325,6 +330,198 @@ func TestPickedThemeSurvivesAnUnreadableSettingsFile(t *testing.T) {
 	mustSave(t, c)
 	if c = Load(); c.DarkTheme != "nord" {
 		t.Errorf("lost: %s", c.DarkTheme)
+	}
+}
+
+func write(t *testing.T, p, text string, at time.Time) {
+	t.Helper()
+	if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(p, at, at); err != nil {
+		t.Fatal(err)
+	}
+}
+
+const storeHead = "version: 1\nregistry: 1\nsettings:\n"
+
+// L1: after an upgrade both files hold the theme. The first start removes
+// the old line, so a reset on the Mac is final even when lumi never saved.
+func TestMacResetAfterAnUpgradeStaysReset(t *testing.T) {
+	d := cfgDir(t)
+	p, legacy := filepath.Join(d, "settings.yaml"), filepath.Join(d, "config.yaml")
+	at := time.Now().Add(-time.Hour).Truncate(time.Second)
+	old := "# Theme\ntheme_mode: dark\ndark_theme: dracula\n# mine\nlight_theme: gruvbox-light\nmouse: true\n"
+	write(t, p, storeHead+"  appearance.theme-dark: dracula\n  general.mouse: false\n", at.Add(time.Minute))
+	write(t, legacy, old, at)
+	if c := Load(); c.DarkTheme != "dracula" || c.LightTheme != "gruvbox-light" || c.Mouse {
+		t.Fatalf("%s %s %v", c.DarkTheme, c.LightTheme, c.Mouse)
+	}
+	if got := readFile(t, legacy); got != strings.Replace(old, "dark_theme: dracula\n", "", 1) {
+		t.Errorf("only that line goes:\n%s", got)
+	}
+	if st, _ := os.Stat(legacy); !st.ModTime().Equal(at) || st.Mode().Perm() != 0o644 {
+		t.Errorf("time %v, mode %v: a newer config.yaml would win over settings.yaml", st.ModTime(), st.Mode())
+	}
+	// the Mac resets the theme
+	write(t, p, storeHead+"  general.mouse: false\n", at.Add(2*time.Minute))
+	for range 2 {
+		if c := Load(); c.DarkTheme != Defaults().DarkTheme || c.ThemeChosen(true) || c.LightTheme != "gruvbox-light" {
+			t.Errorf("the reset did not stay: %s, light %s", c.DarkTheme, c.LightTheme)
+		}
+	}
+	// a line written by hand later is a choice again, and moves over a row
+	write(t, p, storeHead+"  appearance.theme-dark: nord\n", at.Add(3*time.Minute))
+	write(t, legacy, "dark_theme: monokai\n", at.Add(4*time.Minute))
+	if c := Load(); c.DarkTheme != "monokai" || !strings.Contains(readFile(t, p), "theme-dark: monokai") || readFile(t, legacy) != "" {
+		t.Errorf("%s\n%s\n%s", c.DarkTheme, readFile(t, p), readFile(t, legacy))
+	}
+}
+
+// L3: a value settings.yaml cannot hold does not stop the other lines
+// written by hand from moving over, and stays out of its legacy section.
+func TestUnstorableLineDoesNotLoseNewerHandEdits(t *testing.T) {
+	d := cfgDir(t)
+	p, legacy := filepath.Join(d, "settings.yaml"), filepath.Join(d, "config.yaml")
+	at := time.Now().Add(-time.Hour)
+	for _, bad := range []string{"cursor_style: a\x1b[31m", "books_dir: a\u009bb", "books_dir: \xff\xfe", "escape_sequences: j\x01,kk", "language: \x7f"} {
+		write(t, p, storeHead+"  editor.escape-timeout: 300\n  general.mouse: true\n", at)
+		write(t, legacy, bad+"\nescape_timeout_ms: 450\nmouse: false\n", at.Add(time.Minute))
+		c := Load()
+		s := readFile(t, p)
+		if c.EscapeTimeoutMs != 450 || c.Mouse || !strings.Contains(s, "editor.escape-timeout: 450") || strings.Contains(s, "legacy:") {
+			t.Errorf("%q: %d %v\n%s", bad, c.EscapeTimeoutMs, c.Mouse, s)
+		}
+		c.Zen = true
+		mustSave(t, c)
+		if c = Load(); c.EscapeTimeoutMs != 450 || c.Mouse || !c.Zen {
+			t.Errorf("%q: lost after a save: %+v", bad, c)
+		}
+	}
+}
+
+// readOnly makes settings.yaml unwritable (no new file in the folder).
+// config.yaml, already there, can still be written in place.
+func readOnly(t *testing.T, d string, on bool) {
+	t.Helper()
+	mode := os.FileMode(0o755)
+	if on {
+		mode = 0o555
+	}
+	if err := os.Chmod(d, mode); err != nil {
+		t.Fatal(err)
+	}
+	if on {
+		if f, err := os.CreateTemp(d, "x"); err == nil {
+			f.Close()
+			os.Remove(f.Name())
+			t.Skip("the folder is writable anyway")
+		}
+	}
+}
+
+// L3, L4: settings.yaml holds older rows and cannot be written. What the
+// person wrote or picks since stays in config.yaml, is reported, and moves
+// over when the file can be written again.
+func TestUnwritableSettingsFileLosesNothing(t *testing.T) {
+	d := cfgDir(t)
+	p, legacy := filepath.Join(d, "settings.yaml"), filepath.Join(d, "config.yaml")
+	t.Cleanup(func() { _ = os.Chmod(d, 0o755) })
+	for _, locked := range []bool{true, false} { // the lock file exists or not
+		readOnly(t, d, false)
+		_ = os.Remove(p + ".lock")
+		if locked {
+			write(t, p+".lock", "", time.Now())
+		}
+		at := time.Now().Add(-time.Hour)
+		write(t, p, storeHead+"  appearance.theme-dark: dracula\n  editor.escape-timeout: 300\n", at)
+		write(t, legacy, "dark_theme: nord\nescape_timeout_ms: 450\n", at.Add(time.Minute))
+		readOnly(t, d, true)
+		c := Load()
+		if c.DarkTheme != "nord" || c.EscapeTimeoutMs != 450 {
+			t.Fatalf("%s %d", c.DarkTheme, c.EscapeTimeoutMs)
+		}
+		c.Zen = true
+		if err := c.Save(); err == nil {
+			t.Error("the failure is not reported")
+		}
+		if c = Load(); c.DarkTheme != "nord" || c.EscapeTimeoutMs != 450 || !c.Zen {
+			t.Errorf("lost after an unrelated save: %s %d %v", c.DarkTheme, c.EscapeTimeoutMs, c.Zen)
+		}
+		if err := c.PickTheme(true, "monokai"); err != nil {
+			t.Fatal(err)
+		}
+		if err := c.Save(); err == nil {
+			t.Error("the failure is not reported")
+		}
+		if c = Load(); c.DarkTheme != "monokai" {
+			t.Errorf("the pick is lost: %s", c.DarkTheme)
+		}
+		c.ResetTheme(true)
+		if err := c.Save(); err == nil {
+			t.Error("a reset that did not happen is not reported")
+		}
+		if s := readFile(t, legacy); !strings.Contains(s, "\ndark_theme: monokai\n") {
+			t.Errorf("the line went before the row did:\n%s", s)
+		}
+		// writable again: the pending reset goes through, and so do the edits
+		readOnly(t, d, false)
+		mustSave(t, c)
+		noThemes(t, d, "after the reset")
+		if c = Load(); c.EscapeTimeoutMs != 450 || !c.Zen || c.ThemeChosen(true) {
+			t.Errorf("%d %v", c.EscapeTimeoutMs, c.Zen)
+		}
+	}
+}
+
+// L5: a start that has something to migrate waits for a save in progress
+// and works on what that save wrote.
+func TestStartUpMigrationTakesTheLockAndRereads(t *testing.T) {
+	d := cfgDir(t)
+	p, legacy := filepath.Join(d, "settings.yaml"), filepath.Join(d, "config.yaml")
+	at := time.Now().Add(-time.Hour)
+	write(t, p, storeHead+"  general.mouse: true\n", at)
+	write(t, legacy, "escape_timeout_ms: 450\n", at.Add(-time.Minute))
+	home := os.Getenv("HOME")
+	unlock, err := lockStore(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again, err := os.OpenFile(p+".lock", os.O_RDWR, 0); err != nil {
+		unlock()
+		t.Skip("no lock file on this system")
+	} else {
+		again.Close()
+	}
+	loaded := make(chan *Config, 1)
+	go func() { loaded <- Load() }()
+	select {
+	case <-loaded:
+		t.Error("the start did not wait for the lock")
+	case <-time.After(200 * time.Millisecond):
+	}
+	if s := readFile(t, p); strings.Contains(s, "escape-timeout") {
+		t.Errorf("written without the lock:\n%s", s)
+	}
+	write(t, p, storeHead+"  general.mouse: false\n  appearance.density: compact\n", at.Add(time.Minute))
+	unlock()
+	c := <-loaded
+	s := readFile(t, p)
+	if c.Mouse || c.EscapeTimeoutMs != 450 || !strings.Contains(s, "general.mouse: false") || !strings.Contains(s, "density: compact") || !strings.Contains(s, "escape-timeout: 450") {
+		t.Errorf("the other save was undone: %v %d\n%s", c.Mouse, c.EscapeTimeoutMs, s)
+	}
+}
+
+// L2: a value set by hand that the registry does not know is not an error
+// of every later save.
+func TestUnchangedUnknownValueIsNotReported(t *testing.T) {
+	d := cfgDir(t)
+	write(t, filepath.Join(d, "config.yaml"), "cursor_style: wobbly\n", time.Now())
+	c := Load()
+	c.Zen = true
+	mustSave(t, c)
+	if !Load().Zen {
+		t.Error("not saved")
 	}
 }
 

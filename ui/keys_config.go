@@ -22,6 +22,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/glamour"
@@ -31,6 +33,7 @@ import (
 	"github.com/vinizap/lumi/tui-client/domain"
 	"github.com/vinizap/lumi/tui-client/editor"
 	"github.com/vinizap/lumi/tui-client/i18n"
+	"github.com/vinizap/lumi/tui-client/settings"
 	"github.com/vinizap/lumi/tui-client/theme"
 	"github.com/vinizap/lumi/tui-client/vim"
 )
@@ -547,6 +550,9 @@ func (it ConfigItem) modified() bool {
 // validateSetting checks a typed value; the result is what is stored.
 func validateSetting(it ConfigItem, raw string) (string, error) {
 	v := strings.TrimSpace(raw)
+	if !utf8.ValidString(v) || strings.ContainsFunc(v, unicode.IsControl) {
+		return "", errors.New(i18n.T(i18n.SetErrControl))
+	}
 	switch it.Key {
 	case "editor":
 		f := strings.Fields(v)
@@ -800,13 +806,30 @@ func (m *Model) applyConfigChange(key, value string) (tea.Cmd, error) {
 		m.mo.setReduced(cfg.ReduceMotion)
 	}
 
-	err := cfg.Save()
+	err := saveError(cfg.Save())
 	m.cfg = cfg
 	m.applyEditorSettings()
 	if themeChanged {
 		m.applyTheme(cfg)
 	}
 	return cmd, err
+}
+
+// saveError puts a refused value in the interface language, by the names
+// the settings screen shows.
+func saveError(err error) error {
+	var r *config.RejectedError
+	if !errors.As(err, &r) {
+		return err
+	}
+	names := make([]string, len(r.IDs))
+	for i, id := range r.IDs {
+		names[i] = id
+		if row := settings.Default().ByID[id]; row != nil && row.Label[settingsLang()] != "" {
+			names[i] = row.Label[settingsLang()]
+		}
+	}
+	return errors.New(i18n.T(i18n.SetErrRejected, strings.Join(names, ", ")))
 }
 
 // resetTheme is applyConfigChange for a theme row going back to "never
@@ -817,7 +840,7 @@ func (m *Model) resetTheme(key string) error {
 	}
 	cfg := m.configCfg
 	cfg.ResetTheme(key == "dark_theme")
-	err := cfg.Save()
+	err := saveError(cfg.Save())
 	m.cfg = cfg
 	m.applyTheme(cfg)
 	return err

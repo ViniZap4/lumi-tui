@@ -16,7 +16,8 @@ import (
 //     no start, adds or removes one.
 //   - config.yaml never gains a theme line of its own. A line already there
 //     counts as a choice and stays while settings.yaml has no row for it;
-//     lumi uses it here and does not copy it to the shared file.
+//     lumi uses it here and does not copy it to the shared file. Once
+//     settings.yaml has a row, the line is removed.
 
 // ErrThemeID: the theme's id cannot be stored.
 var ErrThemeID = errors.New("the theme id cannot be stored")
@@ -51,7 +52,7 @@ func (c *Config) themeField(id string) *string {
 }
 
 // storable reports whether settings.yaml can hold a theme id.
-func storable(id, v string) bool { return v != "" && settings.Default().ByID[id].Valid(v) }
+func storable(id, v string) bool { return v != "" && storableValue(settings.Default().ByID[id], v) }
 
 // PickTheme is the person choosing a theme for the dark or light setting;
 // the next Save writes it. The setting is unchanged on an error.
@@ -80,7 +81,7 @@ func (c *Config) ThemeChosen(dark bool) bool {
 	if a := c.themeActs[id]; a != 0 {
 		return a == themePicked
 	}
-	if c.themeLines[id] {
+	if c.themeLines[id] != "" {
 		return true
 	}
 	if c.store == nil {
@@ -97,12 +98,11 @@ func (c *Config) actOnTheme(id string, a themeAct) {
 	c.themeActs[id] = a
 }
 
-// keepThemeLine marks a row that lives in config.yaml only.
-func (c *Config) keepThemeLine(id string, keep bool) {
+func (c *Config) setThemeLine(id, theme string) {
 	if c.themeLines == nil {
-		c.themeLines = map[string]bool{}
+		c.themeLines = map[string]string{}
 	}
-	c.themeLines[id] = keep
+	c.themeLines[id] = theme
 }
 
 // readThemeLines notes the theme lines of config.yaml (raw) and puts the
@@ -110,11 +110,25 @@ func (c *Config) keepThemeLine(id string, keep bool) {
 func (c *Config) readThemeLines(raw map[string]string) {
 	for _, r := range themeRows {
 		if v, ok := raw[r.key]; ok {
-			if c.keepThemeLine(r.id, storable(r.id, v)); !c.themeLines[r.id] {
+			if storable(r.id, v) {
+				c.setThemeLine(r.id, v)
+			} else {
 				*c.themeField(r.id) = *Defaults().themeField(r.id)
 			}
 		}
 	}
+}
+
+// staleThemeKeys is the theme lines of config.yaml whose row f has. Left
+// there, one would come back as a choice after a reset on the Mac.
+func staleThemeKeys(raw map[string]string, f settings.File) (keys []string) {
+	for _, r := range themeRows {
+		_, line := raw[r.key]
+		if _, row := f.Settings[r.id]; line && row {
+			keys = append(keys, r.key)
+		}
+	}
+	return keys
 }
 
 // saveThemes applies the acts to the shared file; without one a row stays
@@ -127,30 +141,35 @@ func (c *Config) saveThemes(f *settings.File) {
 		case themeReset:
 			delete(f.Settings, r.id)
 			delete(f.Unknown, r.id)
-			c.keepThemeLine(r.id, false)
 		}
 	}
 }
 
-// adoptThemes follows the shared file as just written: a row there takes
-// the place of a config.yaml line, and one removed there (by the Mac app)
-// is the default again.
+// adoptThemes follows the shared file f once it is on disk: a row there
+// takes the place of a config.yaml line, and one removed there (by the Mac
+// app) is the default again. Before that the lines stay, being the only
+// record of a choice.
 func (c *Config) adoptThemes(f settings.File) {
 	for _, r := range themeRows {
-		if _, ok := f.Settings[r.id]; ok {
-			c.keepThemeLine(r.id, false)
-		} else if !c.themeLines[r.id] {
+		_, row := f.Settings[r.id]
+		if row || c.themeActs[r.id] == themeReset {
+			c.setThemeLine(r.id, "")
+		}
+		if !row && c.themeLines[r.id] == "" {
 			*c.themeField(r.id) = *Defaults().themeField(r.id)
 		}
 	}
 	c.themeActs = nil
 }
 
-// themesToLines sends the acts to config.yaml when the shared file could
-// not be written, so that a choice is not lost.
+// themesToLines puts the picks in config.yaml when the shared file could
+// not be written, so that they are not lost. The acts stay for the next
+// Save; a reset waits for it, and its line stays as it was.
 func (c *Config) themesToLines() {
 	for id, a := range c.themeActs {
-		c.keepThemeLine(id, a == themePicked)
+		if a == themePicked {
+			c.setThemeLine(id, *c.themeField(id))
+		}
 	}
 }
 
@@ -158,8 +177,8 @@ func (c *Config) themesToLines() {
 func (c *Config) themeText() string {
 	var b strings.Builder
 	for _, r := range themeRows {
-		if c.themeLines[r.id] {
-			b.WriteString(r.key + ": " + *c.themeField(r.id) + "\n")
+		if v := c.themeLines[r.id]; v != "" {
+			b.WriteString(r.key + ": " + v + "\n")
 		}
 	}
 	if b.Len() == 0 {

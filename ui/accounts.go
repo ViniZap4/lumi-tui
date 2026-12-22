@@ -525,7 +525,7 @@ func (m Model) updateAccounts(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				cfg.WebOrigins[a.server] = strings.TrimRight(v, "/")
 			}
 			if err := cfg.Save(); err != nil {
-				s.err = err.Error()
+				s.err = saveError(err).Error()
 			} else {
 				s.info, s.err = i18n.T(i18n.AcctWebSaved), ""
 				m.cfg = cfg

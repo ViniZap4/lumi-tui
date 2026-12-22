@@ -172,6 +172,8 @@ const (
 	SetErrFolder           Key = "set.err_folder"
 	SetErrDotDot           Key = "set.err_dot_dot"
 	SetErrNumber           Key = "set.err_number"
+	SetErrControl          Key = "set.err_control"
+	SetErrRejected         Key = "set.err_rejected"
 	SetErrRange            Key = "set.err_range"
 	SetErrNoHome           Key = "set.err_no_home"
 	SetFileReloaded        Key = "set.file_reloaded"
@@ -379,6 +381,8 @@ func init() {
 		SetErrFolder:           {"escreva uma pasta, por exemplo ~/lumi", "type a folder, for example ~/lumi"},
 		SetErrDotDot:           {"sem .. no caminho", "no .. in the path"},
 		SetErrNumber:           {"escreva um número", "type a number"},
+		SetErrControl:          {"não use caracteres de controle", "do not use control characters"},
+		SetErrRejected:         {"valor não aceito em %s; o anterior foi mantido", "value not accepted for %s; the previous one was kept"},
 		SetErrRange:            {"de %d a %d %s", "%d to %d %s"},
 		SetErrNoHome:           {"sem pasta pessoal: não há config.yaml", "no home folder: there is no config.yaml"},
 		SetFileReloaded:        {"arquivo relido", "file reloaded"},

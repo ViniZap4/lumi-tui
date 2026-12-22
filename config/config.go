@@ -59,7 +59,7 @@ type Config struct {
 	WebOrigins map[string]string
 	store      *storeState         // settings.yaml bookkeeping (store.go); nil for Defaults()
 	themeActs  map[string]themeAct // picked or reset since the last save (themes.go)
-	themeLines map[string]bool     // theme rows that live in config.yaml only
+	themeLines map[string]string   // theme rows that live in config.yaml, by id
 	// BooksDir is where clone-in-place proposes new book folders
 	// (`<books_dir>/<slug>`); `~` is expanded at use.
 	BooksDir string
@@ -203,8 +203,6 @@ func Path() string {
 // SPEC-SETTINGS §6) over the legacy config.yaml, migrating any config.yaml
 // value the new file does not hold yet (§5.2). See store.go.
 func Load() *Config {
-	cfg := Defaults()
-
 	// UserHomeDir falls back to $HOME on Unix and the registry on
 	// Windows. Older code used os.Getenv("HOME") directly, which
 	// silently produced paths like "/.config/lumi/..." when the env
@@ -212,14 +210,21 @@ func Load() *Config {
 	// return the defaults.
 	home, err := os.UserHomeDir()
 	if err != nil {
+		return Defaults()
+	}
+	cfg, pending := load(home, lookOnly)
+	if !pending {
 		return cfg
 	}
-	configPath := filepath.Join(home, ".config", "lumi", "config.yaml")
-	var raw map[string]string
-	if data, err := os.ReadFile(configPath); err == nil {
-		raw = parseLegacy(cfg, string(data))
+	// something to migrate: once more, on what the files hold under the
+	// lock, so that another process's save in between is not undone
+	unlock, err := lockStore(home)
+	if err != nil {
+		cfg, _ = load(home, cannotWrite)
+		return cfg
 	}
-	loadStore(cfg, home, raw)
+	defer unlock()
+	cfg, _ = load(home, migrate)
 	return cfg
 }
 
@@ -242,6 +247,9 @@ func parseLegacy(cfg *Config, data string) map[string]string {
 
 		key := strings.TrimSpace(parts[0])
 		value := unquoteValue(parts[1])
+		if !storableText(value) {
+			continue // no setting takes it, and settings.yaml could not hold it
+		}
 		raw[key] = value
 
 		switch key {
@@ -387,11 +395,17 @@ func (c *Config) Save() error {
 	// settings.yaml first (the new store), then config.yaml: dual write
 	// for one release so an older lumi on this machine keeps working
 	// (SPEC-SETTINGS §5.2 rule 3).
+	// A value neither file can hold is put back and reported, after the
+	// others are saved.
+	rejected := c.rejectUnstorable()
 	storeErr := c.saveStore(home)
 	if err := c.saveLegacy(configDir); err != nil {
 		return err
 	}
-	return storeErr
+	if storeErr != nil {
+		return storeErr
+	}
+	return rejected
 }
 
 func (c *Config) saveLegacy(configDir string) error {

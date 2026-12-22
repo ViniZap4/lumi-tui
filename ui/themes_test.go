@@ -418,6 +418,30 @@ func TestPreviewRenderDoesNotRaceWithAThemeSwap(t *testing.T) {
 	}
 }
 
+// A value the files cannot hold is refused while typing and, if it gets
+// further, is reported by name instead of shown as saved.
+func TestRejectedSettingIsNotReportedAsSaved(t *testing.T) {
+	m := settingsAt(t, 100, 30)
+	m = focusKey(t, m, "books_dir")
+	was := focused(m).Value
+	for _, v := range []string{"~/a\x01b", "~/a\nmouse: false", "~/a\u009bb", "~/\xff"} {
+		if _, err := validateSetting(focused(m), v); err == nil {
+			t.Errorf("%q was accepted", v)
+		}
+		if strings.Contains(v, "\n") {
+			continue
+		}
+		nx, _ := m.settingsCommit(m.configCursor, v, "salvo")
+		n := nx.(Model)
+		if !n.set.flashErr || !strings.Contains(n.set.flash, "valor não aceito em ") || strings.Contains(n.set.flash, "general.books-dir") || len(n.set.undo) != 0 {
+			t.Errorf("%q: flash %q", v, n.set.flash)
+		}
+		if focused(n).Value != was || config.Load().BooksDir != was {
+			t.Errorf("%q: shows %q, stored %q", v, focused(n).Value, config.Load().BooksDir)
+		}
+	}
+}
+
 func TestThemeListGoldens(t *testing.T) {
 	settingsAt(t, 100, 30) // its own home
 	putTheme(t, "pitanga.yaml", pitanga)

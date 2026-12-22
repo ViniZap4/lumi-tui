@@ -96,8 +96,8 @@ var syncEvery = time.Second
 func (s *accountSync) loop(ctx context.Context) {
 	t := time.NewTicker(syncEvery)
 	defer t.Stop()
+	go s.watchThemes(ctx) // first: a tick can wait on the network
 	s.tick(ctx)
-	go s.watchThemes(ctx)
 	for {
 		select {
 		case <-ctx.Done():
