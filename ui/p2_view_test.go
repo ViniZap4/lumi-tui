@@ -30,9 +30,7 @@ func p2Book(t *testing.T, nIssues int) (Model, *p2Fake, string) {
 			fmt.Sprintf("---\nlumi: issue\nkey: WEB-%d\ntitle: Tarefa %d\nstatus: %s\ntype: task\nprojects:\n  - \"[[App]]\"\nrank: %s\n---\n# Tarefa %d\n", i, i, st, rankOf(i), i))
 	}
 	mustWrite(t, filepath.Join(dir, "Outro.md"), "---\nlumi: project\ntitle: Outro\n---\n# Outro\n")
-	oldToday := opsToday
-	opsToday = func() string { return "2026-12-06" }
-	t.Cleanup(func() { opsToday = oldToday })
+	pinOpsToday(t, "2026-12-06")
 	f := p2NewFake(t, dir)
 	m := newTreeModel(t, dir)
 	m.width, m.height = 100, 30

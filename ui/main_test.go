@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -32,6 +33,17 @@ var (
 
 var update = flag.Bool("update", false, "rewrite golden files")
 
+// pinnedToday is what opsToday answers in tests, "" for the real date. The
+// function itself is set once, in TestMain: commands a test no longer waits
+// for may still call it while the next one pins another date.
+var pinnedToday atomic.Value
+
+func pinOpsToday(t testing.TB, date string) {
+	t.Helper()
+	old := pinnedToday.Swap(date)
+	t.Cleanup(func() { pinnedToday.Store(old) })
+}
+
 // TestMain isolates every UI test from the owner's real config: HOME
 // and XDG_CONFIG_HOME point at a temp dir (config.Load/Save, books,
 // accounts), and $EDITOR is a no-op. Rendering is plain ASCII colour
@@ -40,6 +52,14 @@ func TestMain(m *testing.M) {
 	tmp, err := os.MkdirTemp("", "lumi-ui-test-")
 	if err != nil {
 		panic(err)
+	}
+	pinnedToday.Store("")
+	realToday := opsToday
+	opsToday = func() string {
+		if s := pinnedToday.Load().(string); s != "" {
+			return s
+		}
+		return realToday()
 	}
 	os.Setenv("HOME", tmp)
 	os.Setenv("XDG_CONFIG_HOME", filepath.Join(tmp, ".config"))

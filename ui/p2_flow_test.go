@@ -47,10 +47,10 @@ func flowBook(t *testing.T, w, h int) (Model, *p2Fake, string) {
 		"\n## Comentários\n\n> [!comment] @ana · 2026-12-07 21:02 ^c1\n> Movi para Revisão.\n\n> [!comment] @bia · 2026-12-07 21:20 · re ^c1 ^c2\n> Vi, obrigado.\n")
 	issue(4, "Token", "rejected", "", "")
 	issue(5, "Logout", "done", "", "")
-	oldToday, oldNow := opsToday, p2Now
-	opsToday = func() string { return "2026-12-08" }
+	pinOpsToday(t, "2026-12-08")
+	oldNow := p2Now
 	p2Now = func() time.Time { return time.Date(2026, 12, 8, 10, 0, 0, 0, time.Local) }
-	t.Cleanup(func() { opsToday, p2Now = oldToday, oldNow })
+	t.Cleanup(func() { p2Now = oldNow })
 	f := p2NewFake(t, dir)
 	f.statuses, f.now = flowRegistry(), "2026-12-08T10:00:00-03:00"
 	m := newTreeModel(t, dir)

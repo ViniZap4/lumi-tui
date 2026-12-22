@@ -97,9 +97,7 @@ func kmSetupP2(t *testing.T, m Model, root string) Model {
 		mustWrite(t, p, strings.Replace(string(b), "---\nlumi: issue\n", "---\nlumi: issue\ncycle: \"Ciclos/S5.md\"\n", 1))
 	}
 	p2NewFake(t, root)
-	oldToday := opsToday
-	opsToday = func() string { return "2026-12-06" }
-	t.Cleanup(func() { opsToday = oldToday })
+	pinOpsToday(t, "2026-12-06")
 	return m
 }
 

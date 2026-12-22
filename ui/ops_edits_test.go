@@ -7,9 +7,7 @@ import (
 )
 
 func TestPlanTaskToggleCanonical(t *testing.T) {
-	old := opsToday
-	opsToday = func() string { return "2026-12-01" }
-	defer func() { opsToday = old }()
+	pinOpsToday(t, "2026-12-01")
 
 	body := "# x\n\n- [ ] one\n- [ ] one\n> - [ ] quoted\n"
 	// the second of two identical lines: addressed by occurrence

@@ -17,13 +17,13 @@ func projViewModel(t testing.TB) (Model, string) {
 	dir := projectVault(t)
 	os.MkdirAll(filepath.Join(dir, "milestones"), 0o755)
 	mustWrite(t, filepath.Join(dir, "milestones", "Beta.md"), "---\nlumi: milestone\ntitle: Beta\ndue: 2026-12-10\n---\n# Beta\n")
-	oldToday, oldNow := opsToday, startNow
-	opsToday = func() string { return "2026-12-02" }
+	pinOpsToday(t, "2026-12-02")
+	oldNow := startNow
 	startNow = func() time.Time { return time.Date(2026, 12, 2, 9, 0, 0, 0, time.Local) }
 	oldClip := projClipboard
 	var clip string
 	projClipboard = func(s string) error { clip = s; return nil }
-	t.Cleanup(func() { opsToday, startNow, projClipboard = oldToday, oldNow, oldClip; _ = clip })
+	t.Cleanup(func() { startNow, projClipboard = oldNow, oldClip; _ = clip })
 	m := newTreeModel(t, dir)
 	m.width, m.height = 100, 30
 	m.cfg.ReduceMotion = true

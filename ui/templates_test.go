@@ -20,10 +20,10 @@ func tplVault(t *testing.T) string {
 	mustWrite(t, filepath.Join(dir, "Modelos", "Mapa.canvas"), `{"nodes":[],"edges":[]}`)
 	mustWrite(t, filepath.Join(dir, ".lumi", "book.yaml"), "rules:\n  - folder: Atas\n    name: \"{{date:YYYY-MM-DD}} {{title}}\"\n  - folder: Inbox\n    promote_target: true\n")
 	mustWrite(t, filepath.Join(dir, "tasks.md"), "---\ntitle: Tasks\n---\n\n# Tasks\n\n- [ ] Comprar café 📅 2026-12-04\n  - detalhe\n- [ ] Outra\n")
-	oldNow, oldToday := rulesNow, opsToday
+	oldNow := rulesNow
 	rulesNow = func() time.Time { return time.Date(2026, 12, 2, 9, 30, 0, 0, time.Local) }
-	opsToday = func() string { return "2026-12-02" }
-	t.Cleanup(func() { rulesNow, opsToday = oldNow, oldToday })
+	pinOpsToday(t, "2026-12-02")
+	t.Cleanup(func() { rulesNow = oldNow })
 	return dir
 }
 

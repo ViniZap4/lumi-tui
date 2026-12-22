@@ -12,9 +12,7 @@ import (
 func TestRecurrenceEditorInEditor(t *testing.T) {
 	dir := notesVault(t)
 	mustWrite(t, filepath.Join(dir, "rec.md"), "---\ntitle: Rec\n---\n\n- [ ] regar\n- [ ] pagar 📅 2026-12-20\n")
-	oldToday := opsToday
-	opsToday = func() string { return "2026-12-10" }
-	t.Cleanup(func() { opsToday = oldToday })
+	pinOpsToday(t, "2026-12-10")
 	m := newTreeModel(t, dir)
 	m.width, m.height = 100, 34
 	m = openNamed(t, m, "Rec")
