@@ -270,8 +270,18 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case autosaveMsg:
 		if m.ws != nil {
 			if b, ok := m.ws.bufs[msg.path]; ok && b.editSeq == msg.seq && b.dirty() {
+				if m.typingHeader(b) {
+					return m, m.autosaveTick(b)
+				}
 				return m, m.saveBuffer(b)
 			}
+		}
+		return m, nil
+
+	case headPropsMsg:
+		m.headAsking = false
+		if msg.schema != nil {
+			m.headProps = msg.schema
 		}
 		return m, nil
 

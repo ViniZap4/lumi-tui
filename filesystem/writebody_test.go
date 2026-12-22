@@ -3,6 +3,7 @@ package filesystem
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -40,6 +41,64 @@ func TestWriteBodyPlain(t *testing.T) {
 	WriteBody(p, "# hi\nação", true, time.Now())
 	got, _ := os.ReadFile(p)
 	if string(got) != "# hi\nação\n" {
+		t.Fatalf("%q", got)
+	}
+}
+
+func TestTypedHead(t *testing.T) {
+	for text, want := range map[string]string{
+		"---\ntitle: a\n---\n\num ":        "---\ntitle: a\n---\n\n",
+		"---\ntitle: a\n---":               "---\ntitle: a\n---",
+		"---\n\nprosa\n\n---\nfim":         "",
+		"---\n---\num":                     "",
+		"---\n# so um comentario\n---\num": "",
+		"---\n{}\n---\num":                 "",
+		"---\n- a\n---\num":                "",
+		"---\na: 1\na: 2\n---\num":         "",
+		"---\ntitle: a\num":                "",
+		"\n---\ntitle: a\n---\num":         "",
+		"--- \ntitle: a\n---\t\n\num":      "---\ntitle: a\n---\n\n",
+		"--- a\ntitle: a\n---\num":         "",
+	} {
+		head, body, ok := TypedHead(text)
+		if head != want || head+body != strings.NewReplacer("--- \n", "---\n", "---\t\n", "---\n").Replace(text) || ok != (want != "") {
+			t.Errorf("%q: %q, %q, %v", text, head, body, ok)
+		}
+	}
+}
+
+// A body that opens with a rule stays a body, with one blank line before it
+// however often it is written.
+func TestARuleAtTheTopIsNotAHeader(t *testing.T) {
+	for _, body := range []string{"---\nObs: um\n---\n\ndois", "--- \nObs: um\n---\n\ndois", "---\nObs: um\n---\t\n\ndois"} {
+		p := filepath.Join(t.TempDir(), "n.md")
+		if err := os.WriteFile(p, []byte("x\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		for range 3 {
+			if err := WriteBody(p, body, true, time.Now()); err != nil {
+				t.Fatal(err)
+			}
+			got, _ := os.ReadFile(p)
+			head, back, err := ReadRaw(p)
+			if string(got) != "\n"+body+"\n" || head != "" || back != body || err != nil || string(MarkdownBytes(nil, body)) != string(got) {
+				t.Fatalf("%q: head %q, body %q, %v", got, head, back, err)
+			}
+		}
+	}
+}
+
+// A file whose header only Lumi.app reads (`--- `) keeps it there.
+func TestALooseHeaderIsKept(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "n.md")
+	const head = "--- \ntitle: a\n---\n\n"
+	if err := os.WriteFile(p, []byte(head+"um\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteBody(p, head+"dois", true, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(p); string(got) != head+"dois\n" {
 		t.Fatalf("%q", got)
 	}
 }

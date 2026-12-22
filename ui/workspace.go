@@ -492,6 +492,10 @@ type autosaveMsg struct {
 // changed records an edit and returns the autosave tick.
 func (m *Model) changed(b *noteBuffer) tea.Cmd {
 	b.editSeq++
+	return tea.Batch(m.askHeadProps(b), m.autosaveTick(b))
+}
+
+func (m *Model) autosaveTick(b *noteBuffer) tea.Cmd {
 	cfg := m.noteCfg()
 	if !cfg.Autosave {
 		return nil
@@ -518,7 +522,7 @@ func (m *Model) saveBuffer(b *noteBuffer) tea.Cmd {
 	if b.isCanvas {
 		return m.saveCanvas(b, body)
 	}
-	_, disk, err := filesystem.ReadRaw(b.path)
+	head, disk, err := filesystem.ReadRaw(b.path)
 	if err != nil && !os.IsNotExist(err) {
 		b.saveErr = err.Error()
 		return m.showToast(i18n.T(i18n.CoreSaveErr, err.Error()), ToastError, 4*time.Second)
@@ -528,6 +532,14 @@ func (m *Model) saveBuffer(b *noteBuffer) tea.Cmd {
 		var merged bool
 		if body, merged, notice = m.mergeDisk(b, body, disk); !merged {
 			return notice
+		}
+	}
+	if head == "" {
+		if h, rest, ok := m.typedHead(b, body); ok {
+			return tea.Batch(notice, m.takeHeader(b, h, rest))
+		}
+		if m.staysText(b, body) {
+			notice = tea.Batch(notice, m.showToast(i18n.T(i18n.CoreHeaderText), ToastInfo, 5*time.Second))
 		}
 	}
 	saved := strings.TrimSpace(body) // as ReadRaw gives it back

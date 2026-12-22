@@ -54,6 +54,8 @@ const (
 	CoreFlushLost           Key = "core.flush_lost"
 	CoreFlushBefore         Key = "core.flush_before"
 	CoreFlushConflict       Key = "core.flush_conflict"
+	CoreHeaderTaken         Key = "core.header_taken"
+	CoreHeaderText          Key = "core.header_text"
 	CoreRecovered           Key = "core.recovered"
 	CoreUndoRestarts        Key = "core.undo_restarts"
 	CoreLeaveUnsavedQ       Key = "core.leave_unsaved_q"
@@ -200,6 +202,8 @@ func init() {
 		CoreFlushRecovered:      {"%s não pôde ser salva; o texto ficou em %s", "%s could not be saved; its text is in %s"},
 		CoreFlushBefore:         {"%s: o lumi parou com um erro; a versão de antes ficou em %s", "%s: lumi stopped with an error; the version from before is in %s"},
 		CoreFlushConflict:       {"%s: conflito ao salvar; sua versão ficou em %s", "%s: conflict while saving; your version is in %s"},
+		CoreHeaderTaken:         {"o cabeçalho saiu do texto: agora são as propriedades da nota", "the header left the text: it is now the note's properties"},
+		CoreHeaderText:          {"o bloco entre --- ficou como texto: nenhuma chave dele é conhecida (title, tags, datas ou uma propriedade do livro)", "the block between --- stays as text: none of its keys is known (title, tags, dates or a property of the book)"},
 		CoreFlushLost:           {"%s não pôde ser salva, nem o texto guardado à parte: %v", "%s could not be saved, nor its text kept elsewhere: %v"},
 		CoreUndoRestarts:        {"a nota mudou fora do editor — desfazer recomeça aqui", "the note changed outside the editor — undo starts again here"},
 		CoreLeaveUnsavedQ:       {"não foi possível salvar %s — sair mesmo assim?", "could not save %s — leave anyway?"},

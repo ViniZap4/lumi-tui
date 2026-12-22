@@ -153,12 +153,13 @@ func valueNode(v any) *yaml.Node {
 // returns them) between `---` fences, a blank line, then the body with
 // one trailing newline. An empty fm gives the bare body.
 func MarkdownBytes(fm []byte, body string) []byte {
-	var buf bytes.Buffer
-	if len(fm) > 0 {
-		buf.WriteString("---\n")
-		buf.Write(bytes.TrimRight(fm, "\n"))
-		buf.WriteString("\n---\n\n")
+	if len(fm) == 0 {
+		return []byte(plainText(body))
 	}
+	var buf bytes.Buffer
+	buf.WriteString("---\n")
+	buf.Write(bytes.TrimRight(fm, "\n"))
+	buf.WriteString("\n---\n\n")
 	buf.WriteString(strings.TrimRight(body, "\n"))
 	buf.WriteByte('\n')
 	return buf.Bytes()

@@ -515,12 +515,73 @@ func WriteBody(path, body string, bump bool, now time.Time) error {
 	return writeHeadBody(path, "", head, body)
 }
 
+// WriteHead writes the note file of head and body, both typed by hand.
+func WriteHead(path, head, body string) error { return writeHeadBody(path, "", head, body) }
+
+// TypedHead splits a text that opens with a header: what is between its fences
+// is a YAML mapping with something in it. Anything else there is text with
+// rules, even if it stands at the top. The fences may have blanks after them;
+// head has them without.
+func TypedHead(text string) (head, body string, ok bool) {
+	fixed, ok := trimFences(text)
+	if !ok {
+		return "", text, false
+	}
+	y, _, _ := splitFrontmatter([]byte(fixed))
+	if r, err := headerRoot(string(y)); err != nil || r == nil {
+		return "", text, false
+	}
+	head, b := splitHead([]byte(fixed))
+	return head, string(b), true
+}
+
+// trimFences reports a block between two fences at the top of text, and is text
+// without the blanks after them. LFM §2.2 wants a bare `---`, but Lumi.app and
+// parts of the web client also take `--- ` as a fence.
+func trimFences(text string) (string, bool) {
+	if !strings.HasPrefix(text, frontmatterFence) {
+		return text, false
+	}
+	lines := strings.SplitAfter(text, "\n")
+	fence := func(l string) bool { return strings.TrimRight(l, " \t\r\n") == frontmatterFence }
+	if !fence(lines[0]) {
+		return text, false
+	}
+	for i := 1; i < len(lines); i++ {
+		if fence(lines[i]) {
+			for _, j := range []int{0, i} {
+				lines[j] = frontmatterFence + strings.TrimLeft(lines[j][len(frontmatterFence):], " \t")
+			}
+			return strings.Join(lines, ""), true
+		}
+	}
+	return text, false
+}
+
+// looseHead: only the programs that allow blanks after a fence read a header at
+// the top of text.
+func looseHead(text string) bool {
+	_, block := trimFences(text)
+	_, _, exact := splitFrontmatter([]byte(text))
+	return block && !exact
+}
+
+// plainText is the file of a note without a header. A body that opens with a
+// `---` rule gets a blank line first, so that what follows is not read as one.
+func plainText(body string) string {
+	out := strings.TrimRight(body, "\n") + "\n"
+	if _, ok := trimFences(out); ok {
+		return "\n" + out
+	}
+	return out
+}
+
 // joinBody is the note file of head and body. The blank lines after the
 // closing fence are head's (splitHead), so the ones body starts with (a
 // server text may) are not added to them on every write.
 func joinBody(head, body string) string {
 	if head == "" {
-		return strings.TrimRight(body, "\n") + "\n"
+		return plainText(body)
 	}
 	if !strings.HasSuffix(head, "\n") {
 		head += "\n"
@@ -536,6 +597,12 @@ func joinBody(head, body string) string {
 // the file like.
 func writeHeadBody(path, like, head, body string) error {
 	out := joinBody(head, body)
+	if head == "" && looseHead(body) {
+		// A block that Lumi.app reads as this file's header stays one there.
+		if data, err := os.ReadFile(path); err == nil && looseHead(string(data)) {
+			out = strings.TrimPrefix(out, "\n")
+		}
+	}
 	perm := os.FileMode(0o644)
 	if info, err := os.Stat(path); err == nil {
 		perm = info.Mode().Perm()

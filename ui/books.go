@@ -58,6 +58,7 @@ func (m Model) onBooksChanged() (tea.Model, tea.Cmd) {
 	if ok && v.SettingsGen != m.lastSettingsGen {
 		// The book settings changed (property schema): project screens re-read them.
 		m.lastSettingsGen = v.SettingsGen
+		m.headAsked = m.headAsking
 		cmds = append(cmds, m.p2RefreshCmd(true, false, false))
 	}
 	if ok && v.MirrorGen != m.lastMirrorGen {

@@ -253,6 +253,9 @@ func DownloadNote(ctx context.Context, client *account.Client, vaultID string, n
 		return "", false, fmt.Errorf("fetch %s: %w", note.ID, err)
 	}
 	data := []byte(content.Body)
+	if !filesystem.IsCanvas(dest) {
+		data = filesystem.MarkdownBytes(nil, content.Body)
+	}
 	if len(content.Frontmatter) > 0 && !filesystem.IsCanvas(dest) {
 		// The server's frontmatter goes on disk with the body (a board's
 		// `kanban-plugin`, `lumi-view`, dates...), like the feed mirror. A

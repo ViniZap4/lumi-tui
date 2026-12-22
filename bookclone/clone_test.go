@@ -2,6 +2,7 @@ package bookclone
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -318,5 +319,39 @@ func TestCloneLeavesLinksOutOfTheFolder(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(root, "sub", "world.md")); err != nil {
 		t.Fatal("the other notes go on")
+	}
+}
+
+// A note without a header whose text opens with what looks like one: on disk it
+// is still text, byte for byte in a canvas.
+func TestCloneKeepsABlockAtTheTopAsText(t *testing.T) {
+	homeEnv(t)
+	const block, canvas = "---\ntags: x\n---\n\ntexto\n", "{}"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/vaults":
+			_, _ = w.Write([]byte(`{"vaults":[{"id":"` + vaultID + `","slug":"test","name":"Test","created_by":"u1","created_at":""}]}`))
+		case "/api/vaults/" + vaultID + "/notes":
+			_, _ = w.Write([]byte(`{"notes":[{"id":"n1","path":"a.md","title":"a"},{"id":"n2","path":"b.canvas","title":"b","kind":"canvas"}]}`))
+		case "/api/vaults/" + vaultID + "/notes/n1/content":
+			_ = json.NewEncoder(w).Encode(map[string]string{"id": "n1", "path": "a.md", "body": block})
+		case "/api/vaults/" + vaultID + "/notes/n2/content":
+			_ = json.NewEncoder(w).Encode(map[string]string{"id": "n2", "path": "b.canvas", "body": canvas})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	dest := filepath.Join(t.TempDir(), "x")
+	if _, err := Run(context.Background(), Options{Client: client(t, srv.URL, "tok"), Server: srv.URL, VaultID: vaultID, Path: dest}); err != nil {
+		t.Fatal(err)
+	}
+	head, body, err := filesystem.ReadRaw(filepath.Join(dest, "a.md"))
+	if err != nil || head != "" || !strings.Contains(body, "tags: x") {
+		t.Fatalf("header %q, text %q, %v", head, body, err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dest, "b.canvas")); string(b) != canvas {
+		t.Fatalf("canvas %q", b)
 	}
 }
