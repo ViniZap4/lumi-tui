@@ -483,14 +483,8 @@ func ReadRaw(path string) (head, body string, err error) {
 	if err != nil {
 		return "", "", err
 	}
-	head, body = SplitRaw(data)
-	return head, body, nil
-}
-
-// SplitRaw is ReadRaw for the bytes of a file.
-func SplitRaw(data []byte) (head, body string) {
 	h, b := splitHead(data)
-	return h, string(bytes.TrimSpace(b))
+	return h, string(bytes.TrimSpace(b)), nil
 }
 
 // splitHead splits data into the verbatim frontmatter head (fences and

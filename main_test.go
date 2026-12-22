@@ -10,38 +10,68 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/vinizap/lumi/tui-client/ui"
 )
 
 // hangup is a program whose terminal closes as soon as it starts.
 type hangup struct{ t *testing.T }
 
-func (h hangup) Init() tea.Cmd {
-	return func() tea.Msg {
-		p, err := os.FindProcess(os.Getpid())
-		if err == nil {
-			err = p.Signal(syscall.SIGHUP)
-		}
-		if err != nil {
-			h.t.Error(err)
-			return tea.Quit()
-		}
-		return nil
-	}
-}
+func (h hangup) Init() tea.Cmd                       { return func() tea.Msg { hangUp(h.t); return nil } }
 func (h hangup) Update(tea.Msg) (tea.Model, tea.Cmd) { return h, nil }
 func (h hangup) View() string                        { return "" }
 
-// The terminal window closing ends the program in an orderly way: main goes on
-// and saves what is open.
-func TestTheTerminalClosingQuits(t *testing.T) {
+func hangUp(t *testing.T) {
+	p, err := os.FindProcess(os.Getpid())
+	if err == nil {
+		err = p.Signal(syscall.SIGHUP)
+	}
+	if err != nil {
+		t.Error(err)
+	}
+}
+
+// The terminal window closing ends the program in an orderly way, and a second
+// signal does not stop main from saving what is open.
+func TestTheTerminalClosingKeepsTheEdits(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("no SIGHUP; closing the console is a SIGTERM")
 	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
+	dir := t.TempDir()
+	file := filepath.Join(dir, "um.md")
+	if err := os.WriteFile(file, []byte("corpo\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	model := ui.NewModelWithInitialNote(dir, file)
+	var tm tea.Model = model
+	tm, _ = tm.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	for _, k := range []string{"i", "A", "m", "e", "u"} {
+		tm, _ = tm.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(k)})
+	}
+
+	h := watchHangups()
 	p := tea.NewProgram(hangup{t}, tea.WithInput(nil), tea.WithOutput(io.Discard))
 	stuck := time.AfterFunc(10*time.Second, p.Kill)
 	defer stuck.Stop()
-	if m, err := runUI(p); err != nil || m == nil {
+	if m, err := h.run(p); err != nil || m == nil {
 		t.Fatalf("%v, %v", m, err)
+	}
+	hangUp(t)
+	for seen, end := 0, time.Now().Add(10*time.Second); seen < 2; time.Sleep(time.Millisecond) {
+		h.mu.Lock()
+		seen = h.seen
+		h.mu.Unlock()
+		if time.Now().After(end) {
+			t.Fatal("the second signal did not come")
+		}
+	}
+	model.Edits().Flush(io.Discard, false)
+	if b, err := os.ReadFile(file); err != nil || string(b) != "corpomeu\n" {
+		t.Fatalf("%q, %v", b, err)
 	}
 }
 

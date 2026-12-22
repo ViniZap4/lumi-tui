@@ -31,6 +31,18 @@ func editedOne(t *testing.T) (Model, string) {
 	return typeText(t, m, " meu"), filepath.Join(dir, "one.md")
 }
 
+// namedFile is the file at the end of the only line of out.
+func namedFile(t *testing.T, out string) string {
+	t.Helper()
+	i := strings.Index(out, string(filepath.Separator))
+	if i < 0 || strings.Count(out, "\n") != 1 {
+		t.Fatalf("no file named: %q", out)
+	}
+	f := strings.TrimSpace(out[i:])
+	t.Cleanup(func() { os.Remove(f) })
+	return f
+}
+
 // After a panic there is no model; the edits still reach the disk.
 func TestEditsSurviveAPanic(t *testing.T) {
 	m, file := editedOne(t)
@@ -40,9 +52,13 @@ func TestEditsSurviveAPanic(t *testing.T) {
 		t.Fatalf("no panic: %v, %v", final, err)
 	}
 	var out bytes.Buffer
-	m.Edits().Flush(&out)
-	if got := readFile(t, file); !strings.Contains(got, " meu") || out.Len() != 0 {
+	before := readFile(t, file)
+	m.Edits().Flush(&out, true)
+	if got := readFile(t, file); !strings.Contains(got, " meu") {
 		t.Fatalf("%s\n%s", got, out.String())
+	}
+	if kept := namedFile(t, out.String()); readFile(t, kept) != before {
+		t.Fatalf("kept %s", readFile(t, kept))
 	}
 }
 
@@ -56,8 +72,8 @@ func TestEditsThatCannotBeFlushedAreKept(t *testing.T) {
 		t.Fatal(err)
 	}
 	var out bytes.Buffer
-	m.Edits().Flush(&out)
-	kept, err := filepath.Glob(filepath.Join(os.Getenv("HOME"), ".config", "lumi", "state", "recovered", "*-one.md"))
+	m.Edits().Flush(&out, false)
+	kept, err := filepath.Glob(filepath.Join(os.Getenv("HOME"), ".config", "lumi", "state", "recovered", "local", "*", "*-one.md"))
 	if err != nil || len(kept) != 1 {
 		t.Fatalf("%v, %v\n%s", kept, err, out.String())
 	}
@@ -70,28 +86,38 @@ func TestEditsThatCannotBeFlushedAreKept(t *testing.T) {
 	}
 }
 
-// A header typed in the text of a note without one becomes the note's header.
-func TestHeaderTypedByHand(t *testing.T) {
-	dir := notesVault(t)
-	file := filepath.Join(dir, "plano.md")
-	mustWrite(t, file, "corpo\n")
-	m := keys(t, openNamed(t, newTreeModel(t, dir), "Plano"), "i")
-	b := m.ws.focus.buf
-	b.eng.SetText("---\ntitle: Meu\n---\n\ncorpo\nfim")
-	at := b.eng.Cursor()
-	at.Line, at.Col = 5, 1
-	b.eng.SetCursor(at)
-	m = autosaved(m)
-	if at = b.eng.Cursor(); b.eng.Text() != "corpo\nfim" || at.Line != 1 || at.Col != 1 || b.dirty() || b.note.Title != "Meu" {
-		t.Fatalf("%q at %v, title %q", b.eng.Text(), at, b.note.Title)
+// A panic halfway through a change can leave the buffer with less than there
+// was: what the file had is not lost with it.
+func TestAPanicWithAnEmptiedBuffer(t *testing.T) {
+	m, file := editedOne(t)
+	before := readFile(t, file)
+	m.ws.focus.buf.eng.SetText("")
+	var out bytes.Buffer
+	m.Edits().Flush(&out, true)
+	if kept := namedFile(t, out.String()); readFile(t, kept) != before {
+		t.Fatalf("kept %q", readFile(t, kept))
 	}
-	m = keys(t, m, "A")
-	m = autosaved(keys(t, typeText(t, m, " novo"), "esc"))
-	if got := readFile(t, file); got != "---\ntitle: Meu\n---\n\ncorpo\nfim novo\n" || len(conflictCopies(t, dir)) != 0 {
-		t.Fatalf("copies %v\n%s", conflictCopies(t, dir), got)
+}
+
+func TestAConflictWhileFlushingIsNamed(t *testing.T) {
+	m, file := editedOne(t)
+	theirs := strings.Replace(readFile(t, file), "example.com).", "example.com). deles", 1)
+	mustWrite(t, file, theirs)
+	var out bytes.Buffer
+	m.Edits().Flush(&out, false)
+	if kept := namedFile(t, out.String()); !strings.Contains(readFile(t, kept), " meu") || filepath.Dir(kept) != filepath.Dir(file) || readFile(t, file) != theirs {
+		t.Fatal(out.String())
 	}
-	autosaved(keys(t, m, "u", "u", "u"))
-	if got := readFile(t, file); strings.Count(got, "title:") != 1 {
-		t.Fatal(got)
+}
+
+// The book went to another account while a note of the first was open: its text
+// is still the first one's.
+func TestAnOpenNoteStaysWithItsAccount(t *testing.T) {
+	m, _ := editedOne(t)
+	was := *m.ws.focus.buf.owner
+	m.activeBookID = "de-outra-conta"
+	m = typeText(t, m, "x")
+	if got := *m.ws.focus.buf.owner; got != was || got == m.noteKey(got.Note) {
+		t.Fatalf("%+v, was %+v", got, was)
 	}
 }

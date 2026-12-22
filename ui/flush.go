@@ -5,10 +5,9 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
 
-	"github.com/vinizap/lumi/tui-client/account"
 	"github.com/vinizap/lumi/tui-client/i18n"
+	"github.com/vinizap/lumi/tui-client/notestate"
 )
 
 // Edits is the open notes of a Model and of every one that comes from it.
@@ -18,22 +17,55 @@ type Edits struct{ ws *workspace }
 // Edits is what main saves when the program ends.
 func (m Model) Edits() *Edits { return m.edits }
 
-// Flush saves every unsaved edit, whatever ended the program. The push happens
-// on the next sync. A text that cannot go to its note goes to a file only the
-// user can read, out of the book, that stderr names.
-func (e *Edits) Flush(stderr io.Writer) {
-	if e == nil || e.ws == nil {
+// follow runs after every update: the workspace may be another, and a note
+// just opened belongs to the account the book has now.
+func (e *Edits) follow(m *Model) {
+	if e.ws = m.ws; e.ws == nil {
 		return
 	}
 	for _, b := range e.ws.bufs {
-		if !b.dirty() || e.save(b) {
+		if b.owner == nil {
+			k := m.noteKey(m.relOf(b.path))
+			b.owner, b.ownerGen = &k, notestate.Gen()
+		}
+	}
+}
+
+// Flush saves every unsaved edit, whatever ended the program. The push happens
+// on the next sync. A text that cannot go to its note is kept in a file only
+// the user can read, out of the book (notestate.Recover). stderr names those
+// files and the conflict copies. crashed: the program panicked, maybe halfway
+// through a change, so what the note's file has now is kept too.
+func (e *Edits) Flush(stderr io.Writer, crashed bool) {
+	if e == nil || e.ws == nil {
+		return
+	}
+	say := func(k i18n.Key, args ...any) { fmt.Fprintln(stderr, i18n.T(k, args...)) }
+	for _, b := range e.ws.bufs {
+		if !b.dirty() {
 			continue
 		}
-		name := filepath.Base(b.path)
-		if f, err := recoverText(name, b.eng.Text()); err != nil {
-			fmt.Fprintln(stderr, i18n.T(i18n.CoreFlushLost, name, err))
+		name, safe := filepath.Base(b.path), true
+		if crashed {
+			data, err := os.ReadFile(b.path)
+			if err == nil {
+				var f string
+				if f, err = b.keep(string(data)); err == nil {
+					say(i18n.CoreFlushBefore, name, f)
+				}
+			}
+			safe = err == nil || os.IsNotExist(err) // else the file stays as it is
+		}
+		if safe && e.save(b) {
+			if b.copied != "" {
+				say(i18n.CoreFlushConflict, name, b.copied)
+			}
+			continue
+		}
+		if f, err := b.keep(b.eng.Text()); err != nil {
+			say(i18n.CoreFlushLost, name, err)
 		} else {
-			fmt.Fprintln(stderr, i18n.T(i18n.CoreFlushRecovered, name, f))
+			say(i18n.CoreFlushRecovered, name, f)
 		}
 	}
 }
@@ -46,39 +78,17 @@ func (e *Edits) save(b *noteBuffer) (ok bool) {
 			ok = false
 		}
 	}()
+	b.copied = ""
 	m := Model{ws: e.ws} // no bookMgr: no push while exiting
 	m.saveBuffer(b)
 	return !b.dirty()
 }
 
-// recoverText writes text next to lumi's state (~/.config/lumi/state).
-func recoverText(name, text string) (path string, err error) {
-	dir, err := account.Dir()
-	if err != nil {
-		return "", err
+// keep writes text to a recovery file of b's note.
+func (b *noteBuffer) keep(text string) (string, error) {
+	k := notestate.Key{Book: filepath.Dir(b.path), Note: filepath.Base(b.path)}
+	if b.owner != nil {
+		k = *b.owner
 	}
-	dir = filepath.Join(dir, "state", "recovered")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return "", err
-	}
-	if len(name) > 100 { // room for the rest of the file name
-		name = strings.ToValidUTF8(name[len(name)-100:], "")
-	}
-	name = strings.ReplaceAll(name, "*", "_")
-	f, err := os.CreateTemp(dir, saveNow().Format("2006-01-02-150405")+"-*-"+name) // 0600
-	if err != nil {
-		return "", err
-	}
-	_, err = f.WriteString(text)
-	if serr := f.Sync(); err == nil {
-		err = serr
-	}
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	if err != nil {
-		os.Remove(f.Name())
-		return "", err
-	}
-	return f.Name(), nil
+	return notestate.Recover(k, b.ownerGen, text, saveNow())
 }

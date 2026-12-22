@@ -52,7 +52,8 @@ const (
 	CoreServerMerged        Key = "core.server_merged"
 	CoreFlushRecovered      Key = "core.flush_recovered"
 	CoreFlushLost           Key = "core.flush_lost"
-	CoreHeaderTaken         Key = "core.header_taken"
+	CoreFlushBefore         Key = "core.flush_before"
+	CoreFlushConflict       Key = "core.flush_conflict"
 	CoreUndoRestarts        Key = "core.undo_restarts"
 	CoreLeaveUnsavedQ       Key = "core.leave_unsaved_q"
 	CoreLeaveUnsavedHint    Key = "core.leave_unsaved_hint"
@@ -196,8 +197,9 @@ func init() {
 		CoreSaveErr:             {"salvar: %s", "save: %s"},
 		CoreServerMerged:        {"nota mudou no servidor — edições combinadas; desfazer recomeça aqui", "note changed on the server — edits merged; undo starts again here"},
 		CoreFlushRecovered:      {"%s não pôde ser salva; o texto ficou em %s", "%s could not be saved; its text is in %s"},
+		CoreFlushBefore:         {"%s: o lumi parou com um erro; a versão de antes ficou em %s", "%s: lumi stopped with an error; the version from before is in %s"},
+		CoreFlushConflict:       {"%s: conflito ao salvar; sua versão ficou em %s", "%s: conflict while saving; your version is in %s"},
 		CoreFlushLost:           {"%s não pôde ser salva, nem o texto guardado à parte: %v", "%s could not be saved, nor its text kept elsewhere: %v"},
-		CoreHeaderTaken:         {"o cabeçalho saiu do texto: agora são as propriedades da nota", "the header left the text: it is now the note's properties"},
 		CoreUndoRestarts:        {"a nota mudou fora do editor — desfazer recomeça aqui", "the note changed outside the editor — undo starts again here"},
 		CoreLeaveUnsavedQ:       {"não foi possível salvar %s — sair mesmo assim?", "could not save %s — leave anyway?"},
 		CoreLeaveUnsavedHint:    {"y sair · n voltar", "y leave · n go back"},

@@ -630,7 +630,7 @@ func TestEscapeSequenceSettingAndFlushOnExit(t *testing.T) {
 	if !strings.HasPrefix(m.ws.focus.buf.eng.Text(), "x# two") {
 		t.Fatalf("text %q", m.ws.focus.buf.eng.Text())
 	}
-	m.Edits().Flush(io.Discard)
+	m.Edits().Flush(io.Discard, false)
 	data, _ := os.ReadFile(filepath.Join(dir, "two.md"))
 	if !strings.Contains(string(data), "\nx# two\n") {
 		t.Fatalf("Flush did not save:\n%s", data)

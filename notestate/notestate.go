@@ -6,6 +6,10 @@
 //	<UserCacheDir>/lumi/drafts/<account>/<book>/<note>.json   the draft
 //	<UserCacheDir>/lumi/seen/<account>/<book>/<note>.json     the marker
 //
+// and, next to lumi's state, the texts the editor could not save:
+//
+//	~/.config/lumi/state/recovered/<account | local>/<book>/<date>-<note>
+//
 // Each segment is a hash ((server, username) for the account), files
 // are 0600 and folders 0700. Nothing here is synced; signing out wipes
 // the account's folders and a revoked book loses its own (LGPD).
@@ -42,8 +46,9 @@ var (
 )
 
 const (
-	drafts = "drafts"
-	seen   = "seen"
+	drafts    = "drafts"
+	seen      = "seen"
+	recovered = "recovered"
 )
 
 func hash(s string) string {
@@ -52,6 +57,9 @@ func hash(s string) string {
 }
 
 func accountDir(kind, server, account string) string {
+	if kind == recovered {
+		return recoveredDir(server, account)
+	}
 	base, err := CacheDir()
 	if err != nil || base == "" {
 		return ""
@@ -162,6 +170,10 @@ func Gen() int {
 func WipedSince(k Key, gen int) bool {
 	mu.Lock()
 	defer mu.Unlock()
+	return wipedSince(k, gen)
+}
+
+func wipedSince(k Key, gen int) bool {
 	for _, w := range wipes[min(max(gen, 0), len(wipes)):] {
 		if w.Server == k.Server && w.Account == k.Account && (w.Book == "" || w.Book == k.Book) {
 			return true
@@ -170,12 +182,14 @@ func WipedSince(k Key, gen int) bool {
 	return false
 }
 
-// WipeAccount removes every draft and marker of an account (sign-out).
+// WipeAccount removes every draft, marker and recovered text of an account
+// (sign-out).
 func WipeAccount(server, account string) error {
 	return wipe(Key{Server: server, Account: account}, func(kind string) string { return accountDir(kind, server, account) })
 }
 
-// WipeBook removes a book's drafts and markers (vault.revoked).
+// WipeBook removes a book's drafts, markers and recovered texts
+// (vault.revoked).
 func WipeBook(server, account, book string) error {
 	return wipe(Key{Server: server, Account: account, Book: book}, func(kind string) string {
 		dir := accountDir(kind, server, account)
@@ -192,7 +206,7 @@ func wipe(k Key, dirOf func(kind string) string) error {
 	mem = map[string][]byte{}
 	wipes = append(wipes, k)
 	var errs []error
-	for _, kind := range []string{drafts, seen} {
+	for _, kind := range []string{drafts, seen, recovered} {
 		if dir := dirOf(kind); dir != "" {
 			errs = append(errs, os.RemoveAll(dir))
 		}

@@ -19,6 +19,7 @@ import (
 	"github.com/vinizap/lumi/tui-client/filesystem"
 	"github.com/vinizap/lumi/tui-client/i18n"
 	"github.com/vinizap/lumi/tui-client/kanban"
+	"github.com/vinizap/lumi/tui-client/notestate"
 	"github.com/vinizap/lumi/tui-client/vim"
 )
 
@@ -57,6 +58,12 @@ type noteBuffer struct {
 	meta    map[string]any
 	editSeq int // bumps on every change (autosave debounce)
 	saveErr string
+	// owner is whose note it was when it was opened, before wipe number
+	// ownerGen: where its text may be kept (flush.go). It does not follow the
+	// book to another account.
+	owner    *notestate.Key
+	ownerGen int
+	copied   string // the last conflict copy
 	// lastCanvas is the last valid parse (JSON may be invalid mid-edit).
 	lastCanvas *canvas.Canvas
 }
@@ -510,7 +517,7 @@ func (m *Model) saveBuffer(b *noteBuffer) tea.Cmd {
 	if b.isCanvas {
 		return m.saveCanvas(b, body)
 	}
-	head, disk, err := filesystem.ReadRaw(b.path)
+	_, disk, err := filesystem.ReadRaw(b.path)
 	if err != nil && !os.IsNotExist(err) {
 		b.saveErr = err.Error()
 		return m.showToast(i18n.T(i18n.CoreSaveErr, err.Error()), ToastError, 4*time.Second)
@@ -536,35 +543,12 @@ func (m *Model) saveBuffer(b *noteBuffer) tea.Cmd {
 		return m.showToast(i18n.T(i18n.CoreSaveErr, err.Error()), ToastError, 4*time.Second)
 	}
 	b.saveErr = ""
-	if head == "" {
-		if h, rest := filesystem.SplitRaw([]byte(body + "\n")); h != "" {
-			m.takeHeader(b, h, rest)
-			saved, body = rest, rest
-		}
-	}
 	b.savedBody, b.savedGen = saved, b.eng.Gen()
 	if b.note != nil {
 		b.note.Content = body
 	}
 	m.localEdit()
 	return notice
-}
-
-// takeHeader is for a header typed in the text of a note that had none: from
-// this save on the file has it as its header, so it leaves the text (each save
-// would add it again). Undo starts again, for the same reason.
-func (m *Model) takeHeader(b *noteBuffer, head, body string) {
-	at := b.eng.Cursor()
-	if at.Line -= strings.Count(head, "\n"); at.Line < 0 {
-		at = vim.Pos{}
-	}
-	b.eng.Replace(body)
-	b.eng.SetCursor(at)
-	b.meta = bufferMeta(head, body)
-	if n, err := filesystem.ReadNote(b.path); err == nil {
-		b.note = n
-	}
-	m.statusMsg = i18n.T(i18n.CoreHeaderTaken)
 }
 
 // mergeDisk brings disk, a version of the file that is not the one b was
@@ -596,7 +580,7 @@ func (m *Model) mergeDisk(b *noteBuffer, body, disk string) (text string, merged
 		return body, false, m.showToast(i18n.T(i18n.CoreConflictErr, err.Error()), ToastError, 5*time.Second)
 	}
 	b.eng.Replace(disk)
-	b.saveErr = ""
+	b.saveErr, b.copied = "", cp
 	b.savedBody, b.savedGen = disk, b.eng.Gen()
 	return disk, false, m.showToast(i18n.T(i18n.CoreConflictCopy, filepath.Base(cp)), ToastError, 6*time.Second)
 }

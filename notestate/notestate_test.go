@@ -3,7 +3,9 @@ package notestate
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 )
 
 func pin(t *testing.T) string {
@@ -11,7 +13,9 @@ func pin(t *testing.T) string {
 	dir := t.TempDir()
 	old := CacheDir
 	CacheDir = func() (string, error) { return dir, nil }
-	t.Cleanup(func() { CacheDir = old; mem = map[string][]byte{} })
+	oldRecovered := RecoveredDir
+	RecoveredDir = func() (string, error) { return filepath.Join(dir, "recovered"), nil }
+	t.Cleanup(func() { CacheDir, RecoveredDir = old, oldRecovered; mem = map[string][]byte{} })
 	mem = map[string][]byte{}
 	return dir
 }
@@ -89,4 +93,58 @@ func TestWipes(t *testing.T) {
 	if !WipedSince(other, g) || WipedSince(Key{Book: "b1", Note: "n.md"}, g) {
 		t.Fatal("WipedSince after WipeAccount (a local book is never another account's)")
 	}
+}
+
+// A recovered text goes with its account or its book, and with no other.
+func TestRecoveredTextsAreWiped(t *testing.T) {
+	pin(t)
+	now := time.Now()
+	exists := func(f string) bool { _, err := os.Stat(f); return err == nil }
+	files := map[string]string{}
+	for name, k := range map[string]Key{
+		"ana b1": {Server: "https://s", Account: "ana", Book: "b1", Note: "sub/n.md"},
+		"ana b2": {Server: "https://s", Account: "ana", Book: "b2", Note: "n.md"},
+		"bia b1": {Server: "https://s", Account: "bia", Book: "b1", Note: "n.md"},
+		"local":  {Book: "b1", Note: "n.md"},
+	} {
+		f, err := Recover(k, Gen(), "texto", now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if st, err := os.Stat(f); err != nil || st.Mode().Perm()&0o077 != 0 || !strings.HasSuffix(f, "-n.md") {
+			t.Fatalf("%s: %v %v", f, st, err)
+		}
+		files[name] = f
+	}
+	gone := func(names ...string) {
+		t.Helper()
+		for name, f := range files {
+			want := true
+			for _, n := range names {
+				want = want && n != name
+			}
+			if exists(f) != want {
+				t.Fatalf("%s: there %v", name, !want)
+			}
+		}
+	}
+	gen := Gen()
+	if err := WipeBook("https://s", "ana", "b1"); err != nil {
+		t.Fatal(err)
+	}
+	gone("ana b1")
+	// what was open when its access went is not kept any more
+	if f, err := Recover(Key{Server: "https://s", Account: "ana", Book: "b1", Note: "n.md"}, gen, "texto", now); err == nil {
+		t.Fatalf("kept in %s", f)
+	}
+	if err := WipeAccount("https://s", "ana"); err != nil {
+		t.Fatal(err)
+	}
+	gone("ana b1", "ana b2")
+	old := now.Add(-RecoveredFor - time.Hour)
+	if err := os.Chtimes(files["local"], old, old); err != nil {
+		t.Fatal(err)
+	}
+	SweepRecovered(now)
+	gone("ana b1", "ana b2", "local")
 }

@@ -3,11 +3,13 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -20,6 +22,7 @@ import (
 	"github.com/vinizap/lumi/tui-client/i18n"
 	"github.com/vinizap/lumi/tui-client/image"
 	"github.com/vinizap/lumi/tui-client/internal/opsreg"
+	"github.com/vinizap/lumi/tui-client/notestate"
 	"github.com/vinizap/lumi/tui-client/ui"
 	"github.com/vinizap/lumi/tui-client/vim"
 )
@@ -211,6 +214,8 @@ func main() {
 	acctSync := startAccountSync(ctx, mgr, accounts)
 	defer acctSync.stop()
 	installHomeServices(mgr)
+	go notestate.SweepRecovered(time.Now())
+	hup := watchHangups()
 
 	for {
 		activeID := ""
@@ -246,12 +251,12 @@ func main() {
 		p := tea.NewProgram(model, ui.ProgramOptions(nil, nil)...)
 		acctSync.setSend(p.Send)
 		ui.SetProgramSend(p.Send)
-		final, err := runUI(p)
+		final, err := hup.run(p)
 		ui.SetProgramSend(nil)
 		acctSync.setSend(nil)
 		// the built-in editor may have changed the cursor shape (DECSCUSR)
 		fmt.Fprint(os.Stdout, vim.ResetCursorShape)
-		model.Edits().Flush(os.Stderr)
+		model.Edits().Flush(os.Stderr, errors.Is(err, tea.ErrProgramPanic))
 		if err != nil {
 			fmt.Fprintf(os.Stderr, i18n.T(i18n.CliErrorV), err)
 			os.Exit(1)
@@ -265,20 +270,43 @@ func main() {
 	}
 }
 
-// runUI runs p. The terminal window closing (SIGHUP) ends it as quitting does,
-// so that what comes after still runs; bubbletea sees to the other signals.
-func runUI(p *tea.Program) (tea.Model, error) {
-	hup, done := make(chan os.Signal, 1), make(chan struct{})
-	signal.Notify(hup, syscall.SIGHUP)
-	defer close(done)
-	defer signal.Stop(hup)
+// hangups ends the running program, as quitting does, when the terminal window
+// closes (SIGHUP), so that what comes after it still runs. bubbletea sees to
+// the other signals.
+type hangups struct {
+	mu   sync.Mutex
+	seen int
+	p    *tea.Program
+}
+
+// watchHangups never stops: a second SIGHUP must not end lumi while it saves.
+// (An ignored signal would be ignored by $EDITOR too.)
+func watchHangups() *hangups {
+	h := &hangups{}
+	c := make(chan os.Signal, 1)
+	signal.Notify(c, syscall.SIGHUP)
 	go func() {
-		select {
-		case <-hup:
-			p.Quit()
-		case <-done:
+		for range c {
+			h.mu.Lock()
+			h.seen++
+			p := h.p
+			h.mu.Unlock()
+			if p != nil {
+				go p.Quit() // waits when p has not started
+			}
 		}
 	}()
+	return h
+}
+
+func (h *hangups) run(p *tea.Program) (tea.Model, error) {
+	h.mu.Lock()
+	h.p = p
+	gone := h.seen > 0
+	h.mu.Unlock()
+	if gone { // there is no terminal for another book
+		go p.Quit()
+	}
 	return p.Run()
 }
 

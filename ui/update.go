@@ -68,7 +68,7 @@ func (m *Model) afterUpdate() {
 	m.noteRemembered()
 	m.warmCanvasFiles()
 	if m.edits != nil {
-		m.edits.ws = m.ws
+		m.edits.follow(m)
 	}
 	if m.mo == nil {
 		return
