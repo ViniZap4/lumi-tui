@@ -164,7 +164,9 @@ func (s *Syncer) fileError(p string) *unreadableError {
 // ApplyNote brings one changed note into the folder.
 func (m *Mirror) ApplyNote(ctx context.Context, rn account.RemoteNote, st *MirrorStats) error {
 	m.buildIndex()
-	m.resume(rn.ID) // listed again: access is back
+	if p := m.Resume(rn.ID); p != "" { // listed again: access is back
+		m.index[rn.ID] = p
+	}
 	rel, err := safeRel(rn.Path)
 	if err != nil {
 		return err
@@ -457,8 +459,19 @@ func (m *Mirror) ApplyGone(id string, st *MirrorStats) error {
 }
 
 // stopHidden is StopSyncing for a note that is out of the server's list; the
-// file it leaves, at p or where the cache says, goes to st.Unsynced.
+// file it leaves, at p or where the cache says, goes to st.Unsynced. Without
+// a file there is nothing to mark.
 func (s *Syncer) stopHidden(id, p string, st *MirrorStats) error {
+	if p == "" && s.Root != "" {
+		rel, err := safeRel(firstNonEmpty(s.Cache.Notes[id].Path, s.Cache.Stuck[id].Path))
+		if err == nil {
+			_, err = os.Lstat(filepath.Join(s.Root, rel))
+		}
+		if errors.Is(err, os.ErrNotExist) {
+			delete(s.Cache.Stuck, id)
+			return s.Forget(id)
+		}
+	}
 	if err := s.StopSyncing(id, UnsyncedHidden); err != nil {
 		return err
 	}

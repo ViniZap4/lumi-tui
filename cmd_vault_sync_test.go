@@ -603,3 +603,186 @@ func TestVaultSyncNeverImportsWhatMayBeHidden(t *testing.T) {
 		}
 	}
 }
+
+// The list is read in pages and can miss a live note: nothing happens to it.
+func TestVaultSyncAsksAboutANoteTheListMissed(t *testing.T) {
+	srv, dir, sync := syncEnv(t)
+	file := filepath.Join(dir, "um.md")
+	srv.Unlisted = map[string]bool{"n1": true}
+	srv.FailChanges = 410
+	srv.RemoteEdit("n1", "corpo do servidor") // behind every cursor: 410
+	for _, text := range []string{"", "corpo do servidor, meu"} {
+		if text != "" {
+			writeBody(t, file, text)
+		}
+		if code, out := sync(); code != 0 || strings.Contains(out, "no access") {
+			t.Fatalf("exit %d\n%s", code, out)
+		}
+	}
+	if srv.Text("n1") != "corpo do servidor, meu" || readBody(t, file).Content != "corpo do servidor, meu" || len(srv.ImportedPaths()) != 0 {
+		t.Fatalf("server %q, imported %v", srv.Text("n1"), srv.ImportedPaths())
+	}
+}
+
+// No answer about it says nothing: neither sent, nor stopped, nor imported.
+// After an error of the connection nobody asks again in this run.
+func TestVaultSyncLeavesAMissingNoteWithoutAnAnswer(t *testing.T) {
+	for _, code := range []int{503, 403, -1} {
+		srv, dir, sync := syncEnv(t)
+		srv.AddNote("n2", "dois.md", "corpo")
+		if c, out := sync(); c != 0 {
+			t.Fatal(out)
+		}
+		srv.FailChanges = 410
+		srv.Unlisted = map[string]bool{"n1": true, "n2": true}
+		srv.FailRow = map[string]int{"n1": code, "n2": code}
+		writeBody(t, filepath.Join(dir, "um.md"), "meu")
+		want := 2
+		if code < 0 {
+			want = 1
+		}
+		if c, out := sync(); c != 2 || strings.Contains(out, "no access") || srv.Rows() != want {
+			t.Fatalf("%d: exit %d, asked %d\n%s", code, c, srv.Rows(), out)
+		}
+		if len(srv.Diffs()) != 0 || len(srv.ImportedPaths()) != 0 {
+			t.Fatalf("%d: sent %v, imported %v", code, srv.Diffs(), srv.ImportedPaths())
+		}
+		srv.FailRow = nil
+		if c, out := sync(); c != 0 || srv.Text("n1") != "meu" {
+			t.Fatalf("%d: exit %d, server %q\n%s", code, c, srv.Text("n1"), out)
+		}
+	}
+}
+
+// A hidden note that is in the list again syncs again, also a file known only
+// by its path.
+func TestVaultSyncResumesAHiddenNoteThatIsBack(t *testing.T) {
+	srv, dir, sync := syncEnv(t)
+	writeFile(t, dir, "sub/leia.md", "um\n")
+	if code, out := sync(); code != 0 {
+		t.Fatal(out)
+	}
+	imported := len(srv.ImportedPaths())
+	srv.RemoveNote("n1", "hidden", "")
+	srv.RemoveNote("sub-leia", "hidden", "")
+	if _, out := sync(); strings.Count(out, "no access") != 2 {
+		t.Fatalf("not told\n%s", out)
+	}
+	srv.AddNote("n1", "um.md", "corpo")
+	srv.AddNote("sub-leia", "sub/leia.md", "um\n")
+	if code, out := sync(); code != 0 || strings.Contains(out, "no access") {
+		t.Fatalf("exit %d\n%s", code, out)
+	}
+	writeBody(t, filepath.Join(dir, "um.md"), "corpo, meu")
+	writeFile(t, dir, "sub/leia.md", "um, meu\n")
+	if code, out := sync(); code != 0 || srv.Text("n1") != "corpo, meu" || srv.Text("sub-leia") != "um, meu\n" || len(srv.ImportedPaths()) != imported {
+		t.Fatalf("exit %d, server %q and %q, imported %v\n%s", code, srv.Text("n1"), srv.Text("sub-leia"), srv.ImportedPaths(), out)
+	}
+}
+
+// a/z-leia.md has no header: its name alone must not make it the note z-leia,
+// whose file is z/leia.md.
+func TestVaultSyncAFileNameNeverClaimsAnotherNote(t *testing.T) {
+	srv, dir, sync := syncEnv(t)
+	writeFile(t, dir, "z/leia.md", "do time\n")
+	if code, out := sync(); code != 0 {
+		t.Fatal(out)
+	}
+	writeFile(t, dir, "a/z-leia.md", "outra coisa\n")
+	for range 2 {
+		if code, out := sync(); code != 0 || srv.Text("z-leia") != "do time\n" || srv.Text("a-z-leia") != "outra coisa\n" {
+			t.Fatalf("exit %d, server %q and %q\n%s", code, srv.Text("z-leia"), srv.Text("a-z-leia"), out)
+		}
+	}
+	for rel, want := range map[string]string{"z/leia.md": "do time\n", "a/z-leia.md": "outra coisa\n"} {
+		if b, _ := os.ReadFile(filepath.Join(dir, filepath.FromSlash(rel))); string(b) != want {
+			t.Fatalf("%s: %q", rel, b)
+		}
+	}
+}
+
+// A cache from before the `plain` flag knows the file by the slug of its path.
+func TestVaultSyncPlainFileInAnOldCache(t *testing.T) {
+	srv, dir, sync := syncEnv(t)
+	writeFile(t, dir, "sub/leia.md", "um\n")
+	if code, out := sync(); code != 0 {
+		t.Fatal(out)
+	}
+	old := 0
+	_ = filepath.WalkDir(os.Getenv("HOME"), func(p string, d os.DirEntry, err error) error {
+		if err != nil || filepath.Ext(p) != ".json" {
+			return err
+		}
+		b, err := os.ReadFile(p)
+		if s := strings.NewReplacer(`"plain": true`, `"x": 1`, `"plain":true`, `"x":1`, `"header": true`, `"x": 1`, `"header":true`, `"x":1`).Replace(string(b)); s != string(b) {
+			old++
+			return os.WriteFile(p, []byte(s), 0o600)
+		}
+		return err
+	})
+	if old != 1 {
+		t.Fatalf("%d caches made old", old)
+	}
+	writeFile(t, dir, "sub/leia.md", "um, meu\n")
+	for range 2 {
+		if code, out := sync(); code != 0 || len(srv.ImportedPaths()) != 1 || srv.Text("sub-leia") != "um, meu\n" {
+			t.Fatalf("exit %d, imported %v, server %q\n%s", code, srv.ImportedPaths(), srv.Text("sub-leia"), out)
+		}
+	}
+}
+
+// A header with a new id, added to a file known by its path, does not make
+// another note of it.
+func TestVaultSyncKeepsAPlainNoteThatGotAHeader(t *testing.T) {
+	srv, dir, sync := syncEnv(t)
+	writeFile(t, dir, "sub/leia.md", "um\n")
+	if code, out := sync(); code != 0 {
+		t.Fatal(out)
+	}
+	for _, text := range []string{"um", "um, meu"} {
+		writeFile(t, dir, "sub/leia.md", "---\nid: novo\ntitle: Leia\n---\n\n"+text+"\n")
+		if code, out := sync(); code != 0 || len(srv.ImportedPaths()) != 1 || strings.TrimSpace(srv.Text("sub-leia")) != text {
+			t.Fatalf("exit %d, imported %v, server %q\n%s", code, srv.ImportedPaths(), srv.Text("sub-leia"), out)
+		}
+	}
+	// an id the server has is that note's
+	writeFile(t, dir, "sub/dois.md", "dois\n")
+	if code, out := sync(); code != 0 {
+		t.Fatal(out)
+	}
+	srv.AddNote("deles", "deles.md", "deles")
+	srv.Unlisted = map[string]bool{"deles": true}
+	writeFile(t, dir, "sub/dois.md", "---\nid: deles\n---\n\ndois, meu\n")
+	sync()
+	if srv.Text("sub-dois") != "dois\n" || srv.Text("deles") != "deles" {
+		t.Fatalf("server %q, %q", srv.Text("sub-dois"), srv.Text("deles"))
+	}
+}
+
+// The server gave the imported note another id: the header says it, so other
+// devices and tools read the same one.
+func TestVaultSyncWritesTheIDOfAnImport(t *testing.T) {
+	srv, dir, sync := syncEnv(t)
+	srv.TakenIDs = map[string]string{"meu": "n0op", "fluxo": "n0fl"}
+	writeFile(t, dir, "novo.md", "---\nid: meu # nota\ntags: [x]\n---\n\num\n")
+	writeFile(t, dir, "outro.md", "---\nid: \"fluxo\"\ntags: [x]\n---\n\num\n")
+	if code, out := sync(); code != 0 {
+		t.Fatal(out)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "outro.md")); string(b) != "---\nid: n0fl\ntags: [x]\n---\n\num\n" {
+		t.Fatalf("header\n%s", b)
+	}
+	// a line lumi will not rewrite keeps its bytes; the alias does the job
+	writeFile(t, dir, "novo.md", "---\nid: meu # nota\ntags: [x]\n---\n\num, meu\n")
+	if code, out := sync(); code != 0 || len(srv.ImportedPaths()) != 2 || strings.TrimSpace(srv.Text("n0op")) != "um, meu" {
+		t.Fatalf("exit %d, imported %v, server %q\n%s", code, srv.ImportedPaths(), srv.Text("n0op"), out)
+	}
+}
+
+func TestVaultSyncInAFolderWithADotName(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), ".notas")
+	writeFile(t, dir, "um.md", "---\nid: n1\n---\n\num\n")
+	if notes, _, err := scanLocalNotes(dir); err != nil || notes["n1"] == nil {
+		t.Fatalf("%v, %v", notes, err)
+	}
+}

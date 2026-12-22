@@ -222,6 +222,21 @@ func (c *Client) ListAllNotes(ctx context.Context, vaultID string) ([]RemoteNote
 	}
 }
 
+// GetNote calls `GET …/notes/:id`: the note's row, as in the list. A 404
+// `not_found` is the same answer for a note that does not exist and for one
+// this account may not see.
+func (c *Client) GetNote(ctx context.Context, vaultID, noteID string) (*RemoteNote, error) {
+	if vaultID == "" || noteID == "" {
+		return nil, fmt.Errorf("GetNote: vaultID and noteID are required")
+	}
+	path := fmt.Sprintf("/api/vaults/%s/notes/%s", url.PathEscape(vaultID), url.PathEscape(noteID))
+	var resp RemoteNote
+	if err := c.do(ctx, "GET", path, nil, true, &resp); err != nil {
+		return nil, err
+	}
+	return &resp, nil
+}
+
 // GetNoteContent fetches the markdown body for a single note.
 func (c *Client) GetNoteContent(ctx context.Context, vaultID, noteID string) (*NoteContent, error) {
 	if vaultID == "" || noteID == "" {

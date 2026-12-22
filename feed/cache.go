@@ -44,6 +44,10 @@ type BookCache struct {
 	// (SPEC-ENTERPRISE §8.7) when the file carries no `id:` line to
 	// rewrite (no frontmatter, a canvas).
 	Aliases map[string]string `json:"aliases,omitempty"`
+	// Missing holds known notes that were not in the server's list, until the
+	// server is asked about each one (a list can miss a live note). The value
+	// is what to do when it says 404: missingGone or missingHidden.
+	Missing map[string]string `json:"missing,omitempty"`
 }
 
 // UnsyncedNote is a local file that no longer syncs (see Unsynced).
@@ -71,6 +75,9 @@ type NoteEntry struct {
 	// Plain: the file had no id in its header at the last sync, so only its
 	// path says which note it is (the server made the id from the path).
 	Plain bool `json:"plain,omitempty"`
+	// Header: the file had an id in its header (or is a canvas). An entry
+	// with neither was written by a version that did not record this.
+	Header bool `json:"header,omitempty"`
 }
 
 // BodyHash hashes a note body, normalised the way filesystem.ReadNote

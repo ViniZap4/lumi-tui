@@ -193,7 +193,12 @@ func runVaultSyncCmd(args []string, stdout, stderr io.Writer) int {
 	syncer, saveCache := newBookSyncer(client, opts.Server, vault.ID, absTarget)
 	defer saveCache(stderr)
 
-	scan, err := scanLocalNotesDetail(absTarget, syncer.PlainID)
+	for _, n := range notes {
+		syncer.ResumeListed(n.ID) // hidden before, shown again
+	}
+	syncer.AdoptHeaderIDs(ctx)
+
+	scan, err := scanLocalNotesDetail(absTarget, syncer.FileID)
 	localByID, noID := scan.byID, scan.noID
 	if err != nil {
 		fmt.Fprintf(stderr, i18n.T(i18n.CliSyncErrScan), err)
@@ -236,12 +241,33 @@ func runVaultSyncCmd(args []string, stdout, stderr io.Writer) int {
 	// Re-keys first (SPEC-ENTERPRISE §8.7): a file whose id the server
 	// re-keyed (an alias from an earlier pass, or a `rekeyed` tombstone)
 	// syncs under its new id like any other note.
+	var offline error
 	for _, id := range sortedKeys(localByID) {
 		local := localByID[id]
 		if local == nil {
 			continue // removed below, with the one that has the same id
 		}
 		sid := syncer.ServerID(id)
+		if _, ok := remoteByID[sid]; !ok && syncer.Known(sid) && !syncer.IsUnsynced(sid) {
+			// The list can miss a live note: ask before doing anything to it.
+			err := offline
+			var n *account.RemoteNote
+			if err == nil {
+				n, err = syncer.StillThere(ctx, sid)
+			}
+			if feed.StopsPass(err) {
+				offline = err
+			}
+			if err != nil {
+				fmt.Fprintf(stderr, i18n.T(i18n.CliSyncErrPush), relTo(absTarget, local.Path), err)
+				stats.PushFailed++
+				delete(localByID, id)
+				continue
+			}
+			if n != nil {
+				remoteByID[sid] = *n
+			}
+		}
 		if _, ok := remoteByID[sid]; !ok && !opts.DryRun && syncer.Known(sid) {
 			newID, how, c := syncer.SettleMissing(ctx, sid, local.Path)
 			switch how {
@@ -546,17 +572,15 @@ type localScan struct {
 }
 
 // scanLocalNotesDetail is scanLocalNotes with the rest of what it saw.
-// plainID, when not nil, knows the files without an id in their header by
-// their path.
-func scanLocalNotesDetail(root string, plainID func(string, *domain.Note) (string, bool)) (localScan, error) {
+// fileID, when not nil, says the id of a markdown file (Syncer.FileID).
+func scanLocalNotesDetail(root string, fileID func(string, *domain.Note) (string, bool)) (localScan, error) {
 	s := localScan{byID: map[string]*domain.Note{}, twice: map[string][]string{}, headerID: map[string]bool{}}
 	err := filesystem.WalkDir(root, func(p string, d os.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
 		if d.IsDir() {
-			name := d.Name()
-			if name != "." && strings.HasPrefix(name, ".") {
+			if p != root && strings.HasPrefix(d.Name(), ".") {
 				return filepath.SkipDir
 			}
 			return nil
@@ -582,11 +606,8 @@ func scanLocalNotesDetail(root string, plainID func(string, *domain.Note) (strin
 			}
 		}
 		known := false
-		if note != nil && plainID != nil {
-			var id string
-			if id, known = plainID(p, note); known {
-				note.ID = id
-			}
+		if note != nil && fileID != nil && !filesystem.IsCanvas(p) {
+			note.ID, known = fileID(p, note)
 		}
 		if readErr != nil && note == nil {
 			return fmt.Errorf(i18n.T(i18n.CliErrReadW), p, readErr)
@@ -756,11 +777,11 @@ func createNewNotes(ctx context.Context, client *account.Client, syncer *feed.Sy
 					local, _ := filesystem.ReadNote(abs)
 					snap, err := client.GetNoteSnapshot(ctx, vaultID, r.NoteID)
 					if local != nil && err == nil && strings.TrimSpace(snap.Text) == strings.TrimSpace(local.Content) {
+						if filesystem.HasHeaderID(local) {
+							syncer.TakeID(abs, local.ID, r.NoteID)
+						}
 						if err := syncer.Record(r.NoteID, abs, snap); err != nil {
 							fmt.Fprintf(stderr, i18n.T(i18n.CliSyncBaseNotSaved), r.Path, err)
-						}
-						if filesystem.HasHeaderID(local) {
-							syncer.Alias(local.ID, r.NoteID)
 						}
 					}
 				default:

@@ -4,8 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 
 	"github.com/vinizap/lumi/tui-client/account"
 	"github.com/vinizap/lumi/tui-client/domain"
@@ -70,9 +73,165 @@ func (s *Syncer) StopSyncing(noteID, reason string) error {
 	return s.Bases.Delete(noteID)
 }
 
-// resume clears the unsynced mark of a note the server shows again.
-func (s *Syncer) resume(noteID string) {
+// Resume clears the unsynced mark of a note the server shows again. Its file,
+// when it has no id in its header, is known by its path again: that path is
+// returned. There is no base any more, so another text than the server's
+// becomes a conflict copy.
+func (s *Syncer) Resume(noteID string) string {
+	delete(s.Cache.Missing, noteID)
+	u, ok := s.Cache.Unsynced[noteID]
 	delete(s.Cache.Unsynced, noteID)
+	rel, err := safeRel(u.Path)
+	if !ok || err != nil || s.Root == "" || s.Known(noteID) {
+		return ""
+	}
+	p := filepath.Join(s.Root, rel)
+	if !s.inside(p) {
+		return ""
+	}
+	n, _ := filesystem.ReadNote(p)
+	if n == nil || !noHeaderID(p, n) {
+		return ""
+	}
+	s.setNote(noteID, NoteEntry{Path: s.rel(p), Plain: true})
+	return p
+}
+
+// ResumeListed is Resume for a hidden note that is in the server's list. A
+// refused push (denied) stays: the list says nothing about writing.
+func (s *Syncer) ResumeListed(noteID string) {
+	delete(s.Cache.Missing, noteID)
+	if u, ok := s.Cache.Unsynced[noteID]; ok && u.Reason != UnsyncedDenied {
+		s.Resume(noteID)
+	}
+}
+
+// noteRowAPI asks for one note by its id.
+type noteRowAPI interface {
+	GetNote(ctx context.Context, vaultID, noteID string) (*account.RemoteNote, error)
+}
+
+// StillThere asks the server about a note its list did not have: the list is
+// read in pages and can miss a live one. nil without an error is the 404 of a
+// note that is gone or hidden: the server gives both the same answer
+// (SPEC-ENTERPRISE §8.6). An error says nothing about the note, so nothing may
+// be done to it; after one that StopsPass, do not ask about others.
+func (s *Syncer) StillThere(ctx context.Context, noteID string) (*account.RemoteNote, error) {
+	api, ok := s.API.(noteRowAPI)
+	if !ok {
+		return nil, errors.New("no API to ask for one note")
+	}
+	n, err := api.GetNote(ctx, s.VaultID, noteID)
+	var ae *account.APIError
+	if errors.As(err, &ae) && ae.Status == 404 && (ae.Code == "not_found" || ae.Code == "note_not_found") {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if n == nil || n.ID != noteID || n.Path == "" {
+		return nil, errors.New("unexpected answer for one note")
+	}
+	return n, nil
+}
+
+// StopsPass: err is about the connection or the account, not about one note.
+func StopsPass(err error) bool {
+	return err != nil && !errors.As(headerErr(err), new(headerRefused))
+}
+
+// What a 404 means for a note in BookCache.Missing.
+const (
+	missingGone   = "gone"   // after a 410: ApplyGone
+	missingHidden = "hidden" // after a folder-rule change: the file stays
+)
+
+// markMissing notes every known note that is not in the server's list.
+func (s *Syncer) markMissing(notes []account.RemoteNote, why string) {
+	live := make(map[string]bool, len(notes))
+	for _, n := range notes {
+		live[n.ID] = true
+		delete(s.Cache.Missing, n.ID)
+	}
+	mark := func(id string) {
+		if live[id] || s.IsUnsynced(id) || s.Cache.Missing[id] != "" {
+			return
+		}
+		if s.Cache.Missing == nil {
+			s.Cache.Missing = map[string]string{}
+		}
+		s.Cache.Missing[id] = why
+	}
+	for id := range s.Cache.Notes {
+		mark(id)
+	}
+	for id := range s.Cache.Stuck {
+		// may have a file too (its header had a slip): its text must not go
+		// back as a new note
+		mark(id)
+	}
+}
+
+// settleMissing asks the server about each note in Missing, one by one, and
+// stops at the first error of the connection. Those without an answer stay for
+// the next pass. m is nil when no folder is mirrored.
+func (s *Syncer) settleMissing(ctx context.Context, m *Mirror, apply func(account.RemoteNote) error, st *MirrorStats) error {
+	if len(s.Cache.Missing) == 0 {
+		return nil
+	}
+	var gone []string
+	var live []account.RemoteNote
+	var stop error
+	for _, id := range slices.Sorted(maps.Keys(s.Cache.Missing)) {
+		if _, stuck := s.Cache.Stuck[id]; s.IsUnsynced(id) || !stuck && !s.Known(id) {
+			delete(s.Cache.Missing, id) // settled some other way
+			continue
+		}
+		n, err := s.StillThere(ctx, id)
+		if StopsPass(err) {
+			stop = err
+			break
+		}
+		switch {
+		case err != nil:
+			path := firstNonEmpty(s.Cache.Notes[id].Path, s.Cache.Stuck[id].Path)
+			st.Refused = append(st.Refused, path+": "+err.Error())
+		case n == nil:
+			gone = append(gone, id)
+		default:
+			live = append(live, *n)
+		}
+	}
+	if m != nil {
+		m.index = nil // the answers took their time: look at the folder again
+		m.buildIndex()
+	}
+	for _, id := range gone {
+		var err error
+		switch {
+		case m == nil:
+			err = s.stopHidden(id, "", st)
+		case s.Cache.Missing[id] == missingHidden:
+			err = s.stopHidden(id, m.index[id], st)
+			delete(m.index, id)
+		default:
+			err = m.ApplyGone(id, st)
+			delete(s.Cache.Stuck, id)
+		}
+		if err != nil {
+			return err
+		}
+		delete(s.Cache.Missing, id)
+	}
+	for _, n := range live {
+		delete(s.Cache.Missing, n.ID)
+		if m != nil {
+			if err := apply(n); err != nil {
+				return err
+			}
+		}
+	}
+	return stop
 }
 
 // applyLoss handles a tombstone whose reason is not a real delete:
@@ -116,10 +275,78 @@ func (s *Syncer) idOf(absPath string, n *domain.Note) string {
 	if id == "" {
 		return ""
 	}
-	if a, ok := s.Cache.Aliases[id]; ok {
-		return a
+	id = s.ServerID(id)
+	if s.isOther(id, absPath, n) {
+		return ""
 	}
 	return id
+}
+
+// isOther: the id of the file at absPath was only made from its name
+// (a/z-leia.md), and it is the one of another note, whose file is there
+// (z/leia.md).
+func (s *Syncer) isOther(id, absPath string, n *domain.Note) bool {
+	e, ok := s.Cache.Notes[id]
+	if !ok || filesystem.IsCanvas(absPath) || filesystem.HasHeaderID(n) || e.Path == s.rel(absPath) {
+		return false
+	}
+	rel, err := safeRel(e.Path)
+	if err != nil {
+		return false
+	}
+	other, err := os.Stat(filepath.Join(s.Root, rel))
+	if err != nil {
+		return false
+	}
+	this, err := os.Stat(absPath)
+	return err != nil || !os.SameFile(this, other)
+}
+
+// FileID is the id a file has for this client, before the aliases: "" when it
+// has none of its own. known: the last sync left it at this path without an
+// id in its header.
+func (s *Syncer) FileID(absPath string, n *domain.Note) (id string, known bool) {
+	if id, ok := s.PlainID(absPath, n); ok {
+		return id, true
+	}
+	if s.isOther(s.ServerID(n.ID), absPath, n) {
+		return "", false
+	}
+	return n.ID, false
+}
+
+// AdoptHeaderIDs is for the files known by their path that got a header with
+// an id since: an id nobody knows, not even the server, is another name for
+// the same note.
+func (s *Syncer) AdoptHeaderIDs(ctx context.Context) {
+	if s.Root == "" {
+		return
+	}
+	for _, id := range slices.Sorted(maps.Keys(s.Cache.Notes)) {
+		e := s.Cache.Notes[id]
+		rel, err := safeRel(e.Path)
+		if !e.Plain || err != nil {
+			continue
+		}
+		p := filepath.Join(s.Root, rel)
+		if !s.inside(p) {
+			continue
+		}
+		n, _ := filesystem.ReadNote(p)
+		if n == nil || !filesystem.HasHeaderID(n) || n.ID == id || s.ServerID(n.ID) != n.ID || s.Known(n.ID) || s.IsUnsynced(n.ID) {
+			continue
+		}
+		if _, stuck := s.Cache.Stuck[n.ID]; stuck {
+			continue
+		}
+		there, err := s.StillThere(ctx, n.ID)
+		if StopsPass(err) {
+			return
+		}
+		if err == nil && there == nil {
+			s.Alias(n.ID, id)
+		}
+	}
 }
 
 // noHeaderID: only the file's path can say which note it is. A header that is
@@ -139,7 +366,7 @@ func (s *Syncer) PlainID(absPath string, n *domain.Note) (id string, ok bool) {
 	if s.plain == nil {
 		s.plain = map[string]string{}
 		for id, e := range s.Cache.Notes {
-			if e.Plain {
+			if e.Plain || e.maybePlain(id) {
 				s.plain[e.Path] = id
 			}
 		}
@@ -147,7 +374,28 @@ func (s *Syncer) PlainID(absPath string, n *domain.Note) (id string, ok bool) {
 	rel := s.rel(absPath)
 	id = s.plain[rel]
 	e, ok := s.Cache.Notes[id]
-	return id, ok && e.Plain && e.Path == rel
+	return id, ok && e.Path == rel && (e.Plain || e.maybePlain(id) && !n.HadFrontmatter)
+}
+
+// maybePlain: an entry of an older version, which did not record whether the
+// file had a header, with the id the server makes from the path.
+func (e NoteEntry) maybePlain(id string) bool {
+	return !e.Plain && !e.Header && id == pathSlug(e.Path)
+}
+
+var notSlug = regexp.MustCompile(`[^a-z0-9]+`)
+
+// pathSlug is the server's id for an imported file without one.
+func pathSlug(rel string) string {
+	s := strings.ToLower(strings.TrimSpace(strings.TrimSuffix(rel, ".md")))
+	s = strings.Trim(notSlug.ReplaceAllString(s, "-"), "-")
+	if len(s) > 80 {
+		s = strings.TrimRight(s[:80], "-")
+	}
+	if s == "" {
+		return "untitled"
+	}
+	return s
 }
 
 // setNote writes a cache entry.
@@ -271,6 +519,20 @@ func (s *Syncer) Rekey(oldID, newID, absPath string) (*Conflict, error) {
 	}
 	s.Alias(localID, newID)
 	return nil, nil
+}
+
+// TakeID gives the file at absPath, whose header says localID, the id the
+// server knows it by: in the header, else as an alias.
+func (s *Syncer) TakeID(absPath, localID, id string) {
+	if localID == id {
+		return
+	}
+	if s.inside(absPath) {
+		if ok, err := rewriteFrontmatterID(absPath, localID, id); ok && err == nil {
+			return
+		}
+	}
+	s.Alias(localID, id)
 }
 
 // rewriteFrontmatterID replaces the value of the top-level `id:` line of
@@ -490,39 +752,16 @@ func (s *Syncer) onGone(ctx context.Context, local *domain.Note, res PushResult,
 }
 
 // ResyncFolders is the client half of a folder-rule change
-// (`vault.updated{fields:["folders"]}`, §8.8): relist every note and
-// stop syncing each note this client knew that the list no longer
-// holds. Files are never deleted; their paths land in st.Unsynced.
-func (s *Syncer) ResyncFolders(ctx context.Context, api ChangesAPI, st *MirrorStats) error {
+// (`vault.updated{fields:["folders"]}`, §8.8): relist every note and mark
+// each one this client knew that the list no longer holds; settleMissing
+// then stops syncing those the server does not show. Files are never
+// deleted; their paths land in MirrorStats.Unsynced.
+func (s *Syncer) ResyncFolders(ctx context.Context, api ChangesAPI) error {
 	notes, err := api.ListAllNotes(ctx, s.VaultID)
 	if err != nil {
 		return err
 	}
-	live := make(map[string]bool, len(notes))
-	for _, n := range notes {
-		live[n.ID] = true
-	}
-	for id, e := range s.Cache.Notes {
-		if live[id] {
-			continue
-		}
-		if s.Root != "" && e.Path != "" {
-			st.Unsynced = append(st.Unsynced, filepath.ToSlash(e.Path))
-		}
-		if err := s.StopSyncing(id, UnsyncedHidden); err != nil {
-			return err
-		}
-	}
-	// A note only in Stuck may have a file too (its header had a slip): its
-	// text must not go back as a new note.
-	for id := range s.Cache.Stuck {
-		if live[id] {
-			continue
-		}
-		if err := s.stopHidden(id, "", st); err != nil {
-			return err
-		}
-	}
+	s.markMissing(notes, missingHidden)
 	return nil
 }
 

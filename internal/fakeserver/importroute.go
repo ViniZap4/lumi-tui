@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-var idLine = regexp.MustCompile(`(?m)^id:\s*"?([^"\s]+)"?\s*$`)
+var idLine = regexp.MustCompile(`(?m)^id:\s*"?([^"\s]+)"?\s*(?:#.*)?$`)
 
 // ImportedPaths lists the paths POST .../import created, in order.
 func (s *Server) ImportedPaths() []string {
@@ -47,6 +47,9 @@ func (s *Server) importRoute(w http.ResponseWriter, r *http.Request) {
 		}
 		if id == "" {
 			id = strings.NewReplacer("/", "-", ".md", "", " ", "-").Replace(strings.ToLower(e.Path))
+		}
+		if other := s.TakenIDs[id]; other != "" {
+			id = other
 		}
 		path, status := e.Path, "created"
 		if cur, ok := s.notes[id]; ok {

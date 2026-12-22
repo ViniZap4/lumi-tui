@@ -16,6 +16,7 @@ type ChangesAPI interface {
 	Changes(ctx context.Context, vaultID string, after int64, limit int) (*account.ChangesPage, error)
 	ListAllNotes(ctx context.Context, vaultID string) ([]account.RemoteNote, error)
 	GetNoteSnapshot(ctx context.Context, vaultID, noteID string) (*account.NoteSnapshot, error)
+	noteRowAPI
 }
 
 // ChangesPageSize is the `limit` sent to `GET .../changes`.
@@ -112,6 +113,7 @@ func (s *Syncer) CatchUp(ctx context.Context, api ChangesAPI) (CatchUpResult, er
 		}
 		return nil
 	}
+	s.AdoptHeaderIDs(ctx)
 	if m != nil {
 		for id, sn := range maps.Clone(cache.Stuck) {
 			if err := apply(account.RemoteNote{ID: id, Path: sn.Path, Title: sn.Title, Kind: sn.Kind, CreatedAt: sn.CreatedAt, UpdatedAt: sn.UpdatedAt}); err != nil {
@@ -134,29 +136,12 @@ func (s *Syncer) CatchUp(ctx context.Context, api ChangesAPI) (CatchUpResult, er
 				return res, err
 			}
 			if m != nil {
-				live := map[string]bool{}
 				for _, n := range notes {
-					live[n.ID] = true
 					if err := apply(n); err != nil {
 						return res, err
 					}
 				}
-				gone := map[string]bool{}
-				for id := range cache.Stuck {
-					gone[id] = true
-				}
-				for id := range cache.Notes {
-					gone[id] = true
-				}
-				for id := range gone {
-					if live[id] || s.IsUnsynced(id) {
-						continue
-					}
-					if err := m.ApplyGone(id, &res.Stats); err != nil {
-						return res, err
-					}
-					delete(cache.Stuck, id)
-				}
+				s.markMissing(notes, missingGone) // settled after the last page
 			}
 			cache.Cursor = head
 			res.Head = head
@@ -208,15 +193,15 @@ func (s *Syncer) CatchUp(ctx context.Context, api ChangesAPI) (CatchUpResult, er
 			// A folder-rule change (§8.8): relist only after every pending
 			// page is applied, so a real `deleted` tombstone still deletes
 			// (a clean file goes) instead of being taken for "hidden".
-			if err := s.ResyncFolders(ctx, api, &res.Stats); err != nil {
+			if err := s.ResyncFolders(ctx, api); err != nil {
 				return res, err
 			}
 			s.FolderResync = false
-			if m != nil {
-				m.index = nil // files may have stopped syncing
-			}
 		}
 		if !page.More {
+			if err := s.settleMissing(ctx, m, apply, &res.Stats); err != nil {
+				return res, err
+			}
 			if m != nil && cache.MirrorFormat < MirrorFormat {
 				if fresh {
 					cache.MirrorFormat = MirrorFormat

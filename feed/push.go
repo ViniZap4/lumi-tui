@@ -104,13 +104,24 @@ func (s *Syncer) rel(p string) string { return relOrSelf(s.Root, p) }
 
 func sameBody(a, b string) bool { return strings.TrimSpace(a) == strings.TrimSpace(b) }
 
+// newEntry is the cache entry of the file n (nil when it cannot be read) at
+// rel, in step with text.
+func newEntry(rel, text string, n *domain.Note) NoteEntry {
+	e := NoteEntry{Path: rel, Hash: BodyHash(text)}
+	if n != nil {
+		e.Plain = noHeaderID(n.Path, n)
+		e.Header = !e.Plain
+	}
+	return e
+}
+
 // Record makes snap the base of the note at absPath: the cache entry's
 // hash and the stored base both point at snap.Text. Call it every time a
 // server text is written to (or found in) the file. A snapshot without
 // State drops the stored base; the next push then re-derives one.
 func (s *Syncer) Record(noteID, absPath string, snap *account.NoteSnapshot) error {
 	n, _ := filesystem.ReadNote(absPath)
-	s.setNote(noteID, NoteEntry{Path: s.rel(absPath), Hash: BodyHash(snap.Text), Plain: n != nil && noHeaderID(absPath, n)})
+	s.setNote(noteID, newEntry(s.rel(absPath), snap.Text, n))
 	if snap.State == "" {
 		return s.Bases.Delete(noteID)
 	}
@@ -121,6 +132,7 @@ func (s *Syncer) Record(noteID, absPath string, snap *account.NoteSnapshot) erro
 // Forget drops everything known about a note (deleted remotely).
 func (s *Syncer) Forget(noteID string) error {
 	delete(s.Cache.Notes, noteID)
+	delete(s.Cache.Missing, noteID)
 	return s.Bases.Delete(noteID)
 }
 
@@ -156,12 +168,18 @@ func (s *Syncer) Pending() []string {
 	return out
 }
 
-// PendingPaths returns absolute paths of Pending notes.
+// PendingPaths returns absolute paths of the Pending notes that may be sent:
+// one the server's list did not have waits until the server says what it is.
 func (s *Syncer) PendingPaths() []string {
-	rels := s.Pending()
-	out := make([]string, len(rels))
-	for i, r := range rels {
-		out[i] = filepath.Join(s.Root, filepath.FromSlash(r))
+	wait := map[string]bool{}
+	for id := range s.Cache.Missing {
+		wait[filepath.ToSlash(s.Cache.Notes[id].Path)] = true
+	}
+	out := []string{}
+	for _, r := range s.Pending() {
+		if !wait[r] {
+			out = append(out, filepath.Join(s.Root, filepath.FromSlash(r)))
+		}
 	}
 	return out
 }
@@ -235,7 +253,7 @@ func (s *Syncer) push(ctx context.Context, local *domain.Note, res PushResult) (
 	base, hasBase := s.Bases.Load(id)
 	if hasBase && sameBody(local.Content, base.Text) {
 		if !s.IsClean(id, local) {
-			s.setNote(id, NoteEntry{Path: res.Path, Hash: BodyHash(base.Text), Plain: noHeaderID(local.Path, local)})
+			s.setNote(id, newEntry(res.Path, base.Text, local))
 		}
 		return res, nil
 	}

@@ -283,11 +283,9 @@ func TestResyncFoldersStopsANoteOnlyInStuck(t *testing.T) {
 	e := newPushEnv(t)
 	e.put("a.md", "---\nid: a\ntags: [x\n---\n\noculto\n")
 	e.s.Cache.Stuck = map[string]StuckNote{"a": {Path: "a.md"}, "b": {Path: "b.md"}}
-	var st MirrorStats
-	if err := e.s.ResyncFolders(context.Background(), e.cl, &st); err != nil {
-		t.Fatal(err)
-	}
-	if !e.s.IsUnsynced("a") || !e.s.IsUnsynced("b") || e.s.Cache.Unsynced["a"].Path != "a.md" || len(e.s.Cache.Stuck) != 0 {
+	e.s.FolderResync = true
+	st := e.catchUp().Stats
+	if !e.s.IsUnsynced("a") || e.s.IsUnsynced("b") || e.s.Cache.Unsynced["a"].Path != "a.md" || len(e.s.Cache.Stuck) != 0 {
 		t.Fatalf("cache %+v", e.s.Cache)
 	}
 	if strings.Join(st.Unsynced, ",") != "a.md" { // b has no file
@@ -408,4 +406,116 @@ func TestCatchUpInALinkedBookFolder(t *testing.T) {
 		t.Fatalf("refused %v", res.Stats.Refused)
 	}
 	e.want("sub/a.md", "dois")
+}
+
+// After a 410 the list says what is left, but it is read in pages and can miss
+// a live note: each missing one is asked about before anything happens to it.
+func TestResyncAfter410KeepsALiveNoteTheListMissed(t *testing.T) {
+	e := newPushEnv(t)
+	for _, id := range []string{"dirty", "limpa"} {
+		e.srv.AddNote(id, id+".md", "um")
+	}
+	e.catchUp()
+	e.editLocal("dirty.md", "um, meu")
+	e.srv.AddNote("z", "z.md", "z") // moves the head past the cursor
+	e.srv.Unlisted = map[string]bool{"dirty": true, "limpa": true}
+	e.srv.FailChanges = 410
+	res := e.catchUp()
+	if !res.Resync || res.Stats.Deleted != 0 || len(res.Stats.Unsynced) != 0 || e.s.IsUnsynced("dirty") || len(e.s.Cache.Missing) != 0 {
+		t.Fatalf("%+v, cache %+v", res, e.s.Cache)
+	}
+	e.assertBase("limpa", "um")
+	e.assertBase("dirty", "um")
+	if e.read("limpa.md").Content != "um" || e.read("dirty.md").Content != "um, meu" {
+		t.Fatal("a file changed")
+	}
+	if fr := flushPending(context.Background(), e.s); fr.pushed != 1 || e.srv.Text("dirty") != "um, meu" {
+		t.Fatalf("%+v, server %q", fr, e.srv.Text("dirty"))
+	}
+}
+
+// Without an answer about it a missing note is neither sent nor stopped, and
+// the next pass asks again: the tombstones are gone, the cursor is not.
+func TestMissingNoteWaitsForAnAnswer(t *testing.T) {
+	for _, code := range []int{500, -1} {
+		e := newPushEnv(t)
+		for _, id := range []string{"a", "b"} {
+			e.srv.AddNote(id, id+".md", "um")
+		}
+		e.catchUp()
+		e.editLocal("a.md", "um, meu")
+		e.srv.RemoveNote("b", "hidden", "")
+		e.srv.Unlisted = map[string]bool{"a": true}
+		e.srv.FailChanges = 410
+		e.srv.FailRow = map[string]int{"a": code, "b": code}
+		_, err := e.s.CatchUp(context.Background(), e.cl)
+		if asked := e.srv.Rows(); code < 0 && (err == nil || asked != 1) || code > 0 && (err != nil || asked != 2) {
+			t.Fatalf("%d: %v, asked %d", code, err, asked)
+		}
+		flushPending(context.Background(), e.s)
+		if e.s.IsUnsynced("a") || e.s.IsUnsynced("b") || len(e.srv.Diffs()) != 0 || !e.s.Known("b") {
+			t.Fatalf("%d: cache %+v, sent %v", code, e.s.Cache, e.srv.Diffs())
+		}
+		if err := e.s.Cache.Save(e.cache, "book1"); err != nil {
+			t.Fatal(err)
+		}
+		e.s, e.srv.FailRow = e.syncer(), nil
+		res := e.catchUp()
+		if res.Stats.Deleted != 1 || e.s.Known("b") || len(e.s.Cache.Missing) != 0 {
+			t.Fatalf("%d: %+v", code, res)
+		}
+		if flushPending(context.Background(), e.s); e.srv.Text("a") != "um, meu" {
+			t.Fatalf("%d: server %q", code, e.srv.Text("a"))
+		}
+	}
+}
+
+func TestResyncFoldersKeepsALiveNoteTheListMissed(t *testing.T) {
+	e := newPushEnv(t)
+	e.srv.AddNote("a", "a.md", "um")
+	e.catchUp()
+	e.srv.Unlisted, e.s.FolderResync = map[string]bool{"a": true}, true
+	if res := e.catchUp(); e.s.IsUnsynced("a") || len(res.Stats.Unsynced) != 0 {
+		t.Fatalf("%+v", res)
+	}
+	e.assertBase("a", "um")
+}
+
+func TestPushRefusesTheNoteOfAnotherFile(t *testing.T) {
+	e := newPushEnv(t)
+	e.srv.NoContentFrontmatter = true
+	e.srv.AddNote("z-leia", "z/leia.md", "do time\n")
+	for _, d := range []string{"z", "a"} {
+		if err := os.Mkdir(e.path(d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.put("z/leia.md", "do time\n")
+	snap, err := e.cl.GetNoteSnapshot(context.Background(), "v1", "z-leia")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.s.Record("z-leia", e.path("z/leia.md"), snap); err != nil {
+		t.Fatal(err)
+	}
+	e.put("a/z-leia.md", "outra coisa\n")
+	if _, err := e.s.Push(context.Background(), e.path("a/z-leia.md")); err == nil || len(e.srv.Diffs()) != 0 {
+		t.Fatalf("%v, sent %v", err, e.srv.Diffs())
+	}
+	e.srv.RemoteEdit("z-leia", "do time, dois\n")
+	e.catchUp()
+	if e.file("a/z-leia.md") != "outra coisa\n" || e.file("z/leia.md") != "do time, dois\n" {
+		t.Fatalf("files %q, %q", e.file("a/z-leia.md"), e.file("z/leia.md"))
+	}
+}
+
+func TestPathSlugIsTheServers(t *testing.T) {
+	for rel, want := range map[string]string{
+		"a/b c.md": "a-b-c", "Projetos/Visão Geral.md": "projetos-vis-o-geral", "é.md": "untitled",
+		strings.Repeat("a", 79) + "/b.md": strings.Repeat("a", 79),
+	} {
+		if got := pathSlug(rel); got != want {
+			t.Errorf("%s: %s, want %s", rel, got, want)
+		}
+	}
 }

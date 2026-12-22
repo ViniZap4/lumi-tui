@@ -35,6 +35,14 @@ func (f *fakeAPI) Changes(_ context.Context, _ string, after int64, _ int) (*acc
 func (f *fakeAPI) ListAllNotes(context.Context, string) ([]account.RemoteNote, error) {
 	return f.notes, nil
 }
+func (f *fakeAPI) GetNote(_ context.Context, _, id string) (*account.RemoteNote, error) {
+	for _, n := range f.notes {
+		if n.ID == id {
+			return &n, nil
+		}
+	}
+	return nil, &account.APIError{Status: 404, Code: "not_found"}
+}
 func (f *fakeAPI) GetNoteSnapshot(_ context.Context, _, id string) (*account.NoteSnapshot, error) {
 	if id == f.failFor {
 		return nil, errors.New("HTTP 500")

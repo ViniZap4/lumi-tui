@@ -108,6 +108,16 @@ type Server struct {
 	// FailChanges makes GET .../changes answer this status. 410: the
 	// tombstones after any older cursor are gone.
 	FailChanges int
+	// Unlisted notes are missing from the list but served (a list read in
+	// pages can skip one).
+	Unlisted map[string]bool
+	// FailRow makes GET .../notes/:id answer this status for the id; -1
+	// drops the connection.
+	FailRow map[string]int
+	rows    map[string]bool
+	// TakenIDs are ids an import may not have (a hidden note has them) ->
+	// the id it gives instead.
+	TakenIDs map[string]string
 
 	// tombs are /changes tombstones (SPEC-ENTERPRISE §8.8 reasons).
 	tombs []map[string]any
@@ -436,6 +446,8 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		s.changes(w, r)
 	case len(parts) == 4 && parts[3] == "notes":
 		s.list(w, r)
+	case len(parts) == 5 && parts[3] == "notes" && r.Method == http.MethodGet:
+		s.noteRow(w, parts[4])
 	case len(parts) == 6 && parts[3] == "notes":
 		s.note(w, r, parts[4], parts[5])
 	default:
@@ -477,10 +489,39 @@ func (s *Server) list(w http.ResponseWriter, r *http.Request) {
 	out := []map[string]any{}
 	if r.URL.Query().Get("offset") == "" || r.URL.Query().Get("offset") == "0" {
 		for _, id := range s.order {
-			out = append(out, s.row(s.notes[id]))
+			if !s.Unlisted[id] {
+				out = append(out, s.row(s.notes[id]))
+			}
 		}
 	}
 	writeJSON(w, 200, map[string]any{"notes": out})
+}
+
+func (s *Server) noteRow(w http.ResponseWriter, id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.rows == nil {
+		s.rows = map[string]bool{}
+	}
+	s.rows[id] = true // net/http may send a dropped GET twice
+	n, ok := s.notes[id]
+	switch code := s.FailRow[id]; {
+	case code < 0:
+		panic(http.ErrAbortHandler)
+	case code > 0:
+		writeJSON(w, code, map[string]string{"error": "refused"})
+	case !ok:
+		writeJSON(w, 404, map[string]string{"error": "not_found"})
+	default:
+		writeJSON(w, 200, s.row(n))
+	}
+}
+
+// Rows counts the notes asked for with GET .../notes/:id.
+func (s *Server) Rows() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.rows)
 }
 
 func (s *Server) note(w http.ResponseWriter, r *http.Request, id, op string) {
