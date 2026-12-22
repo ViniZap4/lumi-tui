@@ -116,15 +116,17 @@ func (m Model) TellRecovered() Model {
 type recoveredMsg struct {
 	dir string
 	n   int
+	at  time.Time // when they were counted
 }
 
 // sweepRecovered deletes the old ones and reports the others.
 func sweepRecovered() tea.Msg {
-	dir, n := notestate.SweepRecovered(time.Now())
+	now := time.Now()
+	dir, n := notestate.SweepRecovered(now)
 	if n == 0 {
 		return nil
 	}
-	return recoveredMsg{dir, n}
+	return recoveredMsg{dir, n, now}
 }
 
 // keep writes text to a recovery file of b's note.

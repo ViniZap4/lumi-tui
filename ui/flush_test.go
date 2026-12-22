@@ -154,9 +154,15 @@ func TestRecoveredTextsAreToldAtStart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { os.Remove(f) })
+	t.Cleanup(func() {
+		os.Remove(f)
+		os.Remove(filepath.Join(os.Getenv("HOME"), ".config", "lumi", "state", "recovered", ".told"))
+	})
 	if _, s := told(first); s != "1 texto recuperado em ~/.config/lumi/state/recovered" {
 		t.Fatalf("%q", s)
+	}
+	if _, s := told(first); s != "" {
+		t.Fatalf("told at the next start: %q", s)
 	}
 	if _, s := told(NewModelWithInitialNote(root, "")); s != "" { // another book, later
 		t.Fatalf("told again: %q", s)

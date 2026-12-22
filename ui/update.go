@@ -6,6 +6,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/vinizap/lumi/tui-client/books"
 	"github.com/vinizap/lumi/tui-client/i18n"
+	"github.com/vinizap/lumi/tui-client/notestate"
 )
 
 // yankFlashMsg redraws once the editor's yank flash has expired.
@@ -328,6 +329,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, tea.Tick(time.Second, func(time.Time) tea.Msg { return msg })
 		}
 		text := i18n.N(i18n.CoreRecovered, msg.n, msg.n, tildePath(msg.dir))
+		notestate.RecoveredTold(msg.at)
 		m.statusMsg = text // a toast wider than the terminal is not drawn
 		return m, m.showToast(text, ToastInfo, 10*time.Second)
 

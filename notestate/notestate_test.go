@@ -145,8 +145,64 @@ func TestRecoveredTextsAreWiped(t *testing.T) {
 	if err := os.Chtimes(files["local"], old, old); err != nil {
 		t.Fatal(err)
 	}
-	if _, left := SweepRecovered(now); left != 1 {
-		t.Fatalf("%d left", left)
+	if _, fresh := SweepRecovered(now); fresh != 1 {
+		t.Fatalf("%d to tell", fresh)
 	}
 	gone("ana b1", "ana b2", "local")
+}
+
+// Only lumi's own files count, and only those after the last notice. A file
+// somebody else put there is not deleted either.
+func TestRecoveredTextsAreToldOnce(t *testing.T) {
+	pin(t)
+	now := time.Now()
+	k := Key{Book: "b1", Note: "n.md"}
+	f, err := Recover(k, Gen(), "texto", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	theirs := filepath.Join(filepath.Dir(f), "minhas notas.md")
+	if err := os.WriteFile(theirs, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	old := now.Add(-RecoveredFor - time.Hour)
+	if err := os.Chtimes(theirs, old, old); err != nil {
+		t.Fatal(err)
+	}
+	if _, fresh := SweepRecovered(now); fresh != 1 {
+		t.Fatalf("%d to tell", fresh)
+	}
+	RecoveredTold(now.Add(time.Second))
+	if _, fresh := SweepRecovered(now); fresh != 0 {
+		t.Fatalf("%d told again", fresh)
+	}
+	f, err = Recover(k, Gen(), "outro", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(f, now, now.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if _, fresh := SweepRecovered(now); fresh != 1 {
+		t.Fatalf("%d to tell after another", fresh)
+	}
+	if n, _ := Unsent("", "", "b1"); n != 2 {
+		t.Fatalf("%d unsent", n)
+	}
+	// both once more in their last days
+	late := now.Add(RecoveredFor - 24*time.Hour)
+	RecoveredTold(now.Add(time.Hour))
+	if _, fresh := SweepRecovered(now.Add(RecoveredFor / 2)); fresh != 0 {
+		t.Fatalf("%d told halfway", fresh)
+	}
+	if _, fresh := SweepRecovered(late); fresh != 2 {
+		t.Fatalf("%d to tell in the last days", fresh)
+	}
+	RecoveredTold(late)
+	if _, fresh := SweepRecovered(late.Add(time.Hour)); fresh != 0 {
+		t.Fatalf("%d told again in the last days", fresh)
+	}
+	if _, err := os.Stat(theirs); err != nil {
+		t.Fatal("somebody else's file was deleted")
+	}
 }

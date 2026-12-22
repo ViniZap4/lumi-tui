@@ -6,6 +6,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -83,7 +84,7 @@ func Unsent(server, account, book string) (n int, dirs []string) {
 		had := n
 		files, _ := os.ReadDir(filepath.Join(dir, hash(book)))
 		for _, f := range files {
-			if !f.IsDir() && !strings.HasSuffix(f.Name(), ".tmp") {
+			if !f.IsDir() && (kind == drafts && strings.HasSuffix(f.Name(), ".json") || kind == recovered && ownName.MatchString(f.Name())) {
 				n++
 			}
 		}
@@ -94,14 +95,42 @@ func Unsent(server, account, book string) (n int, dirs []string) {
 	return n, dirs
 }
 
+// ownName is how Recover names its files; the folder may hold others.
+var ownName = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}-\d{6}-\d+-`)
+
+// told is as old as the last notice about recovered texts.
+const told = ".told"
+
+// RecoveredTold notes that the user was told about the texts up to now.
+func RecoveredTold(now time.Time) {
+	mu.Lock()
+	defer mu.Unlock()
+	base, err := RecoveredDir()
+	if err != nil || base == "" {
+		return
+	}
+	file := filepath.Join(base, told)
+	if os.WriteFile(file, nil, 0o600) == nil {
+		_ = os.Chtimes(file, now, now)
+	}
+}
+
+// lastDays is how long before a recovered text goes it is told once more.
+const lastDays = 3 * 24 * time.Hour
+
 // SweepRecovered deletes the recovered texts older than RecoveredFor and says
-// how many are left, and under which folder.
-func SweepRecovered(now time.Time) (dir string, left int) {
+// how many of the others are to be told, and under which folder: those that
+// came, or got to their last days, after the last notice.
+func SweepRecovered(now time.Time) (dir string, fresh int) {
 	mu.Lock()
 	defer mu.Unlock()
 	base, err := RecoveredDir()
 	if err != nil || base == "" {
 		return "", 0
+	}
+	var last time.Time
+	if info, err := os.Stat(filepath.Join(base, told)); err == nil {
+		last = info.ModTime()
 	}
 	var dirs []string
 	_ = filepath.WalkDir(base, func(p string, d fs.DirEntry, err error) error {
@@ -110,15 +139,24 @@ func SweepRecovered(now time.Time) (dir string, left int) {
 		}
 		if d.IsDir() {
 			dirs = append(dirs, p)
-		} else if info, err := d.Info(); err == nil && now.Sub(info.ModTime()) > RecoveredFor {
+			return nil
+		}
+		info, err := d.Info()
+		if err != nil || !ownName.MatchString(d.Name()) {
+			return nil
+		}
+		came := info.ModTime()
+		ends := came.Add(RecoveredFor - lastDays)
+		switch {
+		case now.Sub(came) > RecoveredFor:
 			_ = os.Remove(p)
-		} else {
-			left++
+		case came.After(last), now.After(ends) && ends.After(last):
+			fresh++
 		}
 		return nil
 	})
 	for _, dir := range slices.Backward(dirs) {
 		_ = os.Remove(dir) // only an empty one goes
 	}
-	return base, left
+	return base, fresh
 }
