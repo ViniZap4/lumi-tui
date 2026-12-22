@@ -319,7 +319,7 @@ func (m Model) settingsHalf() int { return max(1, (m.contentHeight()-8)/4) }
 func (m Model) updateConfig(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	key := msg.String()
 	if key == "ctrl+c" {
-		return m, tea.Quit
+		return m.quit()
 	}
 	switch {
 	case m.set.editing:

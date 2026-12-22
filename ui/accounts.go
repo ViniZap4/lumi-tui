@@ -494,7 +494,7 @@ func (m Model) updateAccounts(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if s.busy {
 		switch key {
 		case "ctrl+c":
-			return m, tea.Quit
+			return m.quit()
 		case "esc":
 			if s.linkCancel != nil {
 				s.linkCancel()
@@ -563,7 +563,7 @@ func (m Model) updateAccounts(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "esc", "q":
 		m.acct = nil
 	case "ctrl+c":
-		return m, tea.Quit
+		return m.quit()
 	case "j", "down":
 		s.cursor = clamp(s.cursor+1, 0, max(0, len(s.rows)-1))
 	case "k", "up":
@@ -659,7 +659,7 @@ func (m Model) updateLoginForm(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	f := s.form
 	if f.busy || f.success != "" {
 		if msg.String() == "ctrl+c" {
-			return m, tea.Quit
+			return m.quit()
 		}
 		return m, nil
 	}
@@ -687,7 +687,7 @@ func (m Model) updateLoginForm(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		return m.submitLogin()
 	case "ctrl+c":
-		return m, tea.Quit
+		return m.quit()
 	}
 	if f.lockServer && f.field < 2 {
 		return m, nil

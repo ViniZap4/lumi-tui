@@ -819,7 +819,7 @@ func (m Model) updateStartKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	s.count = ""
 	switch key {
 	case "ctrl+c":
-		return m, tea.Quit
+		return m.quit()
 	case "ctrl+d", "ctrl+u":
 		d := max(1, m.contentHeight()/2)
 		if key == "ctrl+u" {
@@ -899,7 +899,7 @@ func (m Model) updateStartKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if m.startBack() {
 			return m, nil
 		}
-		return m, tea.Sequence(m.saveAll(), tea.Quit)
+		return m.quit()
 	default:
 		if mm, cmd, ok := m.globalKey(key); ok {
 			return mm, cmd
@@ -914,7 +914,7 @@ func (m Model) updateStartFilter(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	s := m.start
 	switch msg.String() {
 	case "ctrl+c":
-		return m, tea.Quit
+		return m.quit()
 	case "esc":
 		s.query, s.typing = "", false
 		m.clampStart()
@@ -1064,11 +1064,13 @@ func (m Model) startOpenNote(bookID, root, rel string) (tea.Model, tea.Cmd) {
 		m.viewMode = ViewFullNote
 		return m, tea.Batch(m.loadItems, m.shapeCmd())
 	}
-	if m.bookMgr != nil && bookID != "" {
-		_ = m.bookMgr.SetActive(bookID)
-	}
-	m.switchTo, m.switchNote = root, abs
-	return m, tea.Quit
+	return m.leave(func(m Model) (Model, tea.Cmd) {
+		if m.bookMgr != nil && bookID != "" {
+			_ = m.bookMgr.SetActive(bookID)
+		}
+		m.switchTo, m.switchNote = root, abs
+		return m, tea.Quit
+	})
 }
 
 // startOpenBook opens registry book idx (this book: in place).

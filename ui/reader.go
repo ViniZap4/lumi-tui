@@ -145,7 +145,7 @@ func (m Model) buildDoc(p *notePane, old *readerDoc, width int, images bool) *re
 	if old != nil {
 		// same engine: cursor, marks, search and registers survive
 		cur, top := old.eng.Cursor(), old.eng.Top
-		old.eng.SetText(text)
+		old.eng.Replace(text)
 		old.eng.SetCursor(cur)
 		old.eng.Top = top
 		d.eng = old.eng

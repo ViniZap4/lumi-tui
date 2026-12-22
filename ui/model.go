@@ -172,6 +172,8 @@ type Model struct {
 	pendingLinkMove  *linkmove.Plan
 	pendingLinkNote  *domain.Note
 	pendingLinkTitle string
+	// pendingLeave waits for "quit and lose the edits?" (quit.go).
+	pendingLeave func(Model) (Model, tea.Cmd)
 
 	// Pending move operation
 	pendingMoveNote   *domain.Note

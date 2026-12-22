@@ -36,7 +36,7 @@ func (m Model) updateHome(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 	switch key {
 	case "ctrl+c":
-		return m, tea.Quit
+		return m.quit()
 	case "esc", "q", "h", "left":
 		return m.goStart()
 	case "-", "enter", "l", "right", "j", "k", "down", "up", "G", "ctrl+d", "ctrl+u":

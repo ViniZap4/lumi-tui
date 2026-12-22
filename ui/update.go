@@ -306,6 +306,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.onSettingsReload(msg)
 
 	case tea.KeyMsg:
+		if m.pendingLeave != nil {
+			return m.updateLeave(msg)
+		}
 		if m.acct != nil {
 			return m.updateAccounts(msg)
 		}

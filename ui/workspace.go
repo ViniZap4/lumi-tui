@@ -43,11 +43,13 @@ func (v paneView) String() string {
 
 // noteBuffer is one open note: the editor engine and save state.
 type noteBuffer struct {
-	path      string
-	note      *domain.Note
-	eng       *vim.Engine
-	savedGen  int
-	savedBody string // body as on disk after the last load/save
+	path     string
+	note     *domain.Note
+	eng      *vim.Engine
+	savedGen int
+	// savedBody is the body as on disk after the last load or save, as
+	// readBody gives it (a note's without the space around it).
+	savedBody string
 	isBoard   bool
 	isCanvas  bool
 	// meta is the frontmatter read at load (boards plan in external mode
@@ -345,11 +347,19 @@ func (m *Model) releaseBuffer(old *notePane, keep *noteBuffer) tea.Cmd {
 			return nil
 		}
 	}
+	return m.dropBuffer(old.buf)
+}
+
+// dropBuffer saves and forgets b. One that could not be saved stays open
+// without a pane: the note opens with its edits again, and quitting asks.
+func (m *Model) dropBuffer(b *noteBuffer) tea.Cmd {
 	var cmd tea.Cmd
-	if old.buf.dirty() {
-		cmd = m.saveBuffer(old.buf)
+	if b.dirty() {
+		cmd = m.saveBuffer(b)
 	}
-	delete(m.ws.bufs, old.buf.path)
+	if !b.dirty() {
+		delete(m.ws.bufs, b.path)
+	}
 	return cmd
 }
 
@@ -452,10 +462,9 @@ func (m *Model) onlyPane() tea.Cmd {
 	keep := m.ws.focus
 	for _, p := range m.ws.leaves() {
 		if p != keep && p.buf != keep.buf {
-			if _, open := m.ws.bufs[p.buf.path]; open && p.buf.dirty() {
-				cmds = append(cmds, m.saveBuffer(p.buf))
+			if _, open := m.ws.bufs[p.buf.path]; open {
+				cmds = append(cmds, m.dropBuffer(p.buf))
 			}
-			delete(m.ws.bufs, p.buf.path)
 		}
 	}
 	m.ws.root = &layoutNode{pane: keep}
@@ -507,14 +516,19 @@ func (m *Model) saveBuffer(b *noteBuffer) tea.Cmd {
 		return m.showToast(i18n.T(i18n.CoreSaveErr, err.Error()), ToastError, 4*time.Second)
 	}
 	var notice tea.Cmd
-	if err == nil && disk != b.savedBody && disk != body {
+	if err == nil && disk != b.savedBody {
 		var merged bool
 		if body, merged, notice = m.mergeDisk(b, body, disk); !merged {
 			return notice
 		}
 	}
-	if body == b.savedBody && err == nil && disk == body {
+	saved := strings.TrimSpace(body) // as ReadRaw gives it back
+	if err == nil && disk == saved {
+		b.saveErr = ""
 		b.savedGen = b.eng.Gen()
+		if b.note != nil {
+			b.note.Content = body
+		}
 		return notice
 	}
 	if err := filesystem.WriteBody(b.path, body, true, saveNow()); err != nil {
@@ -522,7 +536,7 @@ func (m *Model) saveBuffer(b *noteBuffer) tea.Cmd {
 		return m.showToast(i18n.T(i18n.CoreSaveErr, err.Error()), ToastError, 4*time.Second)
 	}
 	b.saveErr = ""
-	b.savedBody, b.savedGen = body, b.eng.Gen()
+	b.savedBody, b.savedGen = saved, b.eng.Gen()
 	if b.note != nil {
 		b.note.Content = body
 	}
@@ -533,23 +547,33 @@ func (m *Model) saveBuffer(b *noteBuffer) tea.Cmd {
 // mergeDisk brings disk, a version of the file that is not the one b was
 // loaded from, together with body, b's text. merged false: they overlap (or
 // the result would not be a sound canvas), so body was kept as a conflict copy and
-// b holds the disk version, or that failed and nothing changed.
+// b holds the disk version, or that failed and nothing changed. Unless
+// it failed, disk is what b's next save compares with, and undo starts again.
 func (m *Model) mergeDisk(b *noteBuffer, body, disk string) (text string, merged bool, notice tea.Cmd) {
+	if disk == body || !b.isCanvas && disk == strings.TrimSpace(body) {
+		// the other side made the same change: it is theirs too
+		m.takeText(b, body)
+		b.savedBody = disk
+		return body, true, nil
+	}
 	text, merged = merge3(b.savedBody, body, disk)
 	if merged && b.isCanvas {
 		merged = goodCanvasMerge(text, body, disk)
 	}
 	if merged {
 		cur := b.eng.Cursor()
-		b.eng.SetText(text)
+		b.eng.Replace(text)
 		b.eng.SetCursor(cur)
+		b.savedBody = disk
 		return text, true, m.showToast(i18n.T(i18n.CoreServerMerged), ToastInfo, 3*time.Second)
 	}
 	cp, err := writeConflictCopy(b.path, body)
 	if err != nil {
+		b.saveErr = err.Error()
 		return body, false, m.showToast(i18n.T(i18n.CoreConflictErr, err.Error()), ToastError, 5*time.Second)
 	}
-	b.eng.SetText(disk)
+	b.eng.Replace(disk)
+	b.saveErr = ""
 	b.savedBody, b.savedGen = disk, b.eng.Gen()
 	return disk, false, m.showToast(i18n.T(i18n.CoreConflictCopy, filepath.Base(cp)), ToastError, 6*time.Second)
 }
@@ -561,10 +585,11 @@ func (m *Model) saveCanvas(b *noteBuffer, text string) tea.Cmd {
 	}
 	disk, err := readBody(b.path)
 	if err != nil && !os.IsNotExist(err) {
+		b.saveErr = err.Error()
 		return m.showToast(i18n.T(i18n.CoreSaveErr, err.Error()), ToastError, 4*time.Second)
 	}
 	var notice tea.Cmd
-	if err == nil && disk != b.savedBody && disk != text {
+	if err == nil && disk != b.savedBody {
 		var merged bool
 		if text, merged, notice = m.mergeDisk(b, text, disk); !merged {
 			return notice
@@ -576,8 +601,10 @@ func (m *Model) saveCanvas(b *noteBuffer, text string) tea.Cmd {
 		warn = m.showToast(i18n.T(i18n.CoreCanvasBadJSON), ToastInfo, 3*time.Second)
 	}
 	if err := atomicWrite(b.path, []byte(text)); err != nil {
+		b.saveErr = err.Error()
 		return m.showToast(i18n.T(i18n.CoreSaveErr, err.Error()), ToastError, 4*time.Second)
 	}
+	b.saveErr = ""
 	b.savedBody, b.savedGen = text, b.eng.Gen()
 	m.localEdit()
 	return tea.Batch(notice, warn)
@@ -796,7 +823,15 @@ func (m *Model) restoreLayout(focusPath string) bool {
 		}
 		sl.Focus = rel
 	}
+	old := m.ws
 	m.ws = &workspace{bufs: map[string]*noteBuffer{}}
+	if old != nil {
+		for p, b := range old.bufs { // edits that are only here go along
+			if b.dirty() {
+				m.ws.bufs[p] = b
+			}
+		}
+	}
 	var build func(sp savedPane, parent *layoutNode) *layoutNode
 	build = func(sp savedPane, parent *layoutNode) *layoutNode {
 		if sp.Dir == "" {
@@ -841,7 +876,7 @@ func (m *Model) restoreLayout(focusPath string) bool {
 	}
 	m.ws.root = build(sl.Root, nil)
 	if m.ws.root == nil {
-		m.ws = nil
+		m.ws = old
 		return false
 	}
 	for _, p := range m.ws.leaves() {

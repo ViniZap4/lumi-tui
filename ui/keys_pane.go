@@ -106,8 +106,8 @@ func (m Model) commonNoteKey(key string) (Model, tea.Cmd, bool) {
 	}
 	switch key {
 	case "ctrl+c":
-		cmd := m.saveAll()
-		return m, tea.Sequence(cmd, tea.Quit), true
+		mm, cmd := m.quit()
+		return mm, cmd, true
 	case "ctrl+w":
 		m.winPending = true
 		return m, nil, true
@@ -277,12 +277,21 @@ func (m *Model) reloadBuffer(path string) {
 		m.statusMsg = i18n.T(i18n.CoreChangedOnDisk)
 		return
 	}
-	cur := b.eng.Cursor()
-	b.eng.SetText(body)
-	b.eng.SetCursor(cur)
+	m.takeText(b, body)
 	b.savedBody, b.savedGen = body, b.eng.Gen()
 	if n, err := filesystem.ReadNote(path); err == nil {
 		b.note = n
+	}
+}
+
+// takeText puts a text from the disk in b. Undo starts again from it, else one
+// `u` and the autosave would take the other side's change from everybody.
+func (m *Model) takeText(b *noteBuffer, text string) {
+	cur := b.eng.Cursor()
+	dropped := b.eng.Replace(text)
+	b.eng.SetCursor(cur)
+	if dropped && m.ws != nil && m.ws.focus != nil && m.ws.focus.buf == b {
+		m.statusMsg = i18n.T(i18n.CoreUndoRestarts)
 	}
 }
 
@@ -339,8 +348,7 @@ func (m Model) updateEditor(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				return m.followLink(p, l, "replace")
 			}
 		case "ctrl+c":
-			cmd := m.saveAll()
-			return m, tea.Sequence(cmd, tea.Quit)
+			return m.quit()
 		}
 	}
 	before := e.Gen()
@@ -408,9 +416,15 @@ func (m Model) runEffect(p *notePane, ef vim.Effect) (Model, tea.Cmd) {
 		m.statusMsg = i18n.T(i18n.CoreWritten, filepath.Base(p.buf.path))
 		return m, cmd
 	case vim.EffQuit, vim.EffWriteQuit:
+		if ef.Name == "all" && !ef.Bang {
+			return m.quit()
+		}
 		cmd := m.saveAll()
-		if ef.Name == "all" {
+		if ef.Name == "all" { // :qa! goes even if it could not save
 			return m, tea.Sequence(cmd, tea.Quit)
+		}
+		if p.buf.dirty() && !ef.Bang {
+			return m, cmd // it could not be saved: it stays in sight
 		}
 		if len(m.ws.leaves()) > 1 {
 			return m, tea.Batch(cmd, m.closePane())

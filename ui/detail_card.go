@@ -157,7 +157,7 @@ func (m Model) updateInlineCard(key string) (tea.Model, tea.Cmd) {
 			p.binput, p.bvalue = "edit", b.Columns[ic.col].Cards[ic.card].Title
 		}
 	case "ctrl+c":
-		return m, tea.Quit
+		return m.quit()
 	}
 	return m, nil
 }

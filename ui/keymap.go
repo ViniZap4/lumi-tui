@@ -101,7 +101,8 @@ func (m *Model) takeCount() int {
 func (m Model) globalKey(key string) (Model, tea.Cmd, bool) {
 	switch key {
 	case "ctrl+c":
-		return m, tea.Quit, true
+		mm, cmd := m.quit()
+		return mm, cmd, true
 	case " ":
 		m.openPalette("")
 		return m, nil, true
@@ -726,7 +727,7 @@ func (m Model) runCommand(id string) (tea.Model, tea.Cmd) {
 	case "help":
 		m.showHelp, m.helpScroll = true, 0
 	case "quit":
-		return m, tea.Sequence(m.saveAll(), tea.Quit)
+		return m.quit()
 	}
 	return m, open
 }

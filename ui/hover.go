@@ -71,7 +71,7 @@ func (m Model) updateHover(key string) (tea.Model, tea.Cmd) {
 	case "ctrl+w":
 		h.win = true
 	case "ctrl+c":
-		return m, tea.Quit
+		return m.quit()
 	}
 	return m, nil
 }

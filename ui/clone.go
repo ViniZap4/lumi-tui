@@ -200,7 +200,7 @@ func (m Model) updateClone(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.clone = nil
 		return m, nil
 	case "ctrl+c":
-		return m, tea.Quit
+		return m.quit()
 	case "enter":
 		return m.submitClone()
 	case "tab":

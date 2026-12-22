@@ -50,6 +50,9 @@ const (
 	CoreOpenErr             Key = "core.open_err"
 	CoreSaveErr             Key = "core.save_err"
 	CoreServerMerged        Key = "core.server_merged"
+	CoreUndoRestarts        Key = "core.undo_restarts"
+	CoreLeaveUnsavedQ       Key = "core.leave_unsaved_q"
+	CoreLeaveUnsavedHint    Key = "core.leave_unsaved_hint"
 	CoreConflictErr         Key = "core.conflict_err"
 	CoreConflictCopy        Key = "core.conflict_copy"
 	CoreCanvasBadJSON       Key = "core.canvas_bad_j_s_o_n"
@@ -188,9 +191,12 @@ func init() {
 		CoreViewCanvas:          {"canvas", "canvas"},
 		CoreOpenErr:             {"abrir: %s", "open: %s"},
 		CoreSaveErr:             {"salvar: %s", "save: %s"},
-		CoreServerMerged:        {"nota mudou no servidor — edições combinadas", "note changed on the server — edits merged"},
+		CoreServerMerged:        {"nota mudou no servidor — edições combinadas; desfazer recomeça aqui", "note changed on the server — edits merged; undo starts again here"},
+		CoreUndoRestarts:        {"a nota mudou fora do editor — desfazer recomeça aqui", "the note changed outside the editor — undo starts again here"},
+		CoreLeaveUnsavedQ:       {"não foi possível salvar %s — sair e perder as edições?", "could not save %s — leave and lose the edits?"},
+		CoreLeaveUnsavedHint:    {"y sair · n voltar", "y leave · n go back"},
 		CoreConflictErr:         {"conflito: %s", "conflict: %s"},
-		CoreConflictCopy:        {"conflito: sua versão ficou em %s", "conflict: your version is in %s"},
+		CoreConflictCopy:        {"conflito: sua versão ficou em %s; desfazer recomeça aqui", "conflict: your version is in %s; undo starts again here"},
 		CoreCanvasBadJSON:       {"canvas com JSON inválido (salvo assim mesmo)", "canvas with invalid JSON (saved anyway)"},
 		CoreEditorErr:           {"editor: %s", "editor: %s"},
 		CorePreviewSuffix:       {" (prévia)", " (preview)"},

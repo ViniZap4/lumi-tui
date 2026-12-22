@@ -223,7 +223,7 @@ func (m Model) templateInsert(buf *noteBuffer, tpl string, at vim.Pos, atCaret b
 	}
 	body := buf.eng.Text()
 	var notice tea.Cmd
-	if err == nil && disk != buf.savedBody && disk != body {
+	if err == nil && disk != buf.savedBody {
 		// the file changed since it was loaded: its new text stays too
 		var merged bool
 		if body, merged, notice = m.mergeDisk(buf, body, disk); !merged {
@@ -252,7 +252,11 @@ func (m Model) templateInsert(buf *noteBuffer, tpl string, at vim.Pos, atCaret b
 		return m, m.showToast(i18n.T(i18n.TplInsertErr, err.Error()), ToastError, 4*time.Second)
 	}
 	h2, b2, _ := filesystem.ReadRaw(buf.path)
-	buf.eng.SetText(b2) // one undo step
+	if strings.Contains(next, b2) {
+		buf.eng.SetText(b2) // one undo step
+	} else {
+		m.takeText(buf, b2) // somebody wrote right after
+	}
 	buf.savedBody, buf.savedGen = b2, buf.eng.Gen()
 	buf.meta = bufferMeta(h2, b2)
 	if n, err := filesystem.ReadNote(buf.path); err == nil {

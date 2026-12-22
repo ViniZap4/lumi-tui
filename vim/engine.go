@@ -366,8 +366,8 @@ func (e *Engine) Register(r rune) Register {
 	return e.regs[r]
 }
 
-// SetText replaces the buffer (an external reload). Undo history is
-// kept as one change so `u` brings the old text back.
+// SetText replaces the buffer with the person's own next text (an action):
+// one undo step. A text that came from elsewhere goes through Replace.
 func (e *Engine) SetText(text string) {
 	if text == e.Text() {
 		return
@@ -376,6 +376,25 @@ func (e *Engine) SetText(text string) {
 	e.lines = splitLines(text)
 	e.gen++
 	e.clampCursor(false)
+}
+
+// Replace puts a text from outside (the disk, the server) in the buffer and
+// clears undo and redo: a step back to before it would take away what somebody
+// else wrote. dropped says whether there was history. What is being typed in
+// insert mode can still be undone, down to text.
+func (e *Engine) Replace(text string) (dropped bool) {
+	dropped = len(e.undo)+len(e.redo) > 0
+	e.undo, e.redo = nil, nil
+	if text != e.Text() {
+		e.lines = splitLines(text)
+		e.gen++
+		e.clampCursor(e.mode == ModeInsert)
+	}
+	if e.mode == ModeInsert || e.mode == ModeReplace {
+		e.replOrig, e.block = nil, nil // both are about the old lines
+		e.checkpoint()
+	}
+	return dropped
 }
 
 // SetCursor moves the cursor (clamped).

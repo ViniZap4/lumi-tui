@@ -114,11 +114,14 @@ func (m Model) switchToBook(idx int) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	}
-	if err := m.bookMgr.SetActive(b.ID); err != nil {
-		return m, m.showToast(i18n.T(i18n.BookToastErr, err.Error()), ToastError, 4*time.Second)
-	}
-	m.switchTo = b.AbsPath()
-	return m, tea.Quit
+	return m.leave(func(m Model) (Model, tea.Cmd) {
+		if err := m.bookMgr.SetActive(b.ID); err != nil {
+			cmd := m.showToast(i18n.T(i18n.BookToastErr, err.Error()), ToastError, 4*time.Second)
+			return m, cmd
+		}
+		m.switchTo = b.AbsPath()
+		return m, tea.Quit
+	})
 }
 
 func stateColor(s books.State) lipgloss.Color {
