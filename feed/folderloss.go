@@ -15,6 +15,8 @@ import (
 	"github.com/vinizap/lumi/tui-client/filesystem"
 	"github.com/vinizap/lumi/tui-client/i18n"
 	"strings"
+	"time"
+	"unicode"
 )
 
 // Folder loss (SPEC-ENTERPRISE §8.8, threat T24). A note can leave this
@@ -114,76 +116,83 @@ func (s *Syncer) fileOf(e NoteEntry) (string, *domain.Note) {
 
 // ReleaseAlias is for an id the server shows as a note of its own: it is no
 // longer another name for one this client has (that id was taken by a note
-// this account could not see). The file that says it gets its note's id.
-func (s *Syncer) ReleaseAlias(id string) {
+// this account could not see). The file that says it gets its note's id. An
+// error names a file that could not: the id then stays the other name, and
+// the server's note is not brought until somebody sees to that file.
+func (s *Syncer) ReleaseAlias(id string) error {
 	to, ok := s.Cache.Aliases[id]
 	if !ok {
-		return
+		return nil
 	}
-	delete(s.Cache.Aliases, id)
+	if id == to || s.Root == "" {
+		delete(s.Cache.Aliases, id)
+		return nil
+	}
 	e := s.Cache.Notes[to]
-	switch p, n := s.fileOf(e); {
-	case n == nil:
-	case noHeaderID(p, n): // known by its path from now on
+	p, n := s.fileOf(e)
+	if n == nil && p != "" {
+		if _, err := os.Lstat(p); err == nil {
+			return s.fileError(p)
+		}
+	}
+	switch {
+	case n != nil && noHeaderID(p, n): // known by its path from now on
 		e.Plain, e.Header = true, false
 		s.setNote(to, e)
-	case n.ID == id:
-		_, _ = rewriteFrontmatterID(p, id, to)
+		p = ""
+	case n != nil && !filesystem.HasHeaderID(n) && !filesystem.IsCanvas(p):
+		return s.fileError(p) // its header cannot be read
+	case n != nil && n.ID == to:
+		p = ""
+	case n == nil || n.ID != id: // renamed since the last sync
+		var found []string
+		s.walkNotes(func(q string, n *domain.Note) bool {
+			if filesystem.HasHeaderID(n) && n.ID == id {
+				found = append(found, q)
+			}
+			return len(found) < 2
+		})
+		if len(found) > 1 {
+			return s.fileError(found[1])
+		}
+		p = strings.Join(found, "")
 	}
+	if p != "" {
+		if !s.inside(p) {
+			return s.fileError(p)
+		}
+		if ok, err := rewriteFrontmatterID(p, id, to); !ok || err != nil {
+			return s.fileError(p)
+		}
+	}
+	delete(s.Cache.Aliases, id)
+	return nil
 }
 
 // ResumeListed is Resume for the hidden notes that are in the server's list. A
 // refused push (denied) stays: the list says nothing about writing. dry: no
-// file is written.
-func (s *Syncer) ResumeListed(notes []account.RemoteNote, dry bool) {
+// file is written. The errors are ReleaseAlias's, by id: leave those notes
+// alone.
+func (s *Syncer) ResumeListed(notes []account.RemoteNote, dry bool) map[string]error {
+	bad := map[string]error{}
 	for _, n := range notes {
 		if !dry {
-			s.ReleaseAlias(n.ID)
+			if err := s.ReleaseAlias(n.ID); err != nil {
+				bad[n.ID] = err
+				continue
+			}
 		}
 		delete(s.Cache.Missing, n.ID)
 		if s.isHidden(n.ID) {
 			s.Resume(n.ID)
 		}
 	}
-	for _, n := range notes {
-		s.resumeAt(n, dry)
-	}
+	return bad
 }
 
 func (s *Syncer) isHidden(id string) bool {
 	u, ok := s.Cache.Unsynced[id]
 	return ok && u.Reason != UnsyncedDenied
-}
-
-// resumeAt is Resume for a note this client does not know, at the path of one
-// that was hidden: a folder rule gives its notes new ids (SPEC-ENTERPRISE
-// §8.7), and they keep them when it is released. The file is returned, "" when
-// there is none.
-func (s *Syncer) resumeAt(rn account.RemoteNote, dry bool) string {
-	if len(s.Cache.Unsynced) == 0 || s.Known(rn.ID) || s.IsUnsynced(rn.ID) {
-		return ""
-	}
-	for old, u := range s.Cache.Unsynced {
-		if !s.isHidden(old) || u.Path == "" || filepath.ToSlash(u.Path) != rn.Path {
-			continue
-		}
-		p, n := s.fileOf(NoteEntry{Path: u.Path})
-		if n == nil || filesystem.IsCanvas(p) || filesystem.HasHeaderID(n) && s.ServerID(n.ID) != old {
-			return ""
-		}
-		delete(s.Cache.Unsynced, old)
-		s.Cache.Unsynced[rn.ID] = u
-		s.Resume(rn.ID)
-		if filesystem.HasHeaderID(n) {
-			if dry {
-				s.Alias(n.ID, rn.ID)
-			} else {
-				s.TakeID(p, n.ID, rn.ID)
-			}
-		}
-		return p
-	}
-	return ""
 }
 
 // noteRowAPI asks for one note by its id.
@@ -417,14 +426,13 @@ func (s *Syncer) FileID(absPath string, n *domain.Note) (id string, known bool) 
 	return n.ID, false
 }
 
-// AdoptHeaderIDs is for a synced file whose header says another id than its
-// note's: a header added to a file known by its path, or an old copy (an open
-// editor, git, a sync tool) from before the note got its id. An id nobody
-// knows, not even the server, is another name for the same note, as long as
-// the text is still that note's and no other file is it. Else the file is a
-// new note at an old path: a copy too many is better than its text over
-// everybody's.
-func (s *Syncer) AdoptHeaderIDs(ctx context.Context) {
+// AdoptHeaderIDs is for the files known by their path that got a header with
+// an id since: an id nobody knows, not even the server, is another name for
+// the same note, as long as the text is still that note's and no other file is
+// it. Else the file is a new note at an old path: a copy too many is better
+// than its text over everybody's. all: read also the files whose size and time
+// are those of the last pass.
+func (s *Syncer) AdoptHeaderIDs(ctx context.Context, all bool) {
 	if s.Root == "" {
 		return
 	}
@@ -432,11 +440,25 @@ func (s *Syncer) AdoptHeaderIDs(ctx context.Context) {
 	var moved map[string]bool // body hashes of files without an id
 	for _, id := range slices.Sorted(maps.Keys(s.Cache.Notes)) {
 		e := s.Cache.Notes[id]
-		if !e.Plain && !e.Header {
+		rel, err := safeRel(e.Path)
+		if !e.Plain || err != nil {
 			continue
 		}
-		p, n := s.fileOf(e)
-		if n == nil || filesystem.IsCanvas(p) || !filesystem.HasHeaderID(n) || s.ServerID(n.ID) != n.ID || n.ID == id || s.Known(n.ID) || s.IsUnsynced(n.ID) {
+		info, err := os.Stat(filepath.Join(s.Root, rel))
+		if err != nil || !all && e.MTime != 0 && info.Size() == e.Size && info.ModTime().UnixNano() == e.MTime {
+			continue
+		}
+		_, n := s.fileOf(e)
+		if n == nil {
+			continue
+		}
+		if time.Since(info.ModTime()) > mtimeStep {
+			e.Size, e.MTime = info.Size(), info.ModTime().UnixNano()
+		} else {
+			e.Size, e.MTime = 0, 0 // may be saved again within the same time
+		}
+		s.Cache.Notes[id] = e
+		if !filesystem.HasHeaderID(n) || s.ServerID(n.ID) != n.ID || n.ID == id || s.Known(n.ID) || s.IsUnsynced(n.ID) {
 			continue
 		}
 		if _, stuck := s.Cache.Stuck[n.ID]; stuck || !s.sameNote(id, e, n.Content) {
@@ -453,21 +475,29 @@ func (s *Syncer) AdoptHeaderIDs(ctx context.Context) {
 				return true
 			})
 		}
-		if ids[id] != "" || e.Plain && moved[e.Hash] {
+		if ids[id] != "" || moved[e.Hash] {
 			continue
 		}
 		there, err := s.StillThere(ctx, n.ID)
-		if StopsPass(err) {
-			return
-		}
-		if err == nil && there == nil {
+		switch {
+		case err != nil: // ask again
+			e.Size, e.MTime = 0, 0
+			s.Cache.Notes[id] = e
+			if StopsPass(err) {
+				return
+			}
+		case there == nil:
 			s.Alias(n.ID, id)
 		}
 	}
 }
 
-// sameNote: body is a version of the note's last synced text, i.e. at least
-// half of its lines are in that text.
+// mtimeStep is the coarsest file time in use (FAT).
+const mtimeStep = 2 * time.Second
+
+// sameNote: body is the note's last synced text or a version of it. Half of
+// the lines of each are in the other, and at least three of those say
+// something: headings and marks alone may come from a template.
 func (s *Syncer) sameNote(id string, e NoteEntry, body string) bool {
 	if BodyHash(body) == e.Hash {
 		return true
@@ -476,20 +506,34 @@ func (s *Syncer) sameNote(id string, e NoteEntry, body string) bool {
 	if !ok {
 		return false
 	}
-	have := map[string]bool{}
-	for l := range strings.Lines(base.Text) {
-		have[strings.TrimSpace(l)] = true
-	}
-	all, hits := 0, 0
-	for l := range strings.Lines(body) {
-		if l = strings.TrimSpace(l); l != "" {
-			all++
-			if have[l] {
-				hits++
+	lines := func(text string) (all []string, set map[string]bool) {
+		set = map[string]bool{}
+		for l := range strings.Lines(text) {
+			if l = strings.TrimSpace(l); l != "" {
+				all = append(all, l)
+				set[l] = true
 			}
 		}
+		return all, set
 	}
-	return all > 0 && hits*2 >= all
+	mine, inMine := lines(body)
+	theirs, inTheirs := lines(base.Text)
+	half := func(of []string, in map[string]bool) bool {
+		n := 0
+		for _, l := range of {
+			if in[l] {
+				n++
+			}
+		}
+		return n*2 >= len(of)
+	}
+	shared := 0
+	for l := range inMine {
+		if inTheirs[l] && !strings.HasPrefix(l, "#") && strings.ContainsFunc(l, unicode.IsLetter) {
+			shared++
+		}
+	}
+	return shared >= 3 && half(mine, inTheirs) && half(theirs, inMine)
 }
 
 // noHeaderID: only the file's path can say which note it is. A header that is
@@ -652,28 +696,24 @@ func (s *Syncer) Rekey(oldID, newID, absPath string) (*Conflict, error) {
 		}
 	}
 	if localID == oldID && s.inside(absPath) {
-		ok, err := rewriteFrontmatterID(absPath, oldID, newID)
-		if err != nil {
+		if _, err := rewriteFrontmatterID(absPath, oldID, newID); err != nil {
 			return nil, err
 		}
-		if ok {
-			return nil, nil
-		}
 	}
+	// also when the header says newID now: an old copy may bring oldID back
 	s.Alias(localID, newID)
 	return nil, nil
 }
 
 // TakeID gives the file at absPath, whose header says localID, the id the
-// server knows it by: in the header, else as an alias.
+// server knows it by, in the header when possible. The old id stays another
+// name for it: an old copy (an open editor, git, a sync tool) may bring it back.
 func (s *Syncer) TakeID(absPath, localID, id string) {
 	if localID == id {
 		return
 	}
 	if s.inside(absPath) {
-		if ok, err := rewriteFrontmatterID(absPath, localID, id); ok && err == nil {
-			return
-		}
+		_, _ = rewriteFrontmatterID(absPath, localID, id)
 	}
 	s.Alias(localID, id)
 }
@@ -704,12 +744,11 @@ func rewriteFrontmatterID(path, oldID, newID string) (bool, error) {
 	for _, line := range strings.SplitAfter(fm, "\n") {
 		trimmed := strings.TrimRight(line, "\r\n")
 		if strings.HasPrefix(trimmed, "id:") {
-			v := strings.TrimSpace(strings.TrimPrefix(trimmed, "id:"))
-			v = strings.Trim(v, `"'`)
+			v, rest := idValue(strings.TrimPrefix(trimmed, "id:"))
 			if v != oldID {
 				return false, nil
 			}
-			out := text[:off] + "id: " + newID + text[off+len(trimmed):]
+			out := text[:off] + "id: " + newID + rest + text[off+len(trimmed):]
 			info, err := os.Stat(path)
 			if err != nil {
 				return false, err
@@ -737,12 +776,41 @@ func rewriteFrontmatterID(path, oldID, newID string) (bool, error) {
 	return false, nil
 }
 
+// idValue splits what follows `id:` into the value and the rest of the line (a
+// comment).
+func idValue(s string) (v, rest string) {
+	s = strings.TrimLeft(s, " \t")
+	if s != "" && (s[0] == '"' || s[0] == '\'') {
+		if i := strings.IndexByte(s[1:], s[0]); i >= 0 {
+			return s[1 : 1+i], s[i+2:]
+		}
+		return "", ""
+	}
+	end := len(s)
+	for i := 1; i < len(s); i++ {
+		if s[i] == '#' && (s[i-1] == ' ' || s[i-1] == '\t') {
+			end = i
+			break
+		}
+	}
+	v = strings.TrimRight(s[:end], " \t")
+	return v, s[len(v):]
+}
+
 // Known reports whether this client synced the note before (it has a
 // cache entry): a known note missing from the server list was deleted,
 // hidden or re-keyed, never "new".
 func (s *Syncer) Known(noteID string) bool {
 	_, ok := s.Cache.Notes[noteID]
 	return ok
+}
+
+// unsettled: the note was given back after it was hidden and has not synced
+// since. Its file may hold what this account may not see: when the note goes,
+// it stops syncing and never becomes a new one.
+func (s *Syncer) unsettled(noteID string) bool {
+	e, ok := s.Cache.Notes[noteID]
+	return ok && e.Hash == ""
 }
 
 // Settled is what SettleMissing did.
@@ -761,7 +829,7 @@ const (
 // or no answer, reads as hidden too (§8.8): a real delete says so.
 func (s *Syncer) SettleMissing(ctx context.Context, noteID, absPath string) (string, Settled, *Conflict) {
 	d, ok := s.tombstoneFor(ctx, noteID)
-	if ok && d.IsDelete() {
+	if ok && d.IsDelete() && !s.unsettled(noteID) {
 		return "", SettledNone, nil
 	}
 	if ok && d.Reason == account.ReasonRekeyed && d.NewID != "" {
@@ -869,7 +937,7 @@ func (s *Syncer) onGone(ctx context.Context, local *domain.Note, res PushResult,
 		defer func() { s.retried = false }()
 		return s.Push(ctx, local.Path)
 	}
-	if !d.IsDelete() {
+	if !d.IsDelete() || s.unsettled(local.ID) {
 		if err := s.StopSyncing(local.ID, UnsyncedHidden); err != nil {
 			return res, err
 		}

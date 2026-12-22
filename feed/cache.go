@@ -78,6 +78,9 @@ type NoteEntry struct {
 	// Header: the file had an id in its header (or is a canvas). An entry
 	// with neither was written by a version that did not record this.
 	Header bool `json:"header,omitempty"`
+	// Size and MTime (ns) of a Plain file when AdoptHeaderIDs last read it.
+	Size  int64 `json:"size,omitempty"`
+	MTime int64 `json:"mtime,omitempty"`
 }
 
 // BodyHash hashes a note body, normalised the way filesystem.ReadNote

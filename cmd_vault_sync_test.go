@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -763,19 +764,34 @@ func TestVaultSyncKeepsAPlainNoteThatGotAHeader(t *testing.T) {
 // devices and tools read the same one.
 func TestVaultSyncWritesTheIDOfAnImport(t *testing.T) {
 	srv, dir, sync := syncEnv(t)
-	srv.TakenIDs = map[string]string{"meu": "n0op", "fluxo": "n0fl"}
-	writeFile(t, dir, "novo.md", "---\nid: meu # nota\ntags: [x]\n---\n\num\n")
-	writeFile(t, dir, "outro.md", "---\nid: \"fluxo\"\ntags: [x]\n---\n\num\n")
+	srv.TakenIDs = map[string]string{"meu": "n0op", "fluxo": "n0fl", "trava": "n0tr"}
+	const body = "tags: [x]\n---\n\num\n"
+	writeFile(t, dir, "novo.md", "---\nid: meu # nota\n"+body)
+	writeFile(t, dir, "outro.md", "---\nid: \"fluxo\"\n"+body)
+	writeFile(t, dir, "trava.md", "---\nid: &x preso\n"+body)
 	if code, out := sync(); code != 0 {
 		t.Fatal(out)
 	}
-	if b, _ := os.ReadFile(filepath.Join(dir, "outro.md")); string(b) != "---\nid: n0fl\ntags: [x]\n---\n\num\n" {
-		t.Fatalf("header\n%s", b)
+	for rel, want := range map[string]string{"novo.md": "id: n0op # nota\n", "outro.md": "id: n0fl\n", "trava.md": "id: &x preso\n"} {
+		if b, _ := os.ReadFile(filepath.Join(dir, rel)); string(b) != "---\n"+want+body {
+			t.Fatalf("header\n%s", b)
+		}
 	}
-	// a line lumi will not rewrite keeps its bytes; the alias does the job
-	writeFile(t, dir, "novo.md", "---\nid: meu # nota\ntags: [x]\n---\n\num, meu\n")
-	if code, out := sync(); code != 0 || len(srv.ImportedPaths()) != 2 || strings.TrimSpace(srv.Text("n0op")) != "um, meu" {
-		t.Fatalf("exit %d, imported %v, server %q\n%s", code, srv.ImportedPaths(), srv.Text("n0op"), out)
+	// a line lumi cannot rewrite keeps its bytes; the alias does the job
+	writeFile(t, dir, "trava.md", "---\nid: &x preso\n---\n\num, meu\n")
+	if code, out := sync(); code != 0 || len(srv.ImportedPaths()) != 3 || strings.TrimSpace(srv.Text("n0tr")) != "um, meu" {
+		t.Fatalf("exit %d, imported %v, server %q\n%s", code, srv.ImportedPaths(), srv.Text("n0tr"), out)
+	}
+	// that id turns out to be a real note: the file is named, and neither note
+	// is touched
+	srv.AddNote("preso", "deles.md", "deles")
+	writeFile(t, dir, "trava.md", "---\nid: &x preso\n---\n\num, meu, dois\n")
+	code, out := sync()
+	if code != 2 || !strings.Contains(out, "trava.md: the file could not be read as this note") || srv.Text("preso") != "deles" {
+		t.Fatalf("exit %d, server %q\n%s", code, srv.Text("preso"), out)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "deles.md")); err == nil || strings.TrimSpace(srv.Text("n0tr")) != "um, meu, dois" {
+		t.Fatalf("%v, server %q", err, srv.Text("n0tr"))
 	}
 }
 
@@ -891,25 +907,86 @@ func TestVaultSyncStopsAskingAServerThatFails(t *testing.T) {
 	}
 }
 
-func TestVaultSyncResumesANoteWithAnotherID(t *testing.T) {
+// The file was renamed since the last sync when the id it still says turns out
+// to be a real note.
+func TestVaultSyncReleasesTheIDOfARenamedFile(t *testing.T) {
 	srv, dir, sync := syncEnv(t)
-	srv.RemoveNote("n1", "hidden", "")
-	if _, out := sync(); !strings.Contains(out, "no access") {
+	srv.TakenIDs = map[string]string{"meu": "n0op"}
+	const old = "---\nid: meu # nota\n---\n\num\n"
+	writeFile(t, dir, "novo.md", old)
+	if code, out := sync(); code != 0 {
 		t.Fatal(out)
 	}
-	srv.AddNote("n0op", "um.md", "corpo")
-	file := filepath.Join(dir, "um.md")
-	before, _ := os.ReadFile(file)
-	var out bytes.Buffer
-	runVaultSyncCmd([]string{"--dry-run", srv.URL + "/work", dir}, &out, &out)
-	if after, _ := os.ReadFile(file); string(after) != string(before) || strings.Contains(out.String(), "no access") {
-		t.Fatalf("dry run: file\n%s\n%s", after, out.String())
+	if err := os.Remove(filepath.Join(dir, "novo.md")); err != nil {
+		t.Fatal(err)
 	}
-	if code, out := sync(); code != 0 || strings.Contains(out, "no access") || readBody(t, file).ID != "n0op" {
+	writeFile(t, dir, "outro nome.md", old)
+	srv.AddNote("meu", "deles.md", "deles")
+	if code, out := sync(); code != 0 || len(srv.Diffs()) != 0 {
+		t.Fatalf("exit %d, sent %v\n%s", code, srv.Diffs(), out)
+	}
+	if a, b := readBody(t, filepath.Join(dir, "outro nome.md")), readBody(t, filepath.Join(dir, "deles.md")); a.ID != "n0op" || a.Content != "um" || b.ID != "meu" || b.Content != "deles" {
+		t.Fatalf("%+v\n%+v", a, b)
+	}
+}
+
+// A new file at the path of a note known by it, with an id of its own, takes
+// that note over only when it is a version of its text.
+func TestVaultSyncAPlainNoteIsNotReplacedByANewOne(t *testing.T) {
+	long := ""
+	for i := range 500 {
+		long += "linha " + strconv.Itoa(i) + "\n"
+	}
+	const template = "# Reunião\n\n## Presentes\n\n- [ ]\n\n## Decisões\n\n---\n\n## Próximos passos\n\n"
+	for name, c := range map[string]struct {
+		old, now string
+		same     bool
+	}{
+		"one shared line":       {long, "linha 7\n", false},
+		"one template":          {template + "Ana e Bia\nsexta\n", template + "Caio\nsegunda\n", false},
+		"the new one is longer": {"linha 1\nlinha 2\nlinha 3\n", long, false},
+		"an edit":               {long, long + "mais uma\n", true},
+		"the same":              {"um\n", "um\n", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv, dir, sync := syncEnv(t)
+			writeFile(t, dir, "sub/nota.md", c.old)
+			if code, out := sync(); code != 0 {
+				t.Fatal(out)
+			}
+			writeFile(t, dir, "sub/nota.md", "---\nid: novo\n---\n\n"+c.now)
+			sync()
+			want, imported := c.old, 2
+			if c.same {
+				want, imported = c.now, 1
+			}
+			if strings.TrimSpace(srv.Text("sub-nota")) != strings.TrimSpace(want) || len(srv.ImportedPaths()) != imported {
+				t.Fatalf("imported %v, server has %d bytes, want %d", srv.ImportedPaths(), len(srv.Text("sub-nota")), len(want))
+			}
+		})
+	}
+}
+
+// Hidden, given back, and deleted before it synced again: what this account
+// may not have seen never becomes a new note.
+func TestVaultSyncDeletedAfterItWasGivenBack(t *testing.T) {
+	srv, dir, sync := syncEnv(t)
+	writeBody(t, filepath.Join(dir, "um.md"), "corpo, meu")
+	srv.RemoveNote("n1", "hidden", "")
+	sync()
+	srv.AddNote("n1", "um.md", "corpo")
+	srv.FailSnapshots = true
+	if code, out := sync(); code != 2 { // resumed, not synced
 		t.Fatalf("exit %d\n%s", code, out)
 	}
-	writeBody(t, file, "corpo, meu")
-	if code, out := sync(); code != 0 || srv.Text("n0op") != "corpo, meu" || len(srv.ImportedPaths()) != 0 {
-		t.Fatalf("exit %d, server %q\n%s", code, srv.Text("n0op"), out)
+	srv.FailSnapshots = false
+	srv.RemoveNote("n1", "deleted", "")
+	for range 2 {
+		if _, out := sync(); !strings.Contains(out, "no access") || len(srv.ImportedPaths()) != 0 {
+			t.Fatalf("imported %v\n%s", srv.ImportedPaths(), out)
+		}
+	}
+	if readBody(t, filepath.Join(dir, "um.md")).Content != "corpo, meu" {
+		t.Fatal("file changed")
 	}
 }

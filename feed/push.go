@@ -228,7 +228,7 @@ func baseFromSnap(id string, snap *account.NoteSnapshot) *Base {
 func (s *Syncer) Push(ctx context.Context, absPath string) (PushResult, error) {
 	res := PushResult{Path: s.rel(absPath)}
 	if !s.inside(absPath) {
-		return res, &unreadableError{Path: res.Path, Outside: true}
+		return res, &UnreadableError{Path: res.Path, Outside: true}
 	}
 	local, err := filesystem.ReadNote(absPath)
 	if local == nil {
@@ -300,7 +300,7 @@ func (s *Syncer) SyncNote(ctx context.Context, absPath string) (PushResult, erro
 		return res, err
 	}
 	if !s.inside(absPath) { // Push may have asked the server
-		return res, &unreadableError{Path: res.Path, Outside: true}
+		return res, &UnreadableError{Path: res.Path, Outside: true}
 	}
 	local, err := filesystem.ReadNote(absPath)
 	if local == nil {

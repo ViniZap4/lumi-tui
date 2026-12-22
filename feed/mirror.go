@@ -139,35 +139,35 @@ func noteIDFor(root, absPath string, n *domain.Note) string {
 	return n.ID
 }
 
-// unreadableError: the file at Path is there but cannot be read as the note
+// UnreadableError: the file at Path is there but cannot be read as the note
 // it should hold. The catch-up keeps the note in BookCache.Stuck and tries
 // again on every pass, so it is not out of date in silence.
-type unreadableError struct {
+type UnreadableError struct {
 	Path string
 	// Outside: the path goes through a link that leaves the book folder, so
 	// nothing was read or written.
 	Outside bool
 }
 
-func (e *unreadableError) Error() string {
+func (e *UnreadableError) Error() string {
 	if e.Outside {
 		return filesystem.ErrOutside.Error()
 	}
 	return i18n.T(i18n.CliFeedUnreadable)
 }
 
-// fileError is the unreadableError of the file at p.
-func (s *Syncer) fileError(p string) *unreadableError {
-	return &unreadableError{Path: s.rel(p), Outside: !s.inside(p)}
+// fileError is the UnreadableError of the file at p.
+func (s *Syncer) fileError(p string) *UnreadableError {
+	return &UnreadableError{Path: s.rel(p), Outside: !s.inside(p)}
 }
 
 // ApplyNote brings one changed note into the folder.
 func (m *Mirror) ApplyNote(ctx context.Context, rn account.RemoteNote, st *MirrorStats) error {
 	m.buildIndex()
-	m.ReleaseAlias(rn.ID)
+	if err := m.ReleaseAlias(rn.ID); err != nil {
+		return err
+	}
 	if p := m.Resume(rn.ID); p != "" { // listed again: access is back
-		m.index[rn.ID] = p
-	} else if p := m.resumeAt(rn, false); p != "" {
 		m.index[rn.ID] = p
 	}
 	rel, err := safeRel(rn.Path)
@@ -221,7 +221,7 @@ func (m *Mirror) ApplyNote(ctx context.Context, rn account.RemoteNote, st *Mirro
 			if isNetworkErr(err) || ctx.Err() != nil {
 				return err
 			}
-			if errors.As(err, new(*unreadableError)) {
+			if errors.As(err, new(*UnreadableError)) {
 				return err
 			}
 			st.Dirty = append(st.Dirty, relOrSelf(m.Root, localPath))
@@ -431,6 +431,10 @@ func (m *Mirror) ApplyDelete(id string, st *MirrorStats) error {
 	n, _ := filesystem.ReadNote(p)
 	if n == nil {
 		return nil
+	}
+	if m.unsettled(id) {
+		delete(m.index, id)
+		return m.stopHidden(id, p, st)
 	}
 	if !m.IsClean(id, n) || !m.inside(p) {
 		st.Dirty = append(st.Dirty, relOrSelf(m.Root, p))

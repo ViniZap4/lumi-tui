@@ -260,6 +260,9 @@ func TestRekey_DirtyFileFollowsNewID(t *testing.T) {
 	if want := strings.Replace(string(before), "id: a\n", "id: n01jf8x3\n", 1); string(after) != want {
 		t.Fatalf("more than the id line changed:\n%s\n---\n%s", before, after)
 	}
+	if e.s.ServerID("a") != "n01jf8x3" {
+		t.Fatal("an old copy of the file would be a new note")
+	}
 	if _, ok := e.s.Bases.Load("a"); ok {
 		t.Fatal("old base kept")
 	}

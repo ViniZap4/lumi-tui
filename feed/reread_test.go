@@ -424,7 +424,7 @@ func TestMirrorLeavesAFileItCannotRead(t *testing.T) {
 	e.srv.RemoteEdit("a", "um, da Ana")
 	m := &Mirror{Syncer: e.s}
 	err := m.ApplyNote(context.Background(), account.RemoteNote{ID: "a", Path: "pasta/nota.md"}, &MirrorStats{})
-	if ue := (*unreadableError)(nil); !errors.As(err, &ue) || ue.Path != "nota.md" {
+	if ue := (*UnreadableError)(nil); !errors.As(err, &ue) || ue.Path != "nota.md" {
 		t.Fatalf("error %v", err)
 	}
 	if e.files() != "nota.md" || e.file("nota.md") != slip {

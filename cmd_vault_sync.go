@@ -195,8 +195,8 @@ func runVaultSyncCmd(args []string, stdout, stderr io.Writer) int {
 		defer saveCache(stderr)
 	}
 
-	syncer.ResumeListed(notes, opts.DryRun) // hidden before, shown again
-	syncer.AdoptHeaderIDs(ctx)
+	unreleased := syncer.ResumeListed(notes, opts.DryRun) // hidden before, shown again
+	syncer.AdoptHeaderIDs(ctx, true)
 
 	scan, err := scanLocalNotesDetail(absTarget, syncer.FileID)
 	localByID, noID := scan.byID, scan.noID
@@ -396,6 +396,14 @@ func runVaultSyncCmd(args []string, stdout, stderr io.Writer) int {
 	// handled (merged or pulled) by the pass above.
 	for _, n := range notes {
 		if _, ok := localByID[n.ID]; ok || twice[n.ID] {
+			continue
+		}
+		if err := unreleased[n.ID]; err != nil {
+			var file *feed.UnreadableError
+			if errors.As(err, &file) {
+				fmt.Fprintf(stderr, i18n.T(i18n.CliSyncErrPush), file.Path, err)
+			}
+			stats.PullFailed++
 			continue
 		}
 		if err := assertSafeRelPath(n.Path); err != nil {

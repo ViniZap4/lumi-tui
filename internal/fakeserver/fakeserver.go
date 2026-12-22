@@ -115,6 +115,8 @@ type Server struct {
 	// drops the connection.
 	FailRow map[string]int
 	rows    map[string]bool
+	// FailSnapshots makes GET .../snapshot answer 503.
+	FailSnapshots bool
 	// TakenIDs are ids an import may not have (a hidden note has them) ->
 	// the id it gives instead.
 	TakenIDs map[string]string
@@ -533,6 +535,8 @@ func (s *Server) note(w http.ResponseWriter, r *http.Request, id, op string) {
 		return
 	}
 	switch {
+	case op == "snapshot" && s.FailSnapshots:
+		writeJSON(w, 503, map[string]string{"error": "refused"})
 	case op == "snapshot" && r.Method == http.MethodGet:
 		s.mu.Lock()
 		s.snapshots++

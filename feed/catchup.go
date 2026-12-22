@@ -91,7 +91,7 @@ func (s *Syncer) CatchUp(ctx context.Context, api ChangesAPI) (CatchUpResult, er
 			return nil
 		}
 		path := n.Path
-		var unreadable *unreadableError
+		var unreadable *UnreadableError
 		if errors.As(err, &unreadable) {
 			path = unreadable.Path
 		} else if !noteRefused(err) && !errors.As(err, new(headerRefused)) {
@@ -113,7 +113,7 @@ func (s *Syncer) CatchUp(ctx context.Context, api ChangesAPI) (CatchUpResult, er
 		}
 		return nil
 	}
-	s.AdoptHeaderIDs(ctx)
+	s.AdoptHeaderIDs(ctx, false)
 	if m != nil {
 		for id, sn := range maps.Clone(cache.Stuck) {
 			if cache.Missing[id] != "" {
@@ -280,7 +280,7 @@ func (m *Mirror) heal(ctx context.Context, api ChangesAPI, st *MirrorStats) {
 			continue
 		}
 		err := m.ApplyNote(ctx, n, st)
-		if errors.As(err, new(*unreadableError)) {
+		if errors.As(err, new(*UnreadableError)) {
 			continue
 		}
 		if err != nil {

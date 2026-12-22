@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/vinizap/lumi/tui-client/account"
 	"github.com/vinizap/lumi/tui-client/filesystem"
@@ -560,9 +561,11 @@ func TestResyncFoldersResumesWhatIsListedAgain(t *testing.T) {
 	if e.catchUp(); !e.s.IsUnsynced("a") {
 		t.Fatal("resumed without a reason")
 	}
+	e.srv.AddNote("nova", "nova.md", "nova") // never seen here
+	e.s.Cache.Cursor = e.srv.Head()
 	e.s.FolderResync = true
 	res := e.catchUp()
-	if e.s.IsUnsynced("a") || e.s.IsUnsynced("p") || len(res.Stats.Refused)+conflictCopies(t, e.root) != 0 {
+	if e.read("nova.md").Content != "nova" || e.s.IsUnsynced("a") || e.s.IsUnsynced("p") || len(res.Stats.Refused)+conflictCopies(t, e.root) != 0 {
 		t.Fatalf("%+v, unsynced %v", res, e.s.Cache.Unsynced)
 	}
 	e.assertBase("a", "um")
@@ -662,35 +665,65 @@ func TestPushKeepsAFileWithoutAnIDPlain(t *testing.T) {
 	}
 }
 
-// The rule gave the hidden note another id: once it is released, the file at
-// its path is that note again, by the feed and never as a new one. A note this
-// client never saw comes too.
-func TestResyncFoldersResumesANoteWithAnotherID(t *testing.T) {
-	for _, text := range []string{"um", "um, meu"} {
+// The feed's side of a note deleted after it was given back.
+func TestDeletedAfterItWasGivenBackStops(t *testing.T) {
+	for _, push := range []bool{false, true} {
 		e := newPushEnv(t)
 		e.srv.AddNote("a", "a.md", "um")
-		e.srv.AddNote("b", "b.md", "dois")
 		e.catchUp()
-		e.editLocal("a.md", text)
-		e.srv.RemoveNote("a", "hidden", "")
-		if e.catchUp(); !e.s.IsUnsynced("a") {
-			t.Fatal("not hidden")
+		e.editLocal("a.md", "um, meu")
+		if err := e.s.StopSyncing("a", UnsyncedHidden); err != nil {
+			t.Fatal(err)
 		}
-		e.srv.AddNote("n0op", "a.md", "um")
-		e.srv.AddNote("n0nv", "nova.md", "nova")
-		e.s.Cache.Cursor = e.srv.Head() // both behind the cursor
-		e.s.FolderResync = true
-		res := e.catchUp()
-		copies := 0
-		if text != "um" {
-			copies = 1 // no base: both texts are kept
+		e.s.ResumeListed([]account.RemoteNote{{ID: "a", Path: "a.md"}}, false)
+		e.srv.RemoveNote("a", "deleted", "")
+		if push {
+			if _, err := e.s.Push(context.Background(), e.path("a.md")); !errors.Is(err, ErrNoteUnsynced) {
+				t.Fatal(err)
+			}
+		} else {
+			e.catchUp()
 		}
-		if len(e.s.Cache.Unsynced)+len(e.s.Cache.Stuck) != 0 || conflictCopies(t, e.root) != copies || len(e.srv.Diffs()) != 0 {
-			t.Fatalf("%q: %+v, cache %+v", text, res, e.s.Cache)
+		if !e.s.IsUnsynced("a") || e.files() != "a.md" || e.read("a.md").Content != "um, meu" {
+			t.Fatalf("push %v: cache %+v, files %s", push, e.s.Cache, e.files())
 		}
-		if n := e.read("a.md"); n.ID != "n0op" || n.Content != "um" || e.read("nova.md").Content != "nova" {
-			t.Fatalf("%q: %+v", text, n)
+	}
+}
+
+// The background pass reads a file known by its path only when its size or
+// time changed; vault sync always does.
+func TestAdoptHeaderIDsSkipsFilesNobodyTouched(t *testing.T) {
+	ctx := context.Background()
+	e := newPushEnv(t)
+	const text = "linha um\nlinha dois\nlinha tres\nlinha quatro\n"
+	e.srv.AddNote("p", "p.md", text)
+	snap, err := e.cl.GetNoteSnapshot(ctx, "v1", "p")
+	if err != nil {
+		t.Fatal(err)
+	}
+	header := "---\nid: novo\n---\n\n"
+	at := time.Now().Add(-time.Hour)
+	put := func(s string, at time.Time) {
+		e.put("p.md", s)
+		if err := os.Chtimes(e.path("p.md"), at, at); err != nil {
+			t.Fatal(err)
 		}
-		e.assertBase("n0op", "um")
+	}
+	put(text+strings.Repeat("\n", len(header)), at)
+	if err := e.s.Record("p", e.path("p.md"), snap); err != nil {
+		t.Fatal(err)
+	}
+	e.s.AdoptHeaderIDs(ctx, false)
+	put(header+text, at) // same size, same time
+	if e.s.AdoptHeaderIDs(ctx, false); e.s.ServerID("novo") != "novo" {
+		t.Fatal("read again")
+	}
+	put(header+text, at.Add(-time.Hour)) // an older time is another one too
+	if e.s.AdoptHeaderIDs(ctx, false); e.s.ServerID("novo") != "p" {
+		t.Fatal("not read")
+	}
+	delete(e.s.Cache.Aliases, "novo")
+	if e.s.AdoptHeaderIDs(ctx, true); e.s.ServerID("novo") != "p" {
+		t.Fatal("not read with all")
 	}
 }
