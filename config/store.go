@@ -322,6 +322,7 @@ func load(home string, mode loadMode) (cfg *Config, pending bool) {
 			}
 		}
 	}
+	cfg.ownSaved = cfg.ownText()
 	existing, exists, readable := readStore(path)
 	cfg.readThemeLines(raw)
 	if !readable {
@@ -462,6 +463,11 @@ func replaceLegacy(path, old, text string, keepTime bool) error {
 	if st.Mode().Perm()&0o222 == 0 { // the rename would replace it all the same
 		return &fs.PathError{Op: "write", Path: path, Err: fs.ErrPermission}
 	}
+	f, err := os.OpenFile(path, os.O_WRONLY, 0)
+	if err != nil {
+		return err
+	}
+	_ = f.Close()
 	tmp, err := tempLegacy(path, text, st.Mode().Perm())
 	if err != nil {
 		return err

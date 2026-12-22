@@ -21,7 +21,8 @@ import (
 //   - With it, a line that still says the same is only a copy: a row that
 //     settings.yaml lacks is the default. A line that differs was edited by
 //     hand since, and counts: over a row the mirror still agrees with always,
-//     and by the times of the files when that changed too.
+//     and by the times of the files when that changed too. One that edits a
+//     change still waiting in the list (unsaved.go) wins like the list does.
 //   - A line whose text the setting does not take (a typo) says nothing. Its
 //     entry stays, null when it never was a copy, so that a correction
 //     counts.
@@ -247,19 +248,20 @@ func (l *legacyFile) merge(existing settings.File, exists, newer bool) settings.
 	merged, _ := settings.Migrate(settings.Default(), "tui-config", in, ex, newer)
 	for _, b := range bindings {
 		v, line := l.line(b)
-		if !line || mirror && !l.edited(b) || !mirror && legacyKey(b.id) != "" {
+		_, listed := l.gone[b.id] // edited over a change that would have won
+		if !line || mirror && !l.edited(b) || !mirror && legacyKey(b.id) != "" && !listed {
 			continue // a copy, or Migrate did it
 		}
 		def := settings.Default().ByID[b.id].Default
 		row, has := merged.Settings[b.id]
-		wins := newer || !mirror && !has
-		if mirror {
+		wins := newer || listed || !mirror && !has
+		if mirror && !wins {
 			now := row
 			if !has {
 				now = def
 			}
 			was, known := l.was(b)
-			wins = newer || known && settings.Equal(now, was) // unchanged there
+			wins = known && settings.Equal(now, was) || was == nil && !has // unchanged there
 		}
 		if !wins || !has && (isThemeRow(b.id) || settings.Equal(v, def)) {
 			continue
@@ -272,16 +274,16 @@ func (l *legacyFile) merge(existing settings.File, exists, newer bool) settings.
 }
 
 // stale reports that this file can undo a later reset on the Mac as long as
-// it is not rewritten: it is no copy yet, has a list of unsaved values, or
-// a theme line that a row of f replaced.
+// it is not rewritten: it is no copy yet, has a list of unsaved values, a
+// theme line that a row of f replaced, or a line edited by hand.
 func (l *legacyFile) stale(f settings.File) bool {
 	if l == nil {
 		return false
 	}
 	def := Defaults()
-	return len(l.list) > 0 || len(staleThemeKeys(l.raw, f)) > 0 || l.copied == nil && slices.ContainsFunc(bindings, func(b binding) bool {
+	return len(l.list) > 0 || len(staleThemeKeys(l.raw, f)) > 0 || slices.ContainsFunc(bindings, func(b binding) bool {
 		v, ok := l.line(b)
-		return ok && !isThemeRow(b.id) && !settings.Equal(v, b.get(def))
+		return l.edited(b) || l.copied == nil && ok && !isThemeRow(b.id) && !settings.Equal(v, b.get(def))
 	})
 }
 

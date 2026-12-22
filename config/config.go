@@ -4,6 +4,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"sort"
@@ -62,6 +63,7 @@ type Config struct {
 	unsaved    unsavedList         // changes settings.yaml lacks (unsaved.go)
 	loadErr    error               // LoadError
 	copyTold   bool                // ErrCopyNotWritten was reported
+	ownSaved   string              // ownText as loaded or last given to Save
 	themeActs  map[string]themeAct // picked or reset since the last save (themes.go)
 	themeLines map[string]string   // theme rows that live in config.yaml, by id
 	// BooksDir is where clone-in-place proposes new book folders
@@ -412,12 +414,16 @@ func (c *Config) Save() error {
 	if lockErr == nil {
 		defer unlock()
 	}
+	before := *c // what the person did here, for each try
 	var saveErr error
 	for range 5 { // an editor saved config.yaml meanwhile: with its text again
+		*c = before
+		c.themeLines = maps.Clone(before.themeLines)
 		if saveErr = c.save(home, lockErr); !errors.Is(saveErr, errChanged) {
 			break
 		}
 	}
+	c.ownSaved = c.ownText()
 	if errors.Is(saveErr, ErrCopyNotWritten) { // the change itself is stored
 		if c.copyTold || rejected != nil {
 			return rejected
@@ -455,15 +461,24 @@ func (c *Config) save(home string, storeErr error) error {
 	mirror := storeErr == nil || l == nil || l.copied != nil
 	betweenFiles()
 	if err := c.saveLegacy(path, l, mirror); err != nil {
-		if storeErr == nil && !errors.Is(err, errChanged) && l.stale(c.store.file) {
+		switch {
+		case storeErr != nil || errors.Is(err, errChanged) || c.ownText() != c.ownSaved:
+			return err
+		case l.stale(c.store.file):
 			return fmt.Errorf("%w: %w", ErrCopyNotWritten, err)
 		}
-		return err
+		return nil // settings.yaml has the change, and the old copy is harmless
 	}
 	if storeErr != nil {
 		c.keptUnsaved()
 	}
 	return storeErr
+}
+
+// ownText is what only config.yaml keeps.
+func (c *Config) ownText() string {
+	return fmt.Sprintf("%q", []string{orDefault(c.Icons, IconsAuto), c.projectDisplay(), c.CommentsAuthor,
+		strconv.FormatBool(c.PanelProps), strings.Join(c.NoticesSeen, " ")})
 }
 
 // saveLegacy writes config.yaml over l, what was read there. One that is

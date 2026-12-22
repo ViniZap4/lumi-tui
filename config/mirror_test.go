@@ -511,33 +511,187 @@ func TestSaveReplacesConfigYamlSafely(t *testing.T) {
 	}
 }
 
-// Limit 2: a config.yaml from an older lumi that cannot be written keeps
-// bringing its values back. That is told once, and only when it can happen.
-func TestReadOnlyOlderFileIsToldOnce(t *testing.T) {
-	for text, told := range map[string]bool{"escape_timeout_ms: 450\n": true, "autosave_ms: 1000\n": false} {
+// Limit 2: a config.yaml with old values that cannot be written keeps
+// bringing them back. That is told once, and only when it can happen: a
+// harmless copy is left in peace.
+func TestReadOnlyConfigYamlIsToldOnceWhenItMatters(t *testing.T) {
+	copied := rewriteLegacy("escape_timeout_ms: 450\nautosave_ms: 1000\nicons: ascii\n", nil)
+	for text, told := range map[string]bool{
+		"escape_timeout_ms: 450\n": true,
+		"autosave_ms: 1000\n":      false,
+		copied:                     false,
+		strings.Replace(copied, "\nautosave_ms: 1000", "\nautosave_ms: 2000", 1): true, // R3: edited by hand
+	} {
+		for _, mode := range []os.FileMode{0o444, 0o466} { // the second only by trying
+			if mode == 0o466 && (os.Geteuid() == 0 || runtime.GOOS == "windows") {
+				continue
+			}
+			d := cfgDir(t)
+			p, legacy := filepath.Join(d, "settings.yaml"), filepath.Join(d, "config.yaml")
+			store(t, p, map[string]any{"editor.escape-timeout": 450.0})
+			write(t, legacy, text, time.Now())
+			if err := os.Chmod(legacy, mode); err != nil {
+				t.Fatal(err)
+			}
+			c := Load()
+			if errors.Is(c.LoadError(), ErrCopyNotWritten) != told || !told && c.LoadError() != nil {
+				t.Errorf("%o %q at the start: %v", mode, text, c.LoadError())
+			}
+			for _, zen := range []bool{true, false} {
+				c.Zen = zen
+				if err := c.Save(); err != nil {
+					t.Errorf("%o %q told again: %v", mode, text, err)
+				}
+				if f, _, _ := readStore(p); f.Settings["appearance.zen"] == true != zen {
+					t.Errorf("not saved in settings.yaml: %v", f.Settings)
+				}
+			}
+			if readFile(t, legacy) != text {
+				t.Errorf("%o: a read-only file was written", mode)
+			}
+			_ = os.Chmod(legacy, 0o644)
+		}
+	}
+}
+
+// R4: what only config.yaml keeps is lost when it cannot be written, so
+// that change is an error, once, and is written when the file can be.
+func TestReadOnlyConfigYamlRefusesWhatOnlyItKeeps(t *testing.T) {
+	for name, change := range map[string]func(*Config){
+		"icons":        func(c *Config) { c.Icons = IconsASCII },
+		"display":      func(c *Config) { c.SetProjectDisplay("b/p", "board") },
+		"comment name": func(c *Config) { c.CommentsAuthor = "Ana" },
+		"panel":        func(c *Config) { c.PanelProps = true },
+		"notice":       func(c *Config) { c.MarkNotice("n1") },
+	} {
 		d := cfgDir(t)
-		p, legacy := filepath.Join(d, "settings.yaml"), filepath.Join(d, "config.yaml")
-		store(t, p, map[string]any{"editor.escape-timeout": 450.0})
-		write(t, legacy, text, time.Now())
-		if err := os.Chmod(legacy, 0o444); err != nil {
-			t.Fatal(err)
-		}
+		legacy := filepath.Join(d, "config.yaml")
+		mustSave(t, Load())
+		text := readFile(t, legacy)
+		_ = os.Chmod(legacy, 0o444)
 		c := Load()
-		if errors.Is(c.LoadError(), ErrCopyNotWritten) != told {
-			t.Errorf("%q at the start: %v", text, c.LoadError())
+		change(c)
+		if err := c.Save(); !errors.Is(err, os.ErrPermission) || errors.Is(err, ErrCopyNotWritten) {
+			t.Errorf("%s: %v", name, err)
 		}
-		for _, zen := range []bool{true, false} {
-			c.Zen = zen
-			if err := c.Save(); told && err != nil {
-				t.Errorf("%q told again: %v", text, err)
-			}
-			if f, _, _ := readStore(p); f.Settings["appearance.zen"] == true != zen {
-				t.Errorf("not saved in settings.yaml: %v", f.Settings)
-			}
-		}
+		c.Zen = true
+		mustSave(t, c) // another setting is saved, and says so
 		if readFile(t, legacy) != text {
-			t.Error("a read-only file was written")
+			t.Errorf("%s: written", name)
 		}
 		_ = os.Chmod(legacy, 0o644)
+		c.Mouse = false
+		mustSave(t, c)
+		want, got := Defaults(), Load()
+		change(want)
+		if got.Icons != want.Icons || got.projectDisplay() != want.projectDisplay() || got.CommentsAuthor != want.CommentsAuthor ||
+			got.PanelProps != want.PanelProps || !slices.Equal(got.NoticesSeen, want.NoticesSeen) || !got.Zen {
+			t.Errorf("%s: not there later: %+v", name, got)
+		}
+	}
+}
+
+// R1: when an editor saves config.yaml between the two files, the next try
+// still knows what the person did here.
+func TestRetryKeepsWhatWasDoneHere(t *testing.T) {
+	t.Cleanup(func() { betweenFiles = func() {} })
+	for _, way := range []string{"theme reset", "theme pick", "setting"} {
+		d := cfgDir(t)
+		p, legacy := filepath.Join(d, "settings.yaml"), filepath.Join(d, "config.yaml")
+		betweenFiles = func() {}
+		store(t, p, map[string]any{"general.mouse": false})
+		// a theme that is only in config.yaml, in a file no copy yet
+		older(t, d, Load(), time.Now().Add(-2*time.Hour))
+		write(t, legacy, "dark_theme: nord\nescape_timeout_ms: 450\n", time.Now().Add(-2*time.Hour))
+		c := Load()
+		switch way {
+		case "theme reset":
+			c.ResetTheme(true)
+		case "theme pick":
+			if err := c.PickTheme(true, "dracula"); err != nil {
+				t.Fatal(err)
+			}
+		default:
+			c.EscapeTimeoutMs = 700
+		}
+		n := 0
+		betweenFiles = func() {
+			if n++; n == 1 { // an older lumi: no mirror line, and newer
+				write(t, legacy, "dark_theme: nord\nescape_timeout_ms: 450\nautosave_ms: 2000\n", time.Now().Add(time.Minute))
+			}
+		}
+		mustSave(t, c)
+		dark, escape := "nord", 450
+		switch way {
+		case "theme reset":
+			dark = Defaults().DarkTheme
+		case "theme pick":
+			dark = "dracula"
+		default:
+			escape = 700
+		}
+		for range 2 {
+			if n != 2 || c.DarkTheme != dark || c.ThemeChosen(true) != (way != "theme reset") || c.EscapeTimeoutMs != escape || c.AutosaveMs != 2000 || c.Mouse {
+				t.Errorf("%s, %d tries: %s (chosen %v), escape %d, autosave %d, mouse %v", way, n, c.DarkTheme, c.ThemeChosen(true), c.EscapeTimeoutMs, c.AutosaveMs, c.Mouse)
+			}
+			c = Load()
+		}
+	}
+}
+
+// R2: a hand edit of a change that waits in the list is newer than that
+// change, which would win whichever file is newer; so it does too.
+func TestHandEditOfAListedChangeWins(t *testing.T) {
+	for _, mirror := range []bool{true, false} {
+		for _, save := range []bool{false, true} {
+			d := cfgDir(t)
+			p, legacy := filepath.Join(d, "settings.yaml"), filepath.Join(d, "config.yaml")
+			store(t, p, map[string]any{"editor.escape-timeout": 450.0})
+			if mirror {
+				mustSave(t, Load())
+			} else {
+				write(t, legacy, "escape_timeout_ms: 450\n", time.Now().Add(-2*time.Hour))
+			}
+			mend := breakStore(t, p)
+			c := Load()
+			c.EscapeTimeoutMs = 700
+			if err := c.Save(); !errors.Is(err, ErrUnreadable) {
+				t.Fatal(err)
+			}
+			if got := strings.Contains(readFile(t, legacy), mirrorKey); got != mirror {
+				t.Fatalf("a copy: %v", got)
+			}
+			write(t, legacy, strings.Replace(readFile(t, legacy), "\nescape_timeout_ms: 700", "\nescape_timeout_ms: 800", 1), time.Now().Add(-time.Hour))
+			mend(storeHead + "  editor.escape-timeout: 900\n") // the newer file
+			if save {
+				c.Zen = true
+				mustSave(t, c)
+			}
+			for range 2 {
+				if c = Load(); c.EscapeTimeoutMs != 800 {
+					t.Errorf("mirror %v, save %v: %d", mirror, save, c.EscapeTimeoutMs)
+				}
+			}
+		}
+	}
+}
+
+// R2: the correction of a typo that never was a copy (null in the mirror)
+// has no row to lose against.
+func TestCorrectionWithoutARowWins(t *testing.T) {
+	d := cfgDir(t)
+	p, legacy := filepath.Join(d, "settings.yaml"), filepath.Join(d, "config.yaml")
+	store(t, p, map[string]any{"general.mouse": false})
+	write(t, legacy, "autosave_ms: 20000\n", time.Now().Add(-2*time.Hour))
+	Load()
+	if !strings.Contains(readFile(t, legacy), `"autosave_ms":null`) {
+		t.Fatal(readFile(t, legacy))
+	}
+	write(t, legacy, strings.Replace(readFile(t, legacy), "20000", "3000", 1), time.Now().Add(-time.Hour))
+	_ = os.Chtimes(p, time.Now(), time.Now())
+	for range 2 {
+		if c := Load(); c.AutosaveMs != 3000 || c.Mouse {
+			t.Errorf("autosave %d, mouse %v", c.AutosaveMs, c.Mouse)
+		}
 	}
 }
