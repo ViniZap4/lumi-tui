@@ -21,6 +21,7 @@ const (
 	CliDestInsideBook      Key = "cli.dest.inside_book"
 	CliFeedLostAccess      Key = "cli.feed.lost_access"
 	CliFeedLostUnsent      Key = "cli.feed.lost_unsent"
+	CliFeedLostExpired     Key = "cli.feed.lost_expired"
 	CliFeedRevokedUnsent   Key = "cli.feed.revoked_unsent"
 	CliFeedSevered         Key = "cli.feed.severed"
 	CliFeedConflictLineage Key = "cli.feed.conflict_lineage"
@@ -64,8 +65,10 @@ func init() {
 		CliFeedHiddenText:      {"tem o mesmo texto de uma nota a que você não tem mais acesso; não foi enviado. Se o texto mudar, será enviado como nota nova", "it has the same text as a note you no longer have access to; it was not sent. If its text changes, it will be sent as a new note"},
 	})
 	defN(map[Key][2][2]string{
-		CliFeedLostUnsent: {{"Você não tem mais acesso a %q; %d texto não enviado continua em %s", "Você não tem mais acesso a %q; %d textos não enviados continuam em %s"},
-			{"You no longer have access to %q; %d unsent text is still in %s", "You no longer have access to %q; %d unsent texts are still in %s"}},
+		CliFeedLostUnsent: {{"Você não tem mais acesso a %q desde %s; %d texto não enviado continua em %s (rascunhos por 30 dias)", "Você não tem mais acesso a %q desde %s; %d textos não enviados continuam em %s (rascunhos por 30 dias)"},
+			{"You have had no access to %q since %s; %d unsent text is still in %s (drafts for 30 days)", "You have had no access to %q since %s; %d unsent texts are still in %s (drafts for 30 days)"}},
+		CliFeedLostExpired: {{"Você não tem mais acesso a %q; %d rascunho sem mudanças há mais de 30 dias foi apagado", "Você não tem mais acesso a %q; %d rascunhos sem mudanças há mais de 30 dias foram apagados"},
+			{"You no longer have access to %q; %d draft unchanged for more than 30 days was deleted", "You no longer have access to %q; %d drafts unchanged for more than 30 days were deleted"}},
 		CliFeedRevokedUnsent: {{"Você não tem mais acesso a %q; %d texto não enviado foi apagado", "Você não tem mais acesso a %q; %d textos não enviados foram apagados"},
 			{"You no longer have access to %q; %d unsent text was deleted", "You no longer have access to %q; %d unsent texts were deleted"}},
 		CliFeedBooksAdded: {{"%d livro adicionado de %s", "%d livros adicionados de %s"}, {"%d book added from %s", "%d books added from %s"}},

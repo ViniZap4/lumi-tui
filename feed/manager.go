@@ -31,6 +31,7 @@ type Manager struct {
 	API        func(a account.Account) (ChangesAPI, VaultAPI, error)
 	ListAll    func(ctx context.Context, accts []account.Account) ([]books.Listing, []error)
 	Now        func() time.Time
+	askAgain   time.Duration // see expireDrafts
 
 	feeds   map[string]*feedInfo
 	bstate  map[string]*bookInfo
@@ -132,6 +133,7 @@ func NewManager(store *books.Store, accounts []account.Account) *Manager {
 		cancels:  map[string]context.CancelFunc{},
 		notify:   make(chan struct{}, 1),
 		Now:      time.Now,
+		askAgain: 2 * time.Minute,
 	}
 	m.ConnConfig = func(a account.Account) ConnConfig {
 		return ConnConfig{ServerURL: a.Server, Token: a.Token}
@@ -461,26 +463,19 @@ func (m *Manager) handle(a account.Account, u Update) {
 	}
 }
 
-// reachable: the server lists b for its account, so its texts are in view.
+// reachable: the server shows b to its account, so its texts are in view.
 func (m *Manager) reachable(bi *bookInfo, b books.Book) {
 	bi.lost = false
-	notestate.Hide(b.ServerURL, b.Account, b.ID, false)
+	notestate.Found(b.ServerURL, b.Account, b.ID)
 }
 
 // confirmLost asks the server for a book its hello did not list. Its "no such
 // book for you" takes the book's unsent texts out of view and says where they
-// are, once. It never deletes them: a server can give that answer by a fault,
-// and one restored from a backup gives it truthfully.
+// are, once. It deletes none of them: a server can give that answer by a fault,
+// and one restored from a backup gives it truthfully. Only old drafts go, 30
+// days after the first confirmed loss (expireDrafts).
 func (m *Manager) confirmLost(a account.Account, b books.Book) {
-	_, vapi, err := m.API(a)
-	if err != nil || vapi == nil {
-		return
-	}
-	ctx, cancel := context.WithTimeout(m.ctx, 30*time.Second)
-	defer cancel()
-	_, err = vapi.GetVault(ctx, b.VaultID)
-	var ae *account.APIError
-	if !errors.As(err, &ae) || ae.Status != 404 || ae.Code != "not_found" {
+	if !m.saysLost(a, b) {
 		return
 	}
 	m.mu.Lock()
@@ -495,11 +490,63 @@ func (m *Manager) confirmLost(a account.Account, b books.Book) {
 	}
 	bi.lost = true
 	notestate.Hide(cur.ServerURL, cur.Account, cur.ID, true)
+	since := notestate.LostSince(cur.ServerURL, cur.Account, cur.ID, m.Now())
 	if n, dirs := notestate.Unsent(cur.ServerURL, cur.Account, cur.ID); n > 0 && !bi.told {
 		bi.told = true
-		m.notices = append(m.notices, i18n.N(i18n.CliFeedLostUnsent, n, cur.Name, n, shortDirs(dirs)))
+		m.notices = append(m.notices, i18n.N(i18n.CliFeedLostUnsent, n, cur.Name, i18n.DayMonthYear(since.Local()), n, shortDirs(dirs)))
+	}
+	if !bi.access && m.Now().Sub(since) > notestate.RecoveredFor {
+		go m.expireDrafts(a, b)
 	}
 	m.ping()
+}
+
+// saysLost asks the server for the book: true only for its own "no such book
+// for you".
+func (m *Manager) saysLost(a account.Account, b books.Book) bool {
+	_, vapi, err := m.API(a)
+	if err != nil || vapi == nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(m.ctx, 30*time.Second)
+	defer cancel()
+	v, err := vapi.GetVault(ctx, b.VaultID)
+	if err == nil && v != nil && strings.EqualFold(v.ID, b.VaultID) {
+		m.mu.Lock()
+		m.reachable(m.infoLocked(b), b)
+		m.mu.Unlock()
+	}
+	var ae *account.APIError
+	return errors.As(err, &ae) && ae.Status == 404 && ae.Code == "not_found"
+}
+
+// expireDrafts deletes the comment drafts of a book lost for longer than
+// notestate.RecoveredFor that nobody changed for as long, and its read markers.
+// The server is asked again first, later than a
+// failed read of its database can last (30 s), and a book it gave access to at
+// any time in this run keeps them all.
+func (m *Manager) expireDrafts(a account.Account, b books.Book) {
+	select {
+	case <-m.ctx.Done():
+		return
+	case <-time.After(m.askAgain):
+	}
+	if !m.saysLost(a, b) {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	cur := m.bookForLocked(a, b.VaultID)
+	if cur == nil || cur.ID != b.ID || m.feeds[acctKey(a.Server, a.Username)] == nil {
+		return
+	}
+	if bi := m.infoLocked(*cur); !bi.lost || bi.access {
+		return
+	}
+	if n := notestate.ExpireLost(cur.ServerURL, cur.Account, cur.ID, m.Now()); n > 0 {
+		m.notices = append(m.notices, i18n.N(i18n.CliFeedLostExpired, n, cur.Name, n))
+		m.ping()
+	}
 }
 
 // shortDirs joins folders for a notice, the home folder as ~.
@@ -580,6 +627,7 @@ func (m *Manager) noteAccessLocked(listings []books.Listing) {
 				}
 				bi := m.infoLocked(b)
 				bi.mirror = v.Mirror
+				m.reachable(bi, b)
 				if v.Access != nil {
 					// Kind and group come from the listing; a live
 					// feed's access object wins over a listed one.

@@ -95,6 +95,43 @@ func Unsent(server, account, book string) (n int, dirs []string) {
 	return n, dirs
 }
 
+// ExpireLost deletes the comment drafts of a lost book that have not changed
+// for RecoveredFor, and its read markers, and says how many drafts went. The
+// loss must be as old too: nothing goes before.
+func ExpireLost(server, account, book string, now time.Time) (n int) {
+	since, ok := readTime(lostFile(server, account, book))
+	if !ok || now.Sub(since) <= RecoveredFor {
+		return 0
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	dir := accountDir(drafts, server, account)
+	if dir == "" {
+		return 0
+	}
+	dir = filepath.Join(dir, hash(book))
+	files, _ := os.ReadDir(dir)
+	for _, f := range files {
+		info, err := f.Info()
+		if err != nil || !info.Mode().IsRegular() || !strings.HasSuffix(f.Name(), ".json") || now.Sub(info.ModTime()) <= RecoveredFor {
+			continue
+		}
+		file := filepath.Join(dir, f.Name())
+		if os.Remove(file) == nil {
+			delete(mem, file)
+			n++
+		}
+	}
+	markers := filepath.Join(accountDir(seen, server, account), hash(book))
+	_ = os.RemoveAll(markers)
+	for file := range mem {
+		if filepath.Dir(file) == markers {
+			delete(mem, file)
+		}
+	}
+	return n
+}
+
 // ownName is how Recover names its files; the folder may hold others.
 var ownName = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}-\d{6}-\d+-`)
 

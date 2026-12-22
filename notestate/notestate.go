@@ -24,6 +24,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"time"
 )
 
 // Key names one note on one device: the account (empty for local books),
@@ -50,6 +51,7 @@ const (
 	drafts    = "drafts"
 	seen      = "seen"
 	recovered = "recovered"
+	lostSince = "lost" // when a book's loss was first confirmed
 )
 
 func hash(s string) string {
@@ -122,6 +124,39 @@ func Hide(server, account, book string, on bool) {
 	} else {
 		delete(lost, k)
 	}
+}
+
+// LostSince is when the loss of a book was first confirmed: now, which is
+// stored, if it is not known.
+func LostSince(server, account, book string, now time.Time) time.Time {
+	file := lostFile(server, account, book)
+	if at, ok := readTime(file); ok && !at.After(now) {
+		return at
+	}
+	b, _ := json.Marshal(now)
+	_ = write(file, b)
+	return now
+}
+
+// Found: the server showed the book again. Its texts are in view, and a later
+// loss counts from its own date.
+func Found(server, account, book string) {
+	Hide(server, account, book, false)
+	if file := lostFile(server, account, book); file != "" && read(file) != nil {
+		_ = write(file, nil)
+	}
+}
+
+func lostFile(server, account, book string) string {
+	return Key{Server: server, Account: account, Book: book, Note: lostSince}.file(lostSince)
+}
+
+func readTime(file string) (at time.Time, ok bool) {
+	if file == "" {
+		return at, false
+	}
+	err := json.Unmarshal(read(file), &at)
+	return at, err == nil && !at.IsZero()
 }
 
 // Hidden reports whether k's book is hidden: a draft written for it now would
@@ -243,7 +278,7 @@ func wipe(k Key, dirOf func(kind string) string) error {
 	mem = map[string][]byte{}
 	wipes = append(wipes, k)
 	var errs []error
-	for _, kind := range []string{drafts, seen, recovered} {
+	for _, kind := range []string{drafts, seen, recovered, lostSince} {
 		if dir := dirOf(kind); dir != "" {
 			errs = append(errs, os.RemoveAll(dir))
 		}
