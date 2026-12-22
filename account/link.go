@@ -426,9 +426,28 @@ func RequestLink(ctx context.Context, ch *LinkChannel, server, username string, 
 // sets the opt-out so the TUI doesn't ask again on its own.
 func LinkAndSave(ctx context.Context, ch *LinkChannel, server, username string, poll time.Duration,
 	newClient func(string) (*Client, error)) (*Account, error) {
+	reg := filepath.Join(filepath.Dir(ch.Dir), "accounts.yaml")
+	if err := canSaveTo(reg); err != nil {
+		return nil, err
+	}
 	resp, err := RequestLink(ctx, ch, server, username, poll, newClient)
-	f, lerr := LoadFrom(filepath.Join(filepath.Dir(ch.Dir), "accounts.yaml"))
+	unsaved := func() {
+		if resp == nil || tokenKept(reg, resp.Token) {
+			return
+		}
+		if newClient == nil {
+			newClient = NewClient
+		}
+		if c, err := newClient(server); err == nil {
+			c.SetToken(resp.Token)
+			ectx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			_ = c.Logout(ectx)
+		}
+	}
+	f, lerr := LoadFrom(reg)
 	if lerr != nil {
+		unsaved()
 		return nil, lerr
 	}
 	if err != nil {
@@ -447,6 +466,7 @@ func LinkAndSave(ctx context.Context, ch *LinkChannel, server, username string, 
 	f.Upsert(a)
 	f.SetLinkOptOut(a.Server, a.Username, false)
 	if err := f.Save(); err != nil {
+		unsaved()
 		return nil, err
 	}
 	return f.Find(a.Server, a.Username), nil

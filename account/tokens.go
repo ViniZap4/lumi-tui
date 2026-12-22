@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/vinizap/lumi/tui-client/i18n"
 )
 
 // tokens.yaml (SPEC-LIVROS §8.3) holds the TUI's own session tokens, one
@@ -52,6 +54,10 @@ var sessionTokensDenied atomic.Bool
 // ErrSessionTokensDenied is what reading tokens.yaml returns once denied.
 var ErrSessionTokensDenied = errors.New("tokens.yaml: sessões desligadas neste processo (lumi mcp com token de agente)")
 
+// ErrTokensBlank: tokens.yaml is there with nothing in it. lumi never writes
+// that, so it does not mean that every account signed out.
+var ErrTokensBlank error = i18n.Error(i18n.CliErrTokensBlank)
+
 // SetSessionTokensDenied turns the denial on or off and returns the
 // previous value (tests restore it).
 func SetSessionTokensDenied(on bool) bool { return sessionTokensDenied.Swap(on) }
@@ -74,11 +80,31 @@ func loadTokens(path string) (*TokenFile, error) {
 	if err := yaml.Unmarshal(data, &t); err != nil {
 		return nil, fmt.Errorf("parse %s: %w", path, err)
 	}
+	if t.Version == 0 && len(t.Tokens) == 0 && len(t.OptOut) == 0 {
+		return nil, ErrTokensBlank
+	}
 	for i := range t.Tokens {
 		t.Tokens[i].Server = normalizeOrSelf(t.Tokens[i].Server)
 		t.Tokens[i].Username = lowerTrim(t.Tokens[i].Username)
 	}
 	return &t, nil
+}
+
+// checkRows says whether a registry can be believed about the accounts it does
+// not list: with a valid version yes, else only if no session depends on it.
+// tokens.yaml came with RegistryVersion, so an older registry beside sessions
+// it does not list is a copy put back, or a file cut short.
+// Accepted: an old v3 copy put back reads as if the rows it lacks were removed.
+func (t *TokenFile) checkRows(version int, accs []Account) error {
+	if version >= RegistryVersion {
+		return nil
+	}
+	for _, e := range t.Tokens {
+		if findIn(accs, e.Server, e.Username) == nil {
+			return ErrRegistryLost
+		}
+	}
+	return nil
 }
 
 func (t *TokenFile) save(path string) error {

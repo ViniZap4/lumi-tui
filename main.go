@@ -200,9 +200,14 @@ func main() {
 	importFolderToken(rootDir, os.Stderr)
 
 	accounts := []account.Account{}
-	if f, err := account.Load(); err == nil {
+	f, err := account.Load()
+	if err == nil {
 		accounts = f.Accounts
+		go f.EndDropped()
+	} else {
+		fmt.Fprintf(os.Stderr, i18n.T(i18n.CliErrReadAccountsFile), err)
 	}
+	ui.SetAccountsFault(err) // the status line shows it until a Load works
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	mgr := feed.NewManager(store, accounts)

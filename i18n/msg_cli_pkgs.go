@@ -69,6 +69,8 @@ func init() {
 const (
 	CliErrNoSignedInAccount Key = "cli.err_no_signed_in_account"
 	CliErrAmbiguousAccount  Key = "cli.err_ambiguous_account"
+	CliErrRegistryLost      Key = "cli.err_registry_lost"
+	CliErrTokensBlank       Key = "cli.err_tokens_blank"
 	CliErrFilesUnsupported  Key = "cli.err_files_unsupported"
 	CliErrFileExists        Key = "cli.err_file_exists"
 	CliErrFeedUnsupported   Key = "cli.err_feed_unsupported"
@@ -91,6 +93,8 @@ func init() {
 	def(map[Key][2]string{
 		CliErrNoSignedInAccount: {"nenhuma conta conectada", "no signed-in account"},
 		CliErrAmbiguousAccount:  {"mais de uma conta neste servidor; passe --account <usuário>", "more than one account on this server; pass --account <username>"},
+		CliErrRegistryLost:      {"accounts.yaml sumiu ou está incompleto, mas tokens.yaml ainda guarda sessões; nada foi apagado. Restaure accounts.yaml, ou apague tokens.yaml para entrar de novo; as sessões antigas continuam valendo até expirarem, a senha mudar ou o administrador encerrá-las", "accounts.yaml is missing or incomplete, but tokens.yaml still holds sessions; nothing was deleted. Restore accounts.yaml, or delete tokens.yaml to sign in again; the old sessions stay valid until they expire, the password changes or the administrator ends them"},
+		CliErrTokensBlank:       {"tokens.yaml está vazio; nada foi apagado. Restaure o arquivo, ou apague-o para entrar de novo", "tokens.yaml is empty; nothing was deleted. Restore the file, or delete it to sign in again"},
 		CliErrFilesUnsupported:  {"o servidor ainda não aceita anexos", "server does not support attachments yet"},
 		CliErrFileExists:        {"o arquivo já existe no servidor", "file already exists on the server"},
 		CliErrFeedUnsupported:   {"o servidor ainda não tem o feed de livros", "server does not support the book feed yet"},

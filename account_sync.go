@@ -134,8 +134,11 @@ func (s *accountSync) tick(ctx context.Context) {
 	dir := filepath.Dir(reg)
 	stamp := fileStamp(reg, filepath.Join(dir, "tokens.yaml"))
 	pending := len(s.ch.Pending()) > 0
-	if stamp != s.stamp || pending || !s.ready {
+	if stamp != s.stamp || pending || !s.ready || ui.AccountsFault() != nil {
 		f, err := account.Load()
+		if ui.SetAccountsFault(err) {
+			s.notify(ui.AccountsChangedMsg{})
+		}
 		if err != nil {
 			return
 		}

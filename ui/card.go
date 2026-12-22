@@ -66,6 +66,15 @@ func (c *cardBuilder) line(s string) {
 	c.nl()
 }
 
+// errText appends an error, on as many lines as it needs.
+func (c *cardBuilder) errText(s string, w int) {
+	mark := "✕ "
+	for _, l := range wrapText(s, w-2) {
+		c.line(lipgloss.NewStyle().Foreground(theme.Current.Error).Render(mark + l))
+		mark = "  "
+	}
+}
+
 // card is a finished card: its box and where its content starts on
 // screen.
 type card struct {

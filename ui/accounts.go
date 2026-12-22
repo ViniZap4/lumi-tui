@@ -251,11 +251,11 @@ func (m *Model) openSignInFor(b books.Book, kind cloneKind) {
 
 func (m *Model) reloadAccounts() {
 	s := m.acct
-	if f, err := account.Load(); err == nil {
+	f, err := account.Load()
+	if err == nil {
 		s.list = f.Accounts
-	} else {
-		s.err = "accounts.yaml: " + err.Error()
 	}
+	SetAccountsFault(err) // on the card while it lasts
 	s.refreshLinkState()
 	s.rows = m.buildAcctRows()
 	s.cursor = clamp(s.cursor, 0, max(0, len(s.rows)-1))
@@ -731,6 +731,10 @@ func (m Model) submitLogin() (tea.Model, tea.Cmd) {
 	}
 	pass := f.pass
 	f.pass = "" // the password leaves the form now
+	if err := account.CanSave(); err != nil {
+		f.err = err.Error()
+		return m, nil
+	}
 	f.busy, f.err = true, ""
 	return m, func() tea.Msg {
 		c, err := account.NewClient(server)
@@ -771,17 +775,22 @@ func (m Model) onLoginDone(msg loginDoneMsg) (tea.Model, tea.Cmd) {
 		f.field = 2
 		return m, nil
 	}
+	// A session that cannot be saved is ended.
+	unsaved := func() tea.Msg {
+		account.EndUnsaved(msg.acct)
+		return nil
+	}
 	file, err := account.Load()
 	if err != nil {
-		f.err = "accounts.yaml: " + err.Error()
-		return m, nil
+		f.err = err.Error()
+		return m, unsaved
 	}
 	file.Upsert(msg.acct)
 	file.SetLinkOptOut(msg.acct.Server, msg.acct.Username, false)
 	defer forgetAccountStates()
 	if err := file.Save(); err != nil {
-		f.err = "accounts.yaml: " + err.Error()
-		return m, nil
+		f.err = err.Error()
+		return m, unsaved
 	}
 	if m.bookMgr != nil {
 		m.bookMgr.AddAccount(msg.acct)
@@ -1251,7 +1260,9 @@ func (m Model) accountsCard() card {
 	c.button("Esc", i18n.T(i18n.AcctBtnBack), "esc")
 	c.nl()
 	if s.err != "" {
-		c.line(lipgloss.NewStyle().Foreground(t.Error).Render("✕ " + s.err))
+		c.errText(s.err, w)
+	} else if err := AccountsFault(); err != nil {
+		c.errText(err.Error(), w)
 	}
 	if s.info != "" {
 		c.line(lipgloss.NewStyle().Foreground(t.Info).Render(s.info))
@@ -1378,7 +1389,9 @@ func (m Model) loginCard() card {
 	case f.busy:
 		c.line(m.spinner() + text.Render(i18n.T(i18n.AcctSigningIn, books.Host(f.server))))
 	case f.err != "":
-		c.line(lipgloss.NewStyle().Foreground(t.Error).Render("✕ " + truncate(f.err, w-2)))
+		c.errText(f.err, w)
+	case AccountsFault() != nil: // before a password is typed for nothing
+		c.errText(AccountsFault().Error(), w)
 	default:
 		c.nl()
 	}

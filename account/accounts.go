@@ -93,6 +93,11 @@ const FileVersion = RegistryVersion
 // ErrNoAccount is returned by Resolve when no account matches.
 var ErrNoAccount error = i18n.Error(i18n.CliErrNoSignedInAccount)
 
+// ErrRegistryLost: tokens.yaml has sessions of accounts that accounts.yaml,
+// missing or without a valid version, does not list. Such a file says nothing
+// about them, so no session ends because of it.
+var ErrRegistryLost error = i18n.Error(i18n.CliErrRegistryLost)
+
 // ErrAmbiguousAccount is returned by Resolve when a server has more than
 // one account and the caller did not say which one to use.
 var ErrAmbiguousAccount error = i18n.Error(i18n.CliErrAmbiguousAccount)
@@ -133,6 +138,63 @@ func Load() (*File, error) {
 	return LoadFrom(path)
 }
 
+// CanSave says why a new session could not be saved, nil when it could. It is
+// asked before a sign-in, so that none starts on the server only to be lost.
+func CanSave() error {
+	path, err := Path()
+	if err != nil {
+		return err
+	}
+	return canSaveTo(path)
+}
+
+func canSaveTo(path string) error {
+	f, err := LoadFrom(path)
+	if err != nil {
+		return err
+	}
+	go f.EndDropped()
+	if f.ReadOnly {
+		return ErrRegistryTooNew
+	}
+	return nil
+}
+
+// EndDropped ends, best effort, the sessions this Load dropped from
+// tokens.yaml: no later Load knows of them.
+func (f *File) EndDropped() {
+	if len(f.Dropped) == 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	RevokeDropped(ctx, f.Dropped)
+}
+
+// EndUnsaved ends, best effort, a new session that could not be saved: nobody
+// would have its token. A Save that failed late may have written it: then the
+// session stays.
+func EndUnsaved(a Account) {
+	path, err := Path()
+	if err != nil || tokenKept(path, a.Token) {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	RevokeDropped(ctx, []Account{a})
+}
+
+// tokenKept says whether the tokens.yaml beside the registry at path has the
+// token, or cannot be read to tell. The text is searched, so that a file that
+// does not parse still counts.
+func tokenKept(path, token string) bool {
+	data, err := os.ReadFile(tokensPathFor(path))
+	if err != nil {
+		return !os.IsNotExist(err)
+	}
+	return strings.Contains(string(data), token)
+}
+
 // LoadFrom is Load with an explicit registry path; tokens.yaml is read
 // from the same directory.
 func LoadFrom(path string) (*File, error) {
@@ -162,11 +224,14 @@ func LoadFrom(path string) (*File, error) {
 		// Re-read the registry under the tokens lock: writers update the
 		// registry before tokens.yaml, so every token seen here has its
 		// row already, unless that row was really removed.
-		fresh, _, rerr := readRegistry(path)
+		fresh, v, rerr := readRegistry(path)
 		if rerr != nil {
 			return rerr
 		}
-		accs = fresh
+		if err := tf.checkRows(v, fresh); err != nil {
+			return err
+		}
+		accs, f.Version = fresh, v
 		changed := false
 		keep := tf.Tokens[:0]
 		for _, e := range tf.Tokens {
@@ -241,7 +306,6 @@ func readRegistry(path string) ([]Account, int, error) {
 // first, then the v3 registry, so a crash can duplicate a token but never
 // lose it) and imports accounts.v2.yaml left behind by Lumi.app.
 func migrateLegacy(path string) error {
-	tokPath := tokensPathFor(path)
 	needs := func() bool {
 		data, err := os.ReadFile(path)
 		if err != nil {
@@ -260,7 +324,7 @@ func migrateLegacy(path string) error {
 			if err != nil || v == 0 || v >= RegistryVersion {
 				return nil // someone else migrated meanwhile
 			}
-			if err := importTokens(tokPath, accs); err != nil {
+			if err := importTokens(path, accs); err != nil {
 				return err
 			}
 			return writeFileAtomic(path, EncodeRegistry(accs))
@@ -281,7 +345,7 @@ func migrateLegacy(path string) error {
 	if err != nil {
 		return fmt.Errorf("parse %s: %w", legacy, err)
 	}
-	if err := importTokens(tokPath, accs); err != nil {
+	if err := importTokens(path, accs); err != nil {
 		return err
 	}
 	// Rows Lumi.app should already have carried over; add any missing.
@@ -309,12 +373,22 @@ func migrateLegacy(path string) error {
 	return os.Remove(legacy)
 }
 
-// importTokens adds the tokens carried by legacy rows to tokens.yaml,
-// never overwriting a token already there.
-func importTokens(tokPath string, accs []Account) error {
+// importTokens adds the tokens carried by legacy rows to the tokens.yaml of
+// the registry at path, never overwriting a token already there.
+func importTokens(path string, accs []Account) error {
+	tokPath := tokensPathFor(path)
 	return withLock(tokPath+".lock", func() error {
 		tf, err := loadTokens(tokPath)
 		if err != nil {
+			return err
+		}
+		// The migrated registry gets a valid version, and with it a missing
+		// row would end a session.
+		disk, v, err := readRegistry(path)
+		if err != nil {
+			return err
+		}
+		if err := tf.checkRows(v, append(disk, accs...)); err != nil {
 			return err
 		}
 		changed := false
@@ -385,8 +459,15 @@ func (f *File) SaveTo(path string) error {
 	}
 	f.path = path
 	err := withLock(path+".lock", func() error {
-		disk, _, err := readRegistry(path)
+		disk, v, err := readRegistry(path)
 		if err != nil {
+			return err
+		}
+		tf, err := loadTokens(tokensPathFor(path))
+		if err != nil {
+			return err
+		}
+		if err := tf.checkRows(v, disk); err != nil {
 			return err
 		}
 		merged := mergeRegistry(f.base, f.Accounts, disk)

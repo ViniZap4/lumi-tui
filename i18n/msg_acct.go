@@ -11,6 +11,7 @@ const (
 	AcctEnterServer         Key = "acct.enter_server"
 	AcctInvalidAddress      Key = "acct.invalid_address"
 	AcctHTTPOnlyLocal       Key = "acct.http_only_local"
+	AcctFileFault           Key = "acct.file_fault"
 	AcctInvalidWeb          Key = "acct.invalid_web"
 	AcctWebSaved            Key = "acct.web_saved"
 	AcctCancelled           Key = "acct.cancelled"
@@ -117,6 +118,7 @@ func init() {
 		AcctEnterServer:         {"informe o endereço do servidor", "enter the server address"},
 		AcctInvalidAddress:      {"endereço inválido (ex.: https://lumi.exemplo.com)", "invalid address (e.g. https://lumi.example.com)"},
 		AcctHTTPOnlyLocal:       {"http:// só é aceito para localhost, IPs privados e *.local — use https://", "http:// is only accepted for localhost, private IPs and *.local — use https://"},
+		AcctFileFault:           {"⚠ arquivo de contas com defeito", "⚠ accounts file problem"},
 		AcctInvalidWeb:          {"endereço web inválido (use https://…)", "invalid web address (use https://…)"},
 		AcctWebSaved:            {"endereço web salvo", "web address saved"},
 		AcctCancelled:           {"cancelado", "cancelled"},

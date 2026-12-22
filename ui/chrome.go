@@ -402,6 +402,9 @@ func (m Model) renderStatusLine() string {
 			}
 		}
 	}
+	if AccountsFault() != nil {
+		left = append(left, lipgloss.NewStyle().Foreground(t.Warning).Render(i18n.T(i18n.AcctFileFault)))
+	}
 	if m.statusMsg != "" {
 		left = append(left, lipgloss.NewStyle().Foreground(t.Info).Render(m.statusMsg))
 	}

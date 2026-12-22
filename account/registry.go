@@ -36,15 +36,17 @@ type rawRow struct {
 }
 
 type rawFile struct {
-	Version  int      `yaml:"version"`
-	Accounts []rawRow `yaml:"accounts"`
+	Version  int       `yaml:"version"`
+	Accounts *[]rawRow `yaml:"accounts"` // nil: no list
 }
 
 // DecodeRegistry parses accounts.yaml of any version. The reader is
 // tolerant (comments, CRLF, quoting styles, `~`, offsets, fractional
 // seconds). v1/v2 rows keep their `token` in Account.Token so the caller
 // can move it to tokens.yaml; v3 never carries one. version is 1 for a
-// file without a `version:` line (the v1 layout), 0 for an empty file.
+// file without a `version:` line (the v1 layout), 0 for an empty file and for
+// a v3 one that is not whole: without its list, which is always written (`[]`
+// when empty), or with a row that has no server or username.
 func DecodeRegistry(data []byte) ([]Account, int, error) {
 	data = bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))
 	var raw rawFile
@@ -58,14 +60,23 @@ func DecodeRegistry(data []byte) ([]Account, int, error) {
 	if version > RegistryVersion {
 		return nil, version, ErrRegistryTooNew
 	}
-	out := make([]Account, 0, len(raw.Accounts))
+	if raw.Accounts == nil {
+		if version == RegistryVersion {
+			version = 0
+		}
+		return []Account{}, version, nil
+	}
+	out := make([]Account, 0, len(*raw.Accounts))
 	index := map[string]int{}
-	for _, r := range raw.Accounts {
+	for _, r := range *raw.Accounts {
 		server := r.Server
 		if server == "" {
 			server = r.ServerURL
 		}
 		if strings.TrimSpace(server) == "" || strings.TrimSpace(r.Username) == "" {
+			if version == RegistryVersion {
+				version = 0
+			}
 			continue
 		}
 		a := normalizeAccount(Account{

@@ -51,6 +51,10 @@ func runLoginCmd(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	serverURL := strings.TrimSpace(rest[0])
 
+	if err := account.CanSave(); err != nil {
+		fmt.Fprintf(stderr, i18n.T(i18n.CliErrReadAccountsFile), err)
+		return 1
+	}
 	client, err := account.NewClient(serverURL)
 	if err != nil {
 		fmt.Fprintf(stderr, i18n.T(i18n.CliErrorV), err)
@@ -150,14 +154,10 @@ func finishMFALogin(ctx context.Context, client *account.Client, mfa *account.MF
 }
 
 // storeSession saves a new session for the account like every sign-in
-// does: the account in accounts.yaml, the token in tokens.yaml.
+// does: the account in accounts.yaml, the token in tokens.yaml. One that cannot
+// be saved is ended.
 func storeSession(client *account.Client, resp *account.SessionResponse, stderr io.Writer) int {
-	file, err := account.Load()
-	if err != nil {
-		fmt.Fprintf(stderr, i18n.T(i18n.CliErrReadAccountsFile), err)
-		return 1
-	}
-	file.Upsert(account.Account{
+	acct := account.Account{
 		Server:      client.BaseURL().String(),
 		Username:    resp.User.Username,
 		UserID:      resp.User.ID,
@@ -165,9 +165,17 @@ func storeSession(client *account.Client, resp *account.SessionResponse, stderr 
 		Token:       resp.Token,
 		ExpiresAt:   resp.ExpiresAt,
 		AddedAt:     time.Now().UTC(),
-	})
+	}
+	file, err := account.Load()
+	if err != nil {
+		account.EndUnsaved(acct)
+		fmt.Fprintf(stderr, i18n.T(i18n.CliErrReadAccountsFile), err)
+		return 1
+	}
+	file.Upsert(acct)
 	file.SetLinkOptOut(client.BaseURL().String(), resp.User.Username, false)
 	if err := file.Save(); err != nil {
+		account.EndUnsaved(acct)
 		fmt.Fprintf(stderr, i18n.T(i18n.CliErrWriteAccountsFile), err)
 		return 1
 	}
