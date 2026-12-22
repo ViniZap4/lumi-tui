@@ -6,8 +6,11 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/vinizap/lumi/tui-client/canvas"
@@ -505,20 +508,9 @@ func (m *Model) saveBuffer(b *noteBuffer) tea.Cmd {
 	}
 	var notice tea.Cmd
 	if err == nil && disk != b.savedBody && disk != body {
-		if merged, ok := merge3(b.savedBody, body, disk); ok {
-			body = merged
-			cur := b.eng.Cursor()
-			b.eng.SetText(merged)
-			b.eng.SetCursor(cur)
-			notice = m.showToast(i18n.T(i18n.CoreServerMerged), ToastInfo, 3*time.Second)
-		} else {
-			cp, cerr := writeConflictCopy(b.path, body)
-			if cerr != nil {
-				return m.showToast(i18n.T(i18n.CoreConflictErr, cerr.Error()), ToastError, 5*time.Second)
-			}
-			b.eng.SetText(disk)
-			b.savedBody, b.savedGen = disk, b.eng.Gen()
-			return m.showToast(i18n.T(i18n.CoreConflictCopy, filepath.Base(cp)), ToastError, 6*time.Second)
+		var merged bool
+		if body, merged, notice = m.mergeDisk(b, body, disk); !merged {
+			return notice
 		}
 	}
 	if body == b.savedBody && err == nil && disk == body {
@@ -538,10 +530,45 @@ func (m *Model) saveBuffer(b *noteBuffer) tea.Cmd {
 	return notice
 }
 
+// mergeDisk brings disk, a version of the file that is not the one b was
+// loaded from, together with body, b's text. merged false: they overlap (or
+// the result would not be a sound canvas), so body was kept as a conflict copy and
+// b holds the disk version, or that failed and nothing changed.
+func (m *Model) mergeDisk(b *noteBuffer, body, disk string) (text string, merged bool, notice tea.Cmd) {
+	text, merged = merge3(b.savedBody, body, disk)
+	if merged && b.isCanvas {
+		merged = goodCanvasMerge(text, body, disk)
+	}
+	if merged {
+		cur := b.eng.Cursor()
+		b.eng.SetText(text)
+		b.eng.SetCursor(cur)
+		return text, true, m.showToast(i18n.T(i18n.CoreServerMerged), ToastInfo, 3*time.Second)
+	}
+	cp, err := writeConflictCopy(b.path, body)
+	if err != nil {
+		return body, false, m.showToast(i18n.T(i18n.CoreConflictErr, err.Error()), ToastError, 5*time.Second)
+	}
+	b.eng.SetText(disk)
+	b.savedBody, b.savedGen = disk, b.eng.Gen()
+	return disk, false, m.showToast(i18n.T(i18n.CoreConflictCopy, filepath.Base(cp)), ToastError, 6*time.Second)
+}
+
 func (m *Model) saveCanvas(b *noteBuffer, text string) tea.Cmd {
 	if text == b.savedBody {
 		b.savedGen = b.eng.Gen()
 		return nil
+	}
+	disk, err := readBody(b.path)
+	if err != nil && !os.IsNotExist(err) {
+		return m.showToast(i18n.T(i18n.CoreSaveErr, err.Error()), ToastError, 4*time.Second)
+	}
+	var notice tea.Cmd
+	if err == nil && disk != b.savedBody && disk != text {
+		var merged bool
+		if text, merged, notice = m.mergeDisk(b, text, disk); !merged {
+			return notice
+		}
 	}
 	var warn tea.Cmd
 	if _, err := canvas.Parse([]byte(text)); err != nil {
@@ -553,7 +580,7 @@ func (m *Model) saveCanvas(b *noteBuffer, text string) tea.Cmd {
 	}
 	b.savedBody, b.savedGen = text, b.eng.Gen()
 	m.localEdit()
-	return warn
+	return tea.Batch(notice, warn)
 }
 
 func atomicWrite(path string, data []byte) error {
@@ -585,8 +612,54 @@ func writeConflictCopy(path, body string) (string, error) {
 	return filesystem.KeepConflict(n, "", saveNow())
 }
 
-// merge3 merges ours and theirs (both edited from base) when their
-// changed regions (common prefix/suffix against base) do not overlap.
+// goodCanvasMerge says whether text, merged from mine and theirs, is a canvas
+// somebody could have made: valid JSON as it is (canvas.Parse mends a missing
+// comma), and no id twice nor edge without its node that neither side had.
+func goodCanvasMerge(text, mine, theirs string) bool {
+	if !json.Valid([]byte(text)) {
+		return false
+	}
+	c, err := canvas.Parse([]byte(text))
+	if err != nil {
+		return false
+	}
+	known := map[string]bool{}
+	for _, side := range []string{mine, theirs} {
+		if c, err := canvas.Parse([]byte(side)); err == nil {
+			for _, f := range canvasFaults(c) {
+				known[f] = true
+			}
+		}
+	}
+	return !slices.ContainsFunc(canvasFaults(c), func(f string) bool { return !known[f] })
+}
+
+func canvasFaults(c *canvas.Canvas) (out []string) {
+	nodes, edges := map[string]bool{}, map[string]bool{}
+	for _, n := range c.Nodes {
+		if nodes[n.ID] {
+			out = append(out, "node "+n.ID)
+		}
+		nodes[n.ID] = true
+	}
+	for _, e := range c.Edges {
+		if edges[e.ID] {
+			out = append(out, "edge "+e.ID)
+		}
+		edges[e.ID] = true
+		for _, id := range []string{e.FromNode, e.ToNode} {
+			if !nodes[id] {
+				out = append(out, "edge "+e.ID+" to "+id)
+			}
+		}
+	}
+	return out
+}
+
+// merge3 merges ours and theirs (both edited from base) when their changed
+// regions (common prefix/suffix against base) neither overlap nor touch.
+// A region takes whole words, numbers and dates: 1000 made 2000 here and 1005
+// there is a conflict, not 2005, which nobody typed.
 func merge3(base, ours, theirs string) (string, bool) {
 	if ours == base {
 		return theirs, true
@@ -596,7 +669,7 @@ func merge3(base, ours, theirs string) (string, bool) {
 	}
 	oa, ob := changedRange(base, ours)
 	ta, tb := changedRange(base, theirs)
-	if (oa < tb && ta < ob) || (oa == ob && ta == tb && oa == ta) {
+	if oa <= tb && ta <= ob {
 		return "", false
 	}
 	oIns := ours[oa : len(ours)-(len(base)-ob)]
@@ -609,7 +682,8 @@ func merge3(base, ours, theirs string) (string, bool) {
 	return r[:oa] + oIns + r[ob:], true
 }
 
-// changedRange is [a, b) in base that differs from s.
+// changedRange is [a, b) in base that differs from s, widened over the word
+// a change is part of (not over one that only stands beside it).
 func changedRange(base, s string) (int, int) {
 	a := 0
 	for a < len(base) && a < len(s) && base[a] == s[a] {
@@ -620,7 +694,31 @@ func changedRange(base, s string) (int, int) {
 		bb--
 		sb--
 	}
+	for a > 0 && (a < len(base) && !utf8.RuneStart(base[a]) || a < len(s) && !utf8.RuneStart(s[a])) {
+		a--
+	}
+	for bb < len(base) && !utf8.RuneStart(base[bb]) {
+		bb++
+		sb++
+	}
+	first := func(s string) bool { c, n := utf8.DecodeRuneInString(s); return n > 0 && inWord(c) }
+	last := func(s string) bool { c, n := utf8.DecodeLastRuneInString(s); return n > 0 && inWord(c) }
+	left, right := first(base[a:]) || first(s[a:]), last(base[:bb]) || last(s[:sb])
+	for left && last(base[:a]) {
+		_, n := utf8.DecodeLastRuneInString(base[:a])
+		a -= n
+	}
+	for right && first(base[bb:]) {
+		_, n := utf8.DecodeRuneInString(base[bb:])
+		bb += n
+	}
 	return a, bb
+}
+
+// inWord: letters and digits, and what joins them in amounts, dates, times
+// and paths.
+func inWord(c rune) bool {
+	return unicode.IsLetter(c) || unicode.IsDigit(c) || unicode.IsMark(c) || strings.ContainsRune("_.,:/-+%", c)
 }
 
 // --- layout persistence (per book, per device) ------------------------

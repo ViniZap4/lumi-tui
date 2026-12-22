@@ -705,3 +705,36 @@ func TestUnreadableNoteIsRetriedUntilItCatchesUp(t *testing.T) {
 		}
 	})
 }
+
+// A note renamed while its header had a slip: the server's change does not
+// bring a second file with the same id. Once the header can be read, the
+// renamed file takes the change.
+func TestRenamedNoteWithABrokenHeaderIsNotWrittenTwice(t *testing.T) {
+	e := newPushEnv(t)
+	e.srv.AddNote("a", "nota.md", "um\n\ndois")
+	e.pull("a", "nota.md")
+	e.s.Cache.Cursor, e.s.Cache.MirrorFormat = e.srv.Head(), MirrorFormat
+	good := e.file("nota.md")
+	slip := strings.Replace(good, "tags:\n  - x\n", "tags: [x\n", 1)
+	if slip == good {
+		t.Fatal("no slip")
+	}
+	e.move("nota.md", "outra.md")
+	e.put("outra.md", slip)
+	e.srv.RemoteEdit("a", "um, da Ana\n\ndois")
+	for range 2 {
+		res := e.catchUp()
+		if len(res.Stats.Refused) != 1 || !strings.HasPrefix(res.Stats.Refused[0], "outra.md: ") {
+			t.Fatalf("refused %v", res.Stats.Refused)
+		}
+		if _, err := os.Stat(e.path("nota.md")); err == nil || e.file("outra.md") != slip {
+			t.Fatal("a second file, or the first was written")
+		}
+	}
+	e.put("outra.md", good)
+	e.catchUp()
+	if n := len(strings.Fields(e.files())); n != 1 || len(e.s.Cache.Stuck) != 0 {
+		t.Fatalf("files %s, stuck %v", e.files(), e.s.Cache.Stuck)
+	}
+	e.want(e.files(), "um, da Ana\n\ndois")
+}

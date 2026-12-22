@@ -120,6 +120,9 @@ type Manifest struct {
 	Entries []Entry
 	// Ignored counts files left out silently (hidden, unsupported types).
 	Ignored int
+	// Copies counts the local conflict copies among them: they stay on
+	// this device, and the person is told.
+	Copies int
 }
 
 // ScanOpts tunes Scan.
@@ -174,11 +177,15 @@ func Scan(root string, o ScanOpts) (*Manifest, error) {
 		lower := strings.ToLower(rel)
 		var kind Kind
 		switch {
+		case attachments.IsConflictCopy(rel):
+			m.Ignored++
+			m.Copies++
+			return nil
 		case strings.HasSuffix(lower, ".md"):
 			kind = KindNote
 		case strings.HasSuffix(lower, ".canvas"):
 			kind = KindCanvas
-		case attachments.Allowed(rel) && !attachments.IsConflictCopy(rel):
+		case attachments.Allowed(rel):
 			kind = KindFile
 		default:
 			m.Ignored++

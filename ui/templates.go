@@ -214,7 +214,7 @@ func (m Model) templateInsertStart() (Model, tea.Cmd) {
 // the caret, else appended; the body changes as one undo step and the
 // caret lands on {{cursor}} (else the end of the inserted text).
 func (m Model) templateInsert(buf *noteBuffer, tpl string, at vim.Pos, atCaret bool) (Model, tea.Cmd) {
-	head, _, err := filesystem.ReadRaw(buf.path)
+	head, disk, err := filesystem.ReadRaw(buf.path)
 	if err != nil && !os.IsNotExist(err) {
 		return m, m.showToast(i18n.T(i18n.TplInsertErr, err.Error()), ToastError, 4*time.Second)
 	}
@@ -222,6 +222,15 @@ func (m Model) templateInsert(buf *noteBuffer, tpl string, at vim.Pos, atCaret b
 		head += "\n"
 	}
 	body := buf.eng.Text()
+	var notice tea.Cmd
+	if err == nil && disk != buf.savedBody && disk != body {
+		// the file changed since it was loaded: its new text stays too
+		var merged bool
+		if body, merged, notice = m.mergeDisk(buf, body, disk); !merged {
+			return m, notice
+		}
+		at = buf.eng.Cursor()
+	}
 	text := head + strings.TrimRight(body, "\n") + "\n"
 	ctx := ops.Ctx{Kind: "markdown", Frontmatter: ops.FrontmatterInline, Today: opsToday(), Path: m.relOf(buf.path)}
 	m.bookCtx(&ctx)
@@ -262,7 +271,7 @@ func (m Model) templateInsert(buf *noteBuffer, tpl string, at vim.Pos, atCaret b
 	}
 	m.localEdit()
 	m.statusMsg = i18n.T(i18n.TplInserted, strings.TrimSuffix(path.Base(tpl), ".md"))
-	return m, nil
+	return m, notice
 }
 
 // readTemplate reads the template a template.insert names (the first

@@ -522,3 +522,22 @@ func TestParallelCrashMidFlightResumes(t *testing.T) {
 		}
 	}
 }
+
+// A job of an older lumi listed the conflict copies: the ones not sent yet
+// leave it without becoming failures, the ones sent stay as they were.
+func TestRefreshDropsUnsentConflictCopies(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "a.md", "one\n")
+	write(t, root, "a.conflict-20261222-010203.md", "mine\n")
+	m, _ := Scan(root, ScanOpts{})
+	if len(m.Entries) != 1 || m.Copies != 1 || m.Ignored != 1 {
+		t.Fatalf("manifest %+v", m)
+	}
+	j := NewJob("", "s", "u", ModeCreate, "B", m)
+	for st, p := range map[State]string{StatePending: "a.conflict-20261222-010203.md", StateSent: "b.conflict-20261222-010203.md"} {
+		j.Files = append(j.Files, Entry{Path: p, Kind: KindNote, State: st})
+	}
+	if n := j.Refresh(m); n != 0 || len(j.Files) != 2 || j.Files[1].State != StateSent {
+		t.Fatalf("changed %d, files %+v", n, j.Files)
+	}
+}

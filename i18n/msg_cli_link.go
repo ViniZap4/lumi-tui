@@ -25,6 +25,7 @@ const (
 	LinkDiscMembers   Key = "cli.link.disc_members"
 	LinkDiscCounts    Key = "cli.link.disc_counts"
 	LinkDiscSkipped   Key = "cli.link.disc_skipped"
+	LinkDiscCopies    Key = "cli.link.disc_copies"
 	LinkDiscLargest   Key = "cli.link.disc_largest"
 	LinkDiscSends     Key = "cli.link.disc_sends"
 	LinkDiscNotSent   Key = "cli.link.disc_not_sent"
@@ -99,6 +100,7 @@ func init() {
 		LinkDiscMembers:   {"  Membros atuais: %s\n", "  Current members: %s\n"},
 		LinkDiscCounts:    {"  Conteúdo: %d nota(s), %d canvas, %d anexo(s); %d byte(s) no total\n", "  Contents: %d note(s), %d canvas(es), %d attachment(s); %d byte(s) in total\n"},
 		LinkDiscSkipped:   {"  Não serão enviados (limite ou formato): %d arquivo(s)\n", "  Will not be sent (limit or format): %d file(s)\n"},
+		LinkDiscCopies:    {"  Ficam só neste aparelho: %d cópia(s) de conflito (*.conflict-*)\n", "  Stay on this device only: %d conflict copy(ies) (*.conflict-*)\n"},
 		LinkDiscLargest:   {"  Maiores arquivos:\n", "  Largest files:\n"},
 		LinkDiscSends:     {"  Sai do aparelho: o conteúdo dos arquivos, o frontmatter (inclusive dados pessoais nele), os caminhos e as datas.\n", "  Leaves the device: file contents, frontmatter (including any personal data in it), paths and timestamps.\n"},
 		LinkDiscNotSent:   {"  Não sai: o resto do disco, tokens, ajustes, .obsidian e arquivos ocultos.\n", "  Does not leave: the rest of the disk, tokens, settings, .obsidian and hidden files.\n"},

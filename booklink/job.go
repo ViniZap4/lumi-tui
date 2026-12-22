@@ -6,7 +6,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
+
+	"github.com/vinizap/lumi/tui-client/attachments"
 )
 
 // JobVersion is the job file format.
@@ -173,6 +176,9 @@ func (j *Job) Refresh(m *Manifest) int {
 		e := &j.Files[i]
 		seen[e.Path] = true
 		now, ok := cur[e.Path]
+		if !ok && attachments.IsConflictCopy(e.Path) {
+			continue // a job of an older lumi listed it; see below
+		}
 		if !ok {
 			if e.State != StateFailed || e.Err != ReasonVanished {
 				changed++
@@ -195,6 +201,11 @@ func (j *Job) Refresh(m *Manifest) int {
 		}
 		e.Sensitive = now.Sensitive
 	}
+	// a conflict copy not sent yet stays here; one already sent is history
+	j.Files = slices.DeleteFunc(j.Files, func(e Entry) bool {
+		_, listed := cur[e.Path]
+		return !listed && attachments.IsConflictCopy(e.Path) && e.State != StateSent && e.State != StateExists
+	})
 	for _, e := range m.Entries {
 		if !seen[e.Path] {
 			j.Files = append(j.Files, e)

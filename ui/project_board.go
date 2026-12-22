@@ -12,6 +12,7 @@ package ui
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -129,6 +130,16 @@ func (m *Model) runProjectOp(proj, op string, args map[string]any) (map[string]a
 	out, oerr := ops.RunMulti(op, in, raw, ctx)
 	if oerr != nil {
 		return nil, fmt.Errorf("%s", oerr.Message)
+	}
+	for _, s := range out.Steps {
+		// reading the project takes a while: nothing is written over a note
+		// that changed meanwhile
+		if s.Create {
+			continue
+		}
+		if b, err := os.ReadFile(m.absOf(s.Note)); err != nil || string(b) != in.Notes[s.Note].Text {
+			return nil, errors.New(i18n.T(i18n.ProjNoteChanged, path.Base(s.Note)))
+		}
 	}
 	for _, s := range out.Steps {
 		cur := ""

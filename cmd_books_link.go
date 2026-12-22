@@ -157,7 +157,7 @@ func runBooksLinkUpload(o booksLinkOpts, stdout, stderr io.Writer) int {
 		if n := job.Refresh(man); n > 0 {
 			job.DryRunDone = false // edited files go through the merge rules again
 		}
-		man = &booklink.Manifest{Entries: job.Files}
+		man = &booklink.Manifest{Entries: job.Files, Copies: man.Copies}
 	}
 	totals := man.Totals()
 	if totals.Count() == 0 {
@@ -208,6 +208,8 @@ func runBooksLinkUpload(o booksLinkOpts, stdout, stderr io.Writer) int {
 		if code := r.disclose(book, totals, man, members); code != 0 {
 			return code
 		}
+	} else if man.Copies > 0 {
+		fmt.Fprintf(r.say, i18n.T(i18n.LinkDiscCopies), man.Copies)
 	}
 
 	name := o.Name
@@ -347,6 +349,9 @@ func (r *linkRun) disclose(book *books.Book, t booklink.Totals, man *booklink.Ma
 	fmt.Fprintf(w, i18n.T(i18n.LinkDiscCounts), t.Notes, t.Canvases, t.Files, t.Bytes)
 	if t.Skipped > 0 {
 		fmt.Fprintf(w, i18n.T(i18n.LinkDiscSkipped), t.Skipped)
+	}
+	if man.Copies > 0 {
+		fmt.Fprintf(w, i18n.T(i18n.LinkDiscCopies), man.Copies)
 	}
 	if len(t.Largest) > 0 {
 		fmt.Fprint(w, i18n.T(i18n.LinkDiscLargest))

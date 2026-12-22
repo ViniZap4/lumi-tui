@@ -444,6 +444,17 @@ func TestMerge3(t *testing.T) {
 		{"a\nb\nc", "a\nb\nc", "x", "x", true},
 		{"a\nb\nc", "aX\nb\nc", "aY\nb\nc", "", false},
 		{"hello world", "hello brave world", "hello world!", "hello brave world!", true},
+		// changes that touch, or are in the same word, number or date
+		{`{"x":100}`, `{"x":200}`, `{"x":150}`, "", false},
+		{"R$ 1000,00", "R$ 2000,00", "R$ 1005,00", "", false},
+		{"até 2026-12-22", "até 2027-12-22", "até 2026-12-24", "", false},
+		{"ação", "Ação", "açãos", "", false},
+		{"é", "è", "ê", "", false},
+		{"10 5", "105", "10 7", "", false},
+		{"a b", "a x b", "a y b", "", false},
+		{"um\n\ndois\n", "um\nmeu\n\ndois\n", "um\n\ndois, dela\n", "um\nmeu\n\ndois, dela\n", true},
+		{"dia 1, ação", "dia 2, ação", "dia 1, reação", "dia 2, reação", true},
+		{`{"x":1,"y":2}`, `{"x":7,"y":2}`, `{"x":1,"y":8}`, `{"x":7,"y":8}`, true},
 	}
 	for _, c := range cases {
 		got, ok := merge3(c.base, c.ours, c.theirs)

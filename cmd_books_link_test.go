@@ -495,3 +495,30 @@ func TestBooksLinkMergeKeepsServerSettings(t *testing.T) {
 		t.Fatalf("report: %s", out)
 	}
 }
+
+// The copy lumi keeps when two versions collide stays on this device, notes
+// and canvases like attachments, and the person is told how many.
+func TestBooksLinkLeavesConflictCopies(t *testing.T) {
+	home, srv, _ := linkEnv(t)
+	dir := sampleBook(t, home)
+	copies := []string{"a.conflict-20261222-010203.md", "sub/mapa.conflict-20261222-010203.canvas", "img.conflict-20261222-010203.png"}
+	for _, f := range copies {
+		writeFile(t, dir, f, "{}\n")
+	}
+	writeFile(t, dir, "z.conflict-plano.md", "a name somebody chose\n")
+	code, out, errs := link(t, dir, "--server", srv.URL, "--create", "--name", "Diário", "--yes")
+	if code != 0 {
+		t.Fatalf("exit %d\nout %s\nerr %s", code, out, errs)
+	}
+	if got := strings.Join(srv.Paths(), ","); got != "a.md,sub/b.md,z.conflict-plano.md" {
+		t.Fatalf("server notes %q", got)
+	}
+	if !strings.Contains(out, "on this device only: 3 conflict") {
+		t.Fatalf("not told:\n%s", out)
+	}
+	for _, f := range copies {
+		if _, err := os.Stat(filepath.Join(dir, f)); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

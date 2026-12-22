@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -33,6 +34,9 @@ type Mirror struct {
 	*Syncer
 
 	index map[string]string // note id -> absolute path
+	// broken is the same for files whose header is not valid YAML, by the
+	// id its text still shows.
+	broken map[string]string
 }
 
 // MirrorStats summarises one apply pass.
@@ -64,8 +68,11 @@ func (m *Mirror) buildIndex() {
 	if m.index != nil {
 		return
 	}
-	m.index = map[string]string{}
+	m.index, m.broken = map[string]string{}, map[string]string{}
 	m.walkNotes(func(p string, n *domain.Note) bool {
+		if g := brokenID.FindSubmatch(n.RawFrontmatter); g != nil && !filesystem.HasHeaderID(n) {
+			m.broken[string(g[1])] = p
+		}
 		id := m.idOf(p, n)
 		if _, dup := m.index[id]; !dup {
 			m.index[id] = p
@@ -73,6 +80,9 @@ func (m *Mirror) buildIndex() {
 		return true
 	})
 }
+
+// brokenID is the id line of a header the YAML parser refused.
+var brokenID = regexp.MustCompile(`(?m)^["']?id["']?[ \t]*:[ \t]*["']?([^"'\s#]+)`)
 
 // refreshIndex reads the folder again. A renamed folder costs this one walk:
 // its other notes are then found, and removed ones are no longer in the
@@ -243,6 +253,14 @@ func (m *Mirror) ApplyNote(ctx context.Context, rn account.RemoteNote, st *Mirro
 		// the path: never clobber (checked again before writing).
 		if _, err := os.Lstat(dest); err == nil || !m.inside(dest) {
 			return m.fileError(dest)
+		}
+		// The same note under another name, its header with a slip: a second
+		// file would have its id.
+		if m.broken[rn.ID] != "" {
+			m.refreshIndex() // it may be fixed or gone by now
+			if p := firstNonEmpty(m.broken[rn.ID], m.index[rn.ID]); p != "" {
+				return m.fileError(p) // the next pass retries
+			}
 		}
 	}
 	snap, err := m.fetch(ctx, rn.ID)
