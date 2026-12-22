@@ -442,6 +442,43 @@ func TestRejectedSettingIsNotReportedAsSaved(t *testing.T) {
 	}
 }
 
+// Settings files that cannot be read or updated at start are told, and so
+// is a change that only reached config.yaml.
+func TestSettingsProblemAtStartIsShown(t *testing.T) {
+	m := settingsAt(t, 100, 30)
+	if settingsProblem(m.cfg) != nil {
+		t.Fatal("a problem without one")
+	}
+	_ = os.Remove(config.SettingsPath())
+	if err := os.MkdirAll(config.SettingsPath(), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	root := newYaziVault(t)
+	forgetLastNote(t, root)
+	m = NewModelWithInitialNote(root, "")
+	m.width, m.height = 140, 30
+	found := false
+	for _, msg := range drainFast(m.Init()) {
+		if p, ok := msg.(settingsProblemMsg); ok {
+			nx, _ := m.Update(p)
+			m, found = nx.(Model), true
+		}
+	}
+	if !found || !strings.Contains(m.toastMsg, "o settings.yaml não pôde ser lido e não foi alterado") || !strings.Contains(stripAnsi(m.View()), "settings.yaml") {
+		t.Fatalf("told: %v, %q", found, m.toastMsg)
+	}
+	m = keys(t, m, ",")
+	m = focusKey(t, m, "zen")
+	m = keys(t, m, "l")
+	if !m.set.flashErr || !strings.Contains(m.set.flash, "config.yaml") {
+		t.Errorf("flash %q", m.set.flash)
+	}
+	withLang(t, i18n.En)
+	if s := loadProblemText(os.ErrPermission); s != "could not update the settings files: permission denied" {
+		t.Error(s)
+	}
+}
+
 func TestThemeListGoldens(t *testing.T) {
 	settingsAt(t, 100, 30) // its own home
 	putTheme(t, "pitanga.yaml", pitanga)

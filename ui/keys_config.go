@@ -681,6 +681,9 @@ func (m Model) onSettingsReload(msg settingsReloadMsg) (tea.Model, tea.Cmd) {
 		m.configItems = m.buildConfigItems(cfg)
 		m.configCursor = clamp(cur, 0, len(m.configItems)-1)
 		m.set.flash, m.set.flashErr = i18n.T(i18n.SetFileReloaded), false
+		if err := cfg.LoadError(); err != nil {
+			m.set.flash, m.set.flashErr = loadProblemText(err), true
+		}
 		if msg.err != nil {
 			m.set.flash, m.set.flashErr = "editor: "+msg.err.Error(), true
 		}
@@ -815,9 +818,31 @@ func (m *Model) applyConfigChange(key, value string) (tea.Cmd, error) {
 	return cmd, err
 }
 
+// settingsProblemMsg reports that the settings files could not be read or
+// updated at start.
+type settingsProblemMsg struct{ err error }
+
+// settingsProblem is that report for cfg, nil when all went well.
+func settingsProblem(cfg *config.Config) tea.Cmd {
+	if cfg == nil || cfg.LoadError() == nil {
+		return nil
+	}
+	return func() tea.Msg { return settingsProblemMsg{cfg.LoadError()} }
+}
+
+func loadProblemText(err error) string {
+	if errors.Is(err, config.ErrUnreadable) {
+		return saveError(err).Error()
+	}
+	return i18n.T(i18n.SetErrNotWritten) + err.Error()
+}
+
 // saveError puts a refused value in the interface language, by the names
 // the settings screen shows.
 func saveError(err error) error {
+	if errors.Is(err, config.ErrUnreadable) {
+		return errors.New(i18n.T(i18n.SetErrUnreadable))
+	}
 	var r *config.RejectedError
 	if !errors.As(err, &r) {
 		return err

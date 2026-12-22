@@ -58,6 +58,7 @@ type Config struct {
 	// `lumi open --web` (default: lumi-api.<host> → lumi.<host>).
 	WebOrigins map[string]string
 	store      *storeState         // settings.yaml bookkeeping (store.go); nil for Defaults()
+	loadErr    error               // LoadError
 	themeActs  map[string]themeAct // picked or reset since the last save (themes.go)
 	themeLines map[string]string   // theme rows that live in config.yaml, by id
 	// BooksDir is where clone-in-place proposes new book folders
@@ -221,6 +222,7 @@ func Load() *Config {
 	unlock, err := lockStore(home)
 	if err != nil {
 		cfg, _ = load(home, cannotWrite)
+		cfg.loadErr = err
 		return cfg
 	}
 	defer unlock()
@@ -398,7 +400,15 @@ func (c *Config) Save() error {
 	// A value neither file can hold is put back and reported, after the
 	// others are saved.
 	rejected := c.rejectUnstorable()
-	storeErr := c.saveStore(home)
+	// One lock for both files: config.yaml, written last, is the newer one
+	// and would win at the next start over a change made in between.
+	unlock, storeErr := lockStore(home)
+	if storeErr != nil {
+		c.themesToLines()
+	} else {
+		defer unlock()
+		storeErr = c.saveStore(home)
+	}
 	if err := c.saveLegacy(configDir); err != nil {
 		return err
 	}

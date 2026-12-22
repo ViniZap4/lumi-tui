@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -99,8 +100,8 @@ func TestUnreadableSettingsFileIsLeftAlone(t *testing.T) {
 	}
 	c := Load()
 	c.Zen = true
-	if err := c.Save(); err != nil {
-		t.Fatal(err)
+	if err := c.Save(); !errors.Is(err, ErrUnreadable) || !errors.Is(c.LoadError(), ErrUnreadable) {
+		t.Fatal(err, c.LoadError())
 	}
 	if b, _ := os.ReadFile(p); string(b) != "version: 9\n" {
 		t.Errorf("rewritten: %q", b)
@@ -327,7 +328,9 @@ func TestPickedThemeSurvivesAnUnreadableSettingsFile(t *testing.T) {
 	if err := c.PickTheme(true, "nord"); err != nil {
 		t.Fatal(err)
 	}
-	mustSave(t, c)
+	if err := c.Save(); !errors.Is(err, ErrUnreadable) {
+		t.Fatal(err)
+	}
 	if c = Load(); c.DarkTheme != "nord" {
 		t.Errorf("lost: %s", c.DarkTheme)
 	}
@@ -400,44 +403,35 @@ func TestUnstorableLineDoesNotLoseNewerHandEdits(t *testing.T) {
 	}
 }
 
-// readOnly makes settings.yaml unwritable (no new file in the folder).
-// config.yaml, already there, can still be written in place.
-func readOnly(t *testing.T, d string, on bool) {
-	t.Helper()
-	mode := os.FileMode(0o755)
-	if on {
-		mode = 0o555
-	}
-	if err := os.Chmod(d, mode); err != nil {
-		t.Fatal(err)
-	}
-	if on {
-		if f, err := os.CreateTemp(d, "x"); err == nil {
-			f.Close()
-			os.Remove(f.Name())
-			t.Skip("the folder is writable anyway")
-		}
-	}
-}
-
 // L3, L4: settings.yaml holds older rows and cannot be written. What the
 // person wrote or picks since stays in config.yaml, is reported, and moves
 // over when the file can be written again.
 func TestUnwritableSettingsFileLosesNothing(t *testing.T) {
 	d := cfgDir(t)
 	p, legacy := filepath.Join(d, "settings.yaml"), filepath.Join(d, "config.yaml")
-	t.Cleanup(func() { _ = os.Chmod(d, 0o755) })
-	for _, locked := range []bool{true, false} { // the lock file exists or not
-		readOnly(t, d, false)
-		_ = os.Remove(p + ".lock")
-		if locked {
-			write(t, p+".lock", "", time.Now())
+	t.Cleanup(func() { renameStore = os.Rename })
+	// no permissions involved, so that it also fails for root
+	ways := map[string]struct{ fail, mend func() }{
+		"the write": {func() { renameStore = func(string, string) error { return errors.New("disk full") } }, func() { renameStore = os.Rename }},
+		"the lock": {func() { // a folder where the lock file should be
+			_ = os.Remove(p + ".lock")
+			if err := os.Mkdir(p+".lock", 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}, func() { _ = os.Remove(p + ".lock") }},
+	}
+	for name, way := range ways {
+		if name == "the lock" && runtime.GOOS == "windows" {
+			continue // there is no lock file there
 		}
 		at := time.Now().Add(-time.Hour)
 		write(t, p, storeHead+"  appearance.theme-dark: dracula\n  editor.escape-timeout: 300\n", at)
 		write(t, legacy, "dark_theme: nord\nescape_timeout_ms: 450\n", at.Add(time.Minute))
-		readOnly(t, d, true)
+		way.fail()
 		c := Load()
+		if c.LoadError() == nil {
+			t.Errorf("%s: the failed start is not reported", name)
+		}
 		if c.DarkTheme != "nord" || c.EscapeTimeoutMs != 450 {
 			t.Fatalf("%s %d", c.DarkTheme, c.EscapeTimeoutMs)
 		}
@@ -465,7 +459,7 @@ func TestUnwritableSettingsFileLosesNothing(t *testing.T) {
 			t.Errorf("the line went before the row did:\n%s", s)
 		}
 		// writable again: the pending reset goes through, and so do the edits
-		readOnly(t, d, false)
+		way.mend()
 		mustSave(t, c)
 		noThemes(t, d, "after the reset")
 		if c = Load(); c.EscapeTimeoutMs != 450 || !c.Zen || c.ThemeChosen(true) {
@@ -497,7 +491,8 @@ func TestStartUpMigrationTakesTheLockAndRereads(t *testing.T) {
 	go func() { loaded <- Load() }()
 	select {
 	case <-loaded:
-		t.Error("the start did not wait for the lock")
+		unlock()
+		t.Fatal("the start did not wait for the lock")
 	case <-time.After(200 * time.Millisecond):
 	}
 	if s := readFile(t, p); strings.Contains(s, "escape-timeout") {
@@ -509,6 +504,127 @@ func TestStartUpMigrationTakesTheLockAndRereads(t *testing.T) {
 	s := readFile(t, p)
 	if c.Mouse || c.EscapeTimeoutMs != 450 || !strings.Contains(s, "general.mouse: false") || !strings.Contains(s, "density: compact") || !strings.Contains(s, "escape-timeout: 450") {
 		t.Errorf("the other save was undone: %v %d\n%s", c.Mouse, c.EscapeTimeoutMs, s)
+	}
+}
+
+// S1: a settings.yaml that is there and cannot be read is not a missing
+// one: it is never replaced, and the person is told.
+func TestSettingsFileThatCannotBeReadIsNeverReplaced(t *testing.T) {
+	for name, put := range map[string]func(p string) error{
+		"a link to itself": func(p string) error { return os.Symlink(p, p) }, // a rename would replace it
+		"a folder":         func(p string) error { return os.Mkdir(p, 0o755) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := cfgDir(t)
+			p, legacy := filepath.Join(d, "settings.yaml"), filepath.Join(d, "config.yaml")
+			if err := put(p); err != nil {
+				t.Skip(err)
+			}
+			before, err := os.Lstat(p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			write(t, legacy, "escape_timeout_ms: 450\n", time.Now())
+			c := Load()
+			if c.EscapeTimeoutMs != 450 || !errors.Is(c.LoadError(), ErrUnreadable) {
+				t.Errorf("%d, %v", c.EscapeTimeoutMs, c.LoadError())
+			}
+			c.Zen = true
+			if err := c.Save(); !errors.Is(err, ErrUnreadable) {
+				t.Errorf("save: %v", err)
+			}
+			if after, err := os.Lstat(p); err != nil || !os.SameFile(before, after) {
+				t.Errorf("settings.yaml was replaced (%v)", err)
+			}
+			if c := Load(); !c.Zen || c.EscapeTimeoutMs != 450 {
+				t.Error("the change is not in config.yaml")
+			}
+			// readable again, with rows this process never saw: they stay
+			if err := os.Remove(p); err != nil {
+				t.Fatal(err)
+			}
+			write(t, p, storeHead+"  editor.escape-timeout: 700\n  general.mouse: false\n", time.Now())
+			mustSave(t, c)
+			if s := readFile(t, p); !strings.Contains(s, "escape-timeout: 700") || !strings.Contains(s, "general.mouse: false") || !strings.Contains(s, "appearance.zen: true") {
+				t.Errorf("settings.yaml:\n%s", s)
+			}
+		})
+	}
+}
+
+// S2: removing the old theme line at start waits for the same lock.
+func TestDroppingAThemeLineTakesTheLock(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no lock file")
+	}
+	d := cfgDir(t)
+	p, legacy := filepath.Join(d, "settings.yaml"), filepath.Join(d, "config.yaml")
+	at := time.Now().Add(-time.Hour)
+	write(t, p, storeHead+"  appearance.theme-dark: dracula\n", at)
+	write(t, legacy, "dark_theme: dracula\n", at.Add(-time.Minute))
+	unlock, err := lockStore(os.Getenv("HOME"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	loaded := make(chan struct{})
+	go func() { Load(); close(loaded) }()
+	select {
+	case <-loaded:
+		unlock()
+		t.Fatal("the start did not wait for the lock")
+	case <-time.After(200 * time.Millisecond):
+	}
+	s := readFile(t, legacy)
+	unlock()
+	<-loaded
+	if s != "dark_theme: dracula\n" || readFile(t, legacy) != "" {
+		t.Errorf("rewritten without the lock, or not at all: %q, %q", s, readFile(t, legacy))
+	}
+}
+
+// S3: a start with nothing to change writes nothing. config.yaml spells out
+// every default, settings.yaml does not, and either can be the newer one.
+func TestStartWithNothingToChangeWritesNothing(t *testing.T) {
+	d := cfgDir(t)
+	p, legacy := filepath.Join(d, "settings.yaml"), filepath.Join(d, "config.yaml")
+	c := Load()
+	c.Zen, c.EscapeTimeoutMs, c.Mouse = true, 450, !c.Mouse
+	for dark, id := range map[bool]string{true: "dracula", false: "gruvbox-light"} {
+		if err := c.PickTheme(dark, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mustSave(t, c)
+	Load() // copies over, once, the rows only config.yaml has (SPEC-SETTINGS §5.2)
+	store, full := readFile(t, p), readFile(t, legacy)
+	if !strings.Contains(store, "\nregistry: 1\n") || !strings.Contains(full, "books_dir: ") {
+		t.Fatalf("not the pair this is about:\n%s\n%s", store, full)
+	}
+	at := time.Now().Add(-time.Hour).Truncate(time.Second)
+	for name, ages := range map[string][2]time.Time{
+		"settings.yaml newer": {at, at.Add(-time.Minute)},
+		"config.yaml newer":   {at.Add(-time.Minute), at},
+	} {
+		for _, lines := range []string{"", "dark_theme: dracula\nlight_theme: gruvbox-light\n"} {
+			write(t, p, store, ages[0])
+			write(t, legacy, lines+full, ages[1])
+			for i := 1; i <= 2; i++ {
+				if c := Load(); c.LoadError() != nil || c.DarkTheme != "dracula" || c.EscapeTimeoutMs != 450 {
+					t.Fatalf("%s: %v %s %d", name, c.LoadError(), c.DarkTheme, c.EscapeTimeoutMs)
+				}
+				// only the theme lines an older lumi left go, once
+				for f, want := range map[string]string{p: store, legacy: full} {
+					if got := readFile(t, f); got != want {
+						t.Errorf("%s, start %d: %s is now\n%s", name, i, filepath.Base(f), got)
+					}
+				}
+				for j, f := range []string{p, legacy} {
+					if st, err := os.Stat(f); err != nil || !st.ModTime().Equal(ages[j]) {
+						t.Errorf("%s, start %d: %s has a new time", name, i, filepath.Base(f))
+					}
+				}
+			}
+		}
 	}
 }
 

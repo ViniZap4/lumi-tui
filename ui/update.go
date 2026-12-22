@@ -24,7 +24,7 @@ func (m Model) Init() tea.Cmd {
 	}
 	m.afterUpdate()
 	m.refreshLostNotes()
-	cmds = append(cmds, m.settleEmptyBook(), m.mo.kick(), m.refreshFolderStylesCmd(), m.refreshRestrictedCmd())
+	cmds = append(cmds, m.settleEmptyBook(), m.mo.kick(), m.refreshFolderStylesCmd(), m.refreshRestrictedCmd(), settingsProblem(m.cfg))
 	return tea.Batch(cmds...)
 }
 
@@ -289,6 +289,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case signOutDoneMsg:
 		return m, nil
+
+	case settingsProblemMsg:
+		return m, m.showToast(loadProblemText(msg.err), ToastError, 10*time.Second)
 
 	case ThemesChangedMsg:
 		return m.onThemesChanged()

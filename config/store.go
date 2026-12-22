@@ -2,9 +2,9 @@ package config
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -247,14 +247,33 @@ func legacyInput(raw map[string]string) map[string]any {
 	return out
 }
 
+// sameSettings reports whether a and b are the same file once written. The
+// values in memory are not enough: config.yaml spells out every default,
+// and settings.yaml leaves most of them out.
 func sameSettings(a, b settings.File) bool {
-	return reflect.DeepEqual(a.Settings, b.Settings) && reflect.DeepEqual(a.Unknown, b.Unknown) && reflect.DeepEqual(a.Legacy, b.Legacy)
+	x, errA := settings.Serialize(settings.Default(), a)
+	y, errB := settings.Serialize(settings.Default(), b)
+	return errA == nil && errB == nil && x == y
 }
 
+// ErrUnreadable: settings.yaml is there and lumi cannot read it (another
+// version, a syntax error, an I/O error). It is never written over; what
+// changes here is kept in config.yaml.
+var ErrUnreadable = errors.New("settings.yaml cannot be read")
+
+// LoadError is what went wrong with the files at Load, nil when nothing
+// did: ErrUnreadable, or the write that failed. The Config is usable.
+func (c *Config) LoadError() error { return c.loadErr }
+
+// readStore reads settings.yaml. Only a file that is not there counts as
+// missing: any other failure is ok = false.
 func readStore(path string) (f settings.File, exists, ok bool) {
 	data, err := os.ReadFile(path)
-	if err != nil {
+	if errors.Is(err, fs.ErrNotExist) {
 		return settings.File{}, false, true
+	}
+	if err != nil {
+		return settings.File{}, true, false
 	}
 	f, err = settings.Parse(settings.Default(), string(data))
 	if err != nil {
@@ -294,7 +313,11 @@ func load(home string, mode loadMode) (cfg *Config, pending bool) {
 	existing, exists, readable := readStore(path)
 	cfg.readThemeLines(raw)
 	if !readable {
-		cfg.store = nil // never write over a file we cannot parse
+		// base: once it can be read again, only what changed here is
+		// written, not the rows this process never saw
+		cfg.sanitize()
+		cfg.store = &storeState{file: emptyFile(), base: cfg.snapshot()}
+		cfg.loadErr = ErrUnreadable
 		return cfg, false
 	}
 	merged := existing
@@ -335,12 +358,20 @@ func load(home string, mode loadMode) (cfg *Config, pending bool) {
 	if mode == lookOnly && (write || len(stale) > 0) {
 		return cfg, true
 	}
-	if write && (mode == cannotWrite || writeStore(dir, path, merged) != nil) {
-		cfg.keepUnsaved(existing, merged)
-		return cfg, true
+	if write {
+		if mode == migrate {
+			cfg.loadErr = writeStore(dir, path, merged)
+		}
+		if mode == cannotWrite || cfg.loadErr != nil {
+			cfg.keepUnsaved(existing, merged)
+			return cfg, true
+		}
 	}
 	if mode == migrate && len(stale) > 0 {
-		_ = dropLines(legacyPath, stale) // still there: tried again next time
+		// a line still there is tried again at the next start
+		if err := dropLines(legacyPath, stale); !errors.Is(err, errChanged) {
+			cfg.loadErr = err
+		}
 	}
 	cfg.adoptThemes(merged)
 	return cfg, false
@@ -366,6 +397,8 @@ func (c *Config) keepUnsaved(existing, merged settings.File) {
 	}
 	c.store.unsaved = true
 }
+
+var errChanged = errors.New("config.yaml changed")
 
 // dropLines removes the lines of keys from config.yaml and nothing else.
 // The file keeps its time: a newer one would win over settings.yaml.
@@ -412,10 +445,13 @@ func dropLines(path string, keys []string) error {
 	}
 	// an editor saved meanwhile: its version stays, for the next start
 	if now, err := os.Stat(path); err != nil || !now.ModTime().Equal(st.ModTime()) || now.Size() != st.Size() {
-		return errors.New("config.yaml changed")
+		return errChanged
 	}
 	return os.Rename(tmp.Name(), path)
 }
+
+// renameStore is os.Rename (tests make it fail).
+var renameStore = os.Rename
 
 // storableText reports whether settings.yaml can hold s and be read back:
 // YAML has no plain form for control characters, and one would make the
@@ -499,16 +535,11 @@ func (c *Config) sanitize() {
 	}
 }
 
-// saveStore merges this process's changes into settings.yaml under a lock.
+// saveStore merges this process's changes into settings.yaml; the caller
+// holds the lock.
 func (c *Config) saveStore(home string) error {
 	dir := filepath.Join(home, ".config", "lumi")
 	path := filepath.Join(dir, "settings.yaml")
-	unlock, err := lockStore(home)
-	if err != nil {
-		c.themesToLines()
-		return err
-	}
-	defer unlock()
 	f, exists, readable := readStore(path)
 	if !readable {
 		c.themesToLines()
@@ -518,7 +549,7 @@ func (c *Config) saveStore(home string) error {
 			}
 		}
 		c.themeActs = nil
-		return nil // keep the unreadable file; config.yaml still gets written
+		return ErrUnreadable // config.yaml still gets written
 	}
 	if !exists {
 		f = emptyFile()
@@ -593,5 +624,5 @@ func writeStore(dir, path string, f settings.File) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmp.Name(), path)
+	return renameStore(tmp.Name(), path)
 }
