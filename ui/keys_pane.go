@@ -257,7 +257,48 @@ func (m Model) editExternal(p *notePane) tea.Cmd {
 }
 
 // reloadBuffer re-reads a buffer from disk (after $EDITOR or a pull).
-func (m *Model) reloadBuffer(path string) {
+func (m *Model) reloadBuffer(path string) { m.reload(path, false) }
+
+// heldFor is how long nobody types before a refresh held by insert mode is
+// applied.
+const heldFor = 20 * time.Second
+
+// refreshHeldMsg applies a held refresh when nothing was typed since.
+type refreshHeldMsg struct {
+	path string
+	seq  int
+}
+
+// watchHeld arms refreshHeldMsg for the buffers that hold a refresh.
+func (m Model) watchHeld() tea.Cmd {
+	if m.ws == nil {
+		return nil
+	}
+	var cmds []tea.Cmd
+	for path, b := range m.ws.bufs {
+		if b.waiting && !b.held {
+			b.held = true
+			msg := refreshHeldMsg{path, b.editSeq}
+			cmds = append(cmds, tea.Tick(heldFor, func(time.Time) tea.Msg { return msg }))
+		}
+	}
+	return tea.Batch(cmds...)
+}
+
+func (m *Model) refreshHeld(msg refreshHeldMsg) {
+	if m.ws == nil || m.ws.bufs[msg.path] == nil {
+		return
+	}
+	b := m.ws.bufs[msg.path]
+	b.held = false
+	if b.waiting && b.editSeq == msg.seq {
+		m.reload(msg.path, true)
+	}
+}
+
+// reload is reloadBuffer; idle: nobody has typed for a while, so the text may
+// change in insert mode too. What is typed next then gets a line of its own.
+func (m *Model) reload(path string, idle bool) {
 	if m.ws == nil {
 		return
 	}
@@ -265,6 +306,7 @@ func (m *Model) reloadBuffer(path string) {
 	if !ok {
 		return
 	}
+	b.waiting = false
 	body, err := readBody(path)
 	if err != nil {
 		return
@@ -277,11 +319,41 @@ func (m *Model) reloadBuffer(path string) {
 		m.statusMsg = i18n.T(i18n.CoreChangedOnDisk)
 		return
 	}
+	lost := b.lostPlace(body)
+	if lost && !idle {
+		// not under the hands of who types: when insert mode ends (afterUpdate)
+		b.waiting = true
+		m.statusMsg = i18n.T(i18n.CoreChangedOnDisk)
+		return
+	}
 	m.takeText(b, body)
+	if lost {
+		b.eng.OpenBlank()
+	}
 	b.savedBody, b.savedGen = body, b.eng.Gen()
 	if n, err := filesystem.ReadNote(path); err == nil {
 		b.note = n
 	}
+}
+
+// lostPlace: somebody is typing in b, and text does not say where that line is.
+func (b *noteBuffer) lostPlace(text string) bool {
+	if !b.eng.Typing() {
+		return false
+	}
+	_, sure := vim.Follow(b.eng.Text(), text)(b.eng.Cursor())
+	return !sure
+}
+
+// lineStill is where line l of was, b's text when a popup opened over it, is
+// now. ok is false, and the status line says so, when that is not sure.
+func (m *Model) lineStill(b *noteBuffer, was string, l int) (line int, ok bool) {
+	m.reloadBuffer(b.path)
+	at, ok := vim.Follow(was, b.eng.Text())(vim.Pos{Line: l})
+	if !ok {
+		m.statusMsg = i18n.T(i18n.CoreTaskMoved)
+	}
+	return at.Line, ok
 }
 
 // takeText puts a text from the disk in b. Undo starts again from it, else one
@@ -300,7 +372,7 @@ func (m *Model) replaceText(b *noteBuffer, text string) (dropped bool) {
 	if m.ws != nil {
 		for _, p := range m.ws.leaves() {
 			if p.buf == b && p != m.ws.focus {
-				cur := to(p.cur)
+				cur, _ := to(p.cur)
 				p.cur, p.top = cur, max(0, p.top+cur.Line-p.cur.Line)
 			}
 		}

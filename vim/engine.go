@@ -227,6 +227,7 @@ type Engine struct {
 	insCount  int
 	insKeys   []string
 	insStart  Pos
+	ownLine   bool // the line insert mode is in was added by OpenBlank
 	lastIns   string
 	escBuf    []string
 	escAt     time.Time
@@ -393,6 +394,25 @@ func (e *Engine) setLines(text string) {
 	e.clampCursor(e.typing())
 }
 
+// Typing: insert or replace mode.
+func (e *Engine) Typing() bool { return e.typing() }
+
+// OpenBlank puts the cursor on an empty line of its own under its line, which
+// serves if it is empty. If nothing is typed in it, it goes when the cursor leaves it.
+func (e *Engine) OpenBlank() {
+	at := Pos{Line: e.cur.Line}
+	if blank(e.line()) {
+		at.Col = len(e.line())
+	} else {
+		at.Line++
+		e.lines = slices.Insert(e.lines, at.Line, []rune{})
+		e.gen++
+		e.ownLine = e.typing()
+	}
+	e.SetCursor(at)
+	e.insStart = e.cur
+}
+
 // typing: the cursor may stand after the last character of a line.
 func (e *Engine) typing() bool { return e.mode == ModeInsert || e.mode == ModeReplace }
 
@@ -409,6 +429,7 @@ func (e *Engine) Replace(text string) (dropped bool) {
 			e.exitVisual()
 			e.pend = nil
 		}
+		e.ownLine = false
 		old, cur, ins, marks, last := e.lines, e.cur, e.insStart, maps.Clone(e.marks), e.lastVisual
 		if last != nil {
 			v := *last
@@ -416,7 +437,10 @@ func (e *Engine) Replace(text string) (dropped bool) {
 		}
 		e.setLines(text)
 		now := follow(old, e.lines)
-		to := func(p Pos) Pos { return clampPos(e.lines, now(p)) }
+		to := func(p Pos) Pos {
+			p, _ = now(p)
+			return clampPos(e.lines, p)
+		}
 		e.SetCursor(to(cur))
 		e.Top = max(0, e.Top+e.cur.Line-cur.Line)
 		e.insStart = to(ins)

@@ -1,6 +1,7 @@
 package vim
 
 import (
+	"slices"
 	"strings"
 	"unicode"
 )
@@ -8,7 +9,7 @@ import (
 func (e *Engine) startInsert(cmd string, count int) {
 	e.mode = ModeInsert
 	e.insCmd, e.insCount, e.insKeys = cmd, max(1, count), nil
-	e.insStart = e.cur
+	e.insStart, e.ownLine = e.cur, false
 	e.escBuf = nil
 	e.clampCursor(true)
 	e.startRecordingInsert()
@@ -190,6 +191,7 @@ func (e *Engine) insertKey0(k string) {
 	l := e.line()
 	switch k {
 	case "enter", "ctrl+m", "ctrl+j":
+		e.ownLine = false // empty lines are wanted
 		ind := leadingWS(l)
 		if e.cur.Col < len(ind) {
 			ind = ind[:e.cur.Col]
@@ -200,6 +202,9 @@ func (e *Engine) insertKey0(k string) {
 		e.cur = Pos{e.cur.Line + 1, len(ind)}
 		e.gen++
 	case "backspace", "ctrl+h":
+		if e.cur.Col == 0 {
+			e.ownLine = false // it joins the line above
+		}
 		if e.mode == ModeReplace {
 			if n := len(e.replOrig); n > 0 && e.cur.Col > 0 {
 				orig := e.replOrig[n-1]
@@ -290,8 +295,9 @@ func (e *Engine) insertKey0(k string) {
 	case "up", "down":
 		dc := DisplayCol(l, e.cur.Col, e.Opts.TabStop)
 		if k == "up" && e.cur.Line > 0 {
+			e.dropOwnLine()
 			e.cur.Line--
-		} else if k == "down" && e.cur.Line < e.lastLine() {
+		} else if k == "down" && e.cur.Line < e.lastLine() && !e.dropOwnLine() {
 			e.cur.Line++
 		}
 		e.cur.Col = ColForDisplay(e.line(), dc, e.Opts.TabStop, true)
@@ -304,6 +310,18 @@ func (e *Engine) insertKey0(k string) {
 			e.typeRunes([]rune(k))
 		}
 	}
+}
+
+// dropOwnLine takes away the line OpenBlank added if the cursor is still in it
+// and nothing was typed. The cursor's line number is then the next line's.
+func (e *Engine) dropOwnLine() bool {
+	own := e.ownLine && e.cur == e.insStart && len(e.line()) == 0 && len(e.lines) > 1
+	e.ownLine = false
+	if own {
+		e.lines = slices.Delete(e.lines, e.cur.Line, e.cur.Line+1)
+		e.gen++
+	}
+	return own
 }
 
 func (e *Engine) typeRunes(rs []rune) {
@@ -384,6 +402,9 @@ func (e *Engine) leaveInsert() {
 			e.gen++
 		}
 		e.cur = Pos{b.l1, b.col}
+	}
+	if e.dropOwnLine() {
+		e.cur.Line = max(0, e.cur.Line-1)
 	}
 	e.marks['^'] = e.cur
 	e.mode = ModeNormal

@@ -25,7 +25,6 @@ import (
 
 	"github.com/vinizap/lumi/tui-client/i18n"
 	"github.com/vinizap/lumi/tui-client/theme"
-	"github.com/vinizap/lumi/tui-client/vim"
 )
 
 // recur editor rows
@@ -569,7 +568,10 @@ func (m Model) editorRecurrence() (Model, tea.Cmd) {
 	}
 	d := ops.DatesOf(lines[l])
 	m.openRecurEditor(d.Recurrence, d.Due, func(m Model, rule, due string) (tea.Model, tea.Cmd) {
-		l := vim.Follow(was, buf.eng.Text())(vim.Pos{Line: l}).Line // a save may have merged meanwhile
+		l, ok := m.lineStill(buf, was, l)
+		if !ok {
+			return m, nil
+		}
 		addrOf := func(body string) (json.RawMessage, bool) { return taskAddrAt(body, l, buf.meta) }
 		next, ok := planDateSets(buf.eng.Text(), "markdown", buf.meta, "target", addrOf, recurSets(rule, due))
 		if !ok {

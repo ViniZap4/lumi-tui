@@ -73,6 +73,13 @@ func (m *Model) afterUpdate() {
 	if m.edits != nil {
 		m.edits.follow(m)
 	}
+	if m.ws != nil {
+		for path, b := range m.ws.bufs {
+			if b.waiting && !b.eng.Typing() {
+				m.reloadBuffer(path)
+			}
+		}
+	}
 	if m.mo == nil {
 		return
 	}
@@ -276,6 +283,10 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, m.saveBuffer(b)
 			}
 		}
+		return m, nil
+
+	case refreshHeldMsg:
+		m.refreshHeld(msg)
 		return m, nil
 
 	case headPropsMsg:

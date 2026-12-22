@@ -58,6 +58,8 @@ type noteBuffer struct {
 	meta    map[string]any
 	editSeq int // bumps on every change (autosave debounce)
 	saveErr string
+	waiting bool // the file changed; it is read when insert mode ends (refreshHeld)
+	held    bool // a refreshHeldMsg is on its way
 	// owner is whose note it is, up to wipe number ownerGen: where its text
 	// may be kept (flush.go). It does not follow the book from an account to
 	// another. ownerOut: that account signed out, or lost the book.
@@ -590,7 +592,11 @@ func (m *Model) mergeDisk(b *noteBuffer, body, disk string) (text string, merged
 		b.saveErr = err.Error()
 		return body, false, m.showToast(i18n.T(i18n.CoreConflictErr, err.Error()), ToastError, 5*time.Second)
 	}
+	lost := b.lostPlace(disk)
 	m.replaceText(b, disk)
+	if lost { // what is typed next goes to no line of theirs
+		b.eng.OpenBlank()
+	}
 	b.saveErr, b.copied = "", cp
 	b.savedBody, b.savedGen = disk, b.eng.Gen()
 	return disk, false, m.showToast(i18n.T(i18n.CoreConflictCopy, filepath.Base(cp)), ToastError, 6*time.Second)

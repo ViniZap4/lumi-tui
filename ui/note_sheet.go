@@ -62,19 +62,21 @@ func (m Model) noteOpened(p *notePane) {
 }
 
 // quietNote runs after every update: a wipe drops the sheets it covered,
-// an issue panel that shows another card marks it opened, and a book
-// whose comments heading is not known yet asks for it.
+// an issue panel that shows another card marks it opened, a book whose
+// comments heading is not known yet asks for it, and a refresh held by insert
+// mode gets its timer.
 func (m Model) quietNote() tea.Cmd {
 	m.dropWiped()
+	held := m.watchHeld()
 	if m.ws == nil || m.viewMode != ViewFullNote {
-		return nil
+		return held
 	}
 	for _, p := range m.ws.leaves() {
 		if p.p2 != nil {
 			p.p2.panelCard()
 		}
 	}
-	return m.loadCommentsHeading()
+	return tea.Batch(held, m.loadCommentsHeading())
 }
 
 // commentsHeadingMsg carries a book's comments.heading.

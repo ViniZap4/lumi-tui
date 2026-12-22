@@ -206,8 +206,20 @@ func (m Model) templateInsertStart() (Model, tea.Cmd) {
 	at, was := buf.eng.Cursor(), buf.eng.Text()
 	atCaret := p.view == viewSource || p.view == viewSplit
 	return m.templatePicker(i18n.T(i18n.TplInsertTitle), true, func(m Model, tpl string) (tea.Model, tea.Cmd) {
-		return m.templateInsert(buf, tpl, vim.Follow(was, buf.eng.Text())(at), atCaret)
+		m.reloadBuffer(buf.path)
+		at, sure := vim.Follow(was, buf.eng.Text())(at)
+		if atCaret && !sure {
+			return m.templateAskAgain(nil)
+		}
+		return m.templateInsert(buf, tpl, at, atCaret)
 	})
+}
+
+// templateAskAgain: the note changed where the template was to go. The picker
+// opens again, for the place where the cursor is now.
+func (m Model) templateAskAgain(cmd tea.Cmd) (Model, tea.Cmd) {
+	m, next := m.templateInsertStart()
+	return m, tea.Batch(cmd, next, m.showToast(i18n.T(i18n.TplPlaceChanged), ToastInfo, 5*time.Second))
 }
 
 // templateInsert runs template.insert on buf (the whole file, inline): at
@@ -230,7 +242,11 @@ func (m Model) templateInsert(buf *noteBuffer, tpl string, at vim.Pos, atCaret b
 		if body, merged, notice = m.mergeDisk(buf, body, disk); !merged {
 			return m, notice
 		}
-		at = vim.Follow(was, body)(at)
+		var sure bool
+		if at, sure = vim.Follow(was, body)(at); atCaret && !sure {
+			save := m.saveBuffer(buf)
+			return m.templateAskAgain(tea.Batch(notice, save))
+		}
 	}
 	text := head + strings.TrimRight(body, "\n") + "\n"
 	ctx := ops.Ctx{Kind: "markdown", Frontmatter: ops.FrontmatterInline, Today: opsToday(), Path: m.relOf(buf.path)}
@@ -459,7 +475,10 @@ func (m Model) editorStatusPick() (Model, tea.Cmd) {
 		return m, nil
 	}
 	m.openPopup(statusPopup(i18n.T(i18n.TplTaskStatus), cur, func(m Model, sym, mod string) (tea.Model, tea.Cmd) {
-		l := vim.Follow(was, buf.eng.Text())(vim.Pos{Line: l}).Line // a save may have merged meanwhile
+		l, ok := m.lineStill(buf, was, l)
+		if !ok {
+			return m, nil
+		}
 		next, ok := planSetStatus(buf.eng.Text(), l, buf.meta, sym, mod)
 		if !ok {
 			m.statusMsg = i18n.T(i18n.TplNoStatus)

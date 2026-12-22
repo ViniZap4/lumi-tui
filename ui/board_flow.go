@@ -879,6 +879,11 @@ func (m Model) boardRecurrence(p *notePane) (Model, tea.Cmd) {
 	d := ops.DatesOf(strings.Join(append([]string{cd.Title}, cd.Body...), " "))
 	lane, card := p.bcol, ci
 	m.openRecurEditor(d.Recurrence, d.Due, func(m Model, rule, due string) (tea.Model, tea.Cmd) {
+		m.reloadBuffer(p.buf.path)
+		if nb := p.board(); lane >= len(nb.Columns) || card >= len(nb.Columns[lane].Cards) || nb.Columns[lane].Cards[card].Text != cd.Text {
+			m.statusMsg = i18n.T(i18n.CoreTaskMoved)
+			return m, nil
+		}
 		addrOf := func(body string) (json.RawMessage, bool) {
 			nb := kanban.Parse(body, p.buf.meta)
 			if lane >= len(nb.Columns) || card >= len(nb.Columns[lane].Cards) {

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/vinizap/lumi/tui-client/filesystem"
+	"github.com/vinizap/lumi/tui-client/i18n"
 )
 
 // autosaved is m after the autosave of its focused note fired.
@@ -225,5 +226,144 @@ func TestAMergeAboveLeavesTheCursorOnItsLine(t *testing.T) {
 	m.reloadBuffer(m.ws.focus.buf.path)
 	if now := m.ws.focus.buf.eng.Cursor(); now.Line != at.Line+4 || now.Col != at.Col {
 		t.Fatalf("at %v, was at %v", now, at)
+	}
+}
+
+const shopping = "# Compras\n\n- [ ] leite\n- [ ] pão\n- [ ] ovos\n- [ ] arroz\n"
+
+// theirShopping is shopping without the bread, and changed on both ends.
+const theirShopping = "# Compras do mês\n\n- [ ] leite\n- [ ] ovos\n- [ ] arroz\n- [ ] feijão\n"
+
+func typingBread(t *testing.T) (Model, *noteBuffer, string) {
+	t.Helper()
+	dir := notesVault(t)
+	file := filepath.Join(dir, "lista.md")
+	mustWrite(t, file, shopping)
+	m := keys(t, openNamed(t, newTreeModel(t, dir), "Lista"), "i", "g", "g", "j", "j", "j", "A")
+	b := m.ws.focus.buf
+	if !b.eng.Typing() || b.eng.Cursor().Line != 3 {
+		t.Fatalf("setup: at %v", b.eng.Cursor())
+	}
+	return m, b, file
+}
+
+// The line being typed in was deleted by somebody else: what is typed next never
+// lands in another task.
+func TestTypingInALineThatIsGone(t *testing.T) {
+	t.Run("refresh", func(t *testing.T) {
+		m, b, file := typingBread(t)
+		mustWrite(t, file, theirShopping)
+		m.reloadBuffer(b.path)
+		if b.eng.Text()+"\n" != shopping || !b.eng.Typing() || m.statusMsg != i18n.T(i18n.CoreChangedOnDisk) {
+			t.Fatalf("%q, status %q", b.eng.Text(), m.statusMsg)
+		}
+		m = keys(t, m, "esc")
+		if b.eng.Text()+"\n" != theirShopping || b.dirty() || b.waiting {
+			t.Fatalf("after Esc: %q", b.eng.Text())
+		}
+	})
+	t.Run("refresh, nobody types", func(t *testing.T) {
+		m, b, file := typingBread(t)
+		mustWrite(t, file, theirShopping)
+		m.reloadBuffer(b.path)
+		if m.watchHeld() == nil || m.watchHeld() != nil {
+			t.Fatal("the timer is armed never, or twice")
+		}
+		next, _ := m.Update(refreshHeldMsg{b.path, b.editSeq - 1})
+		if m = next.(Model); b.eng.Text()+"\n" != shopping || !b.held {
+			t.Fatalf("changed under the hands of who types, or not armed again: %q", b.eng.Text())
+		}
+		next, _ = m.Update(refreshHeldMsg{b.path, b.editSeq})
+		if m = next.(Model); !b.eng.Typing() || b.waiting || len(b.eng.Lines()[b.eng.Cursor().Line]) != 0 || strings.Count(b.eng.Text(), "\n") != strings.Count(theirShopping, "\n") {
+			t.Fatalf("%q", b.eng.Text())
+		}
+		m = autosaved(keys(t, m, "esc"))
+		if b.eng.Text()+"\n" != theirShopping || readFile(t, file) != theirShopping {
+			t.Fatalf("after Esc: %q", b.eng.Text())
+		}
+	})
+	t.Run("refresh, typing on", func(t *testing.T) {
+		m, b, file := typingBread(t)
+		mustWrite(t, file, theirShopping)
+		m.reloadBuffer(b.path)
+		m = autosaved(typeText(t, m, " integral"))
+		m = keys(t, m, "esc")
+		if got := readFile(t, file); got != theirShopping || len(conflictCopies(t, filepath.Dir(file))) != 1 {
+			t.Fatal(got)
+		}
+	})
+	t.Run("conflict", func(t *testing.T) {
+		m, b, file := typingBread(t)
+		m = typeText(t, m, " integral")
+		mustWrite(t, file, theirShopping)
+		m = autosaved(m)
+		if !b.eng.Typing() || b.dirty() || readFile(t, file) != theirShopping || len(conflictCopies(t, filepath.Dir(file))) != 1 {
+			t.Fatalf("typing %v, dirty %v, %s", b.eng.Typing(), b.dirty(), readFile(t, file))
+		}
+		m = autosaved(keys(t, typeText(t, m, "duzia"), "esc"))
+		got := readFile(t, file)
+		if !strings.Contains(got, "\nduzia\n") || strings.Replace(got, "duzia\n", "", 1) != theirShopping {
+			t.Fatal(got)
+		}
+	})
+}
+
+// The same task three times and lines added above: typing goes on in the one it
+// was in.
+func TestTypingInOneOfThreeEqualTasks(t *testing.T) {
+	dir := notesVault(t)
+	file := filepath.Join(dir, "lista.md")
+	mustWrite(t, file, "# Lista\n\n- [ ] igual\n- [ ] igual\n- [ ] igual\n")
+	m := keys(t, openNamed(t, newTreeModel(t, dir), "Lista"), "i", "g", "g", "j", "j", "j", "A")
+	b := m.ws.focus.buf
+	mustWrite(t, file, "# Lista\n\n- [ ] nova\n- [ ] outra\n- [ ] igual\n- [ ] igual\n- [ ] igual\n")
+	m.reloadBuffer(b.path)
+	autosaved(keys(t, typeText(t, m, ", meu"), "esc"))
+	if got := readFile(t, file); got != "# Lista\n\n- [ ] nova\n- [ ] outra\n- [ ] igual\n- [ ] igual, meu\n- [ ] igual\n" {
+		t.Fatal(got)
+	}
+}
+
+// A popup over a task that somebody deletes meanwhile: no other task changes.
+func TestAPopupOverATaskThatIsGone(t *testing.T) {
+	for name, c := range map[string]struct {
+		open, pick []string
+	}{
+		"status":     {[]string{"g", "S"}, []string{"/"}},
+		"recurrence": {[]string{" ", "t", "r"}, []string{"enter"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m, b, file := typingBread(t)
+			m = keys(t, m, "esc")
+			m = keys(t, m, c.open...)
+			if m.popup == nil && m.recur == nil {
+				t.Fatal("nothing opened")
+			}
+			mustWrite(t, file, theirShopping)
+			m = keys(t, m, c.pick...)
+			if got := readFile(t, file); got != theirShopping || b.eng.Text()+"\n" != theirShopping || m.statusMsg != i18n.T(i18n.CoreTaskMoved) {
+				t.Fatalf("status %q, %s", m.statusMsg, got)
+			}
+		})
+	}
+}
+
+// A template whose place is gone is not inserted: the picker opens again.
+func TestATemplateWhosePlaceIsGone(t *testing.T) {
+	m, b, file := typingBread(t)
+	if err := os.Mkdir(filepath.Join(filepath.Dir(file), "Modelos"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	mustWrite(t, filepath.Join(filepath.Dir(file), "Modelos", "simples.md"), "do modelo\n")
+	m = keys(t, m, "esc")
+	m, _ = m.templateInsertStart()
+	if m.popup == nil {
+		t.Fatal("no picker")
+	}
+	first := m.popup
+	mustWrite(t, file, theirShopping)
+	m = keys(t, m, "enter")
+	if got := readFile(t, file); got != theirShopping || m.popup == nil || m.popup == first || b.eng.Text()+"\n" != theirShopping {
+		t.Fatalf("popup %v, %s", m.popup != nil, got)
 	}
 }

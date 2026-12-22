@@ -19,6 +19,7 @@ const (
 	TplPromoteNoTask    Key = "tpl.promote_no_task"
 	TplPromoteErr       Key = "tpl.promote_err"
 	TplNoTask           Key = "tpl.no_task"
+	TplPlaceChanged     Key = "tpl.place_changed"
 	TplStatusNoTask     Key = "tpl.status_no_task"
 	TplTaskStatus       Key = "tpl.task_status"
 	TplNoStatus         Key = "tpl.no_status"
@@ -42,6 +43,7 @@ func init() {
 		TplPromoteNeedsNote: {"Transformar em nota: abra uma nota com a tarefa", "Turn into a note: open a note with the task"},
 		TplPromoteNoTask:    {"Space t n: o cursor não está numa tarefa", "Space t n: the cursor is not on a task"},
 		TplPromoteErr:       {"transformar em nota: %s", "turn into a note: %s"},
+		TplPlaceChanged:     {"a nota mudou aqui; confira o cursor e escolha o modelo de novo", "the note changed here; check the cursor and pick the template again"},
 		TplNoTask:           {"o cursor não está numa tarefa", "the cursor is not on a task"},
 		TplStatusNoTask:     {"gS: o cursor não está numa tarefa", "gS: the cursor is not on a task"},
 		TplTaskStatus:       {"Status da tarefa", "Task status"},
