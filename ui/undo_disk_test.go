@@ -194,3 +194,36 @@ func TestEditsThatCannotBeSavedStayOpen(t *testing.T) {
 		})
 	}
 }
+
+// A merge that adds lines above leaves the cursor of every pane on its words:
+// typing goes on where it was.
+func TestAMergeAboveLeavesTheCursorOnItsLine(t *testing.T) {
+	dir := notesVault(t)
+	file := filepath.Join(dir, "one.md")
+	above := func() {
+		mustWrite(t, file, strings.Replace(readFile(t, file), "# one\n", "deles\n\ndeles\n\n# one\n", 1))
+	}
+	m := keys(t, openNamed(t, newTreeModel(t, dir), "One"), "i", "G")
+	first := m.ws.focus
+	m.openNoteIn(first.buf.note, "vsplit")
+	m.ws.focus.view = viewSource
+	m = keys(t, m, "G", "A")
+	line := first.cur.Line
+	m = typeText(t, m, " meu")
+	above()
+	m = autosaved(m)
+	if first == m.ws.focus || first.cur.Line != line+4 {
+		t.Fatalf("the other pane is at %d, was at %d", first.cur.Line, line)
+	}
+	m = autosaved(keys(t, typeText(t, m, " depois"), "esc"))
+	if got := readFile(t, file); !strings.Contains(got, "example.com). meu depois\n") || strings.Count(got, "deles") != 2 {
+		t.Fatal(got)
+	}
+	// nothing of mine to merge: the file is read again
+	at := m.ws.focus.buf.eng.Cursor()
+	above()
+	m.reloadBuffer(m.ws.focus.buf.path)
+	if now := m.ws.focus.buf.eng.Cursor(); now.Line != at.Line+4 || now.Col != at.Col {
+		t.Fatalf("at %v, was at %v", now, at)
+	}
+}

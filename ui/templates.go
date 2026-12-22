@@ -203,10 +203,10 @@ func (m Model) templateInsertStart() (Model, tea.Cmd) {
 		return m, m.showToast(i18n.T(i18n.TplInsertNeedsNote), ToastInfo, 3*time.Second)
 	}
 	buf := p.buf
-	at := buf.eng.Cursor()
+	at, was := buf.eng.Cursor(), buf.eng.Text()
 	atCaret := p.view == viewSource || p.view == viewSplit
 	return m.templatePicker(i18n.T(i18n.TplInsertTitle), true, func(m Model, tpl string) (tea.Model, tea.Cmd) {
-		return m.templateInsert(buf, tpl, at, atCaret)
+		return m.templateInsert(buf, tpl, vim.Follow(was, buf.eng.Text())(at), atCaret)
 	})
 }
 
@@ -226,10 +226,11 @@ func (m Model) templateInsert(buf *noteBuffer, tpl string, at vim.Pos, atCaret b
 	if err == nil && disk != buf.savedBody {
 		// the file changed since it was loaded: its new text stays too
 		var merged bool
+		was := body
 		if body, merged, notice = m.mergeDisk(buf, body, disk); !merged {
 			return m, notice
 		}
-		at = buf.eng.Cursor()
+		at = vim.Follow(was, body)(at)
 	}
 	text := head + strings.TrimRight(body, "\n") + "\n"
 	ctx := ops.Ctx{Kind: "markdown", Frontmatter: ops.FrontmatterInline, Today: opsToday(), Path: m.relOf(buf.path)}
@@ -445,8 +446,8 @@ func (m Model) editorStatusPick() (Model, tea.Cmd) {
 		return m.readerStatusPick(p, d)
 	}
 	buf := p.buf
-	l := buf.eng.Cursor().Line
-	lines := strings.Split(buf.eng.Text(), "\n")
+	l, was := buf.eng.Cursor().Line, buf.eng.Text()
+	lines := strings.Split(was, "\n")
 	cur := ""
 	if l < len(lines) {
 		if loc := reTask.FindStringSubmatch(lines[l]); loc != nil {
@@ -458,6 +459,7 @@ func (m Model) editorStatusPick() (Model, tea.Cmd) {
 		return m, nil
 	}
 	m.openPopup(statusPopup(i18n.T(i18n.TplTaskStatus), cur, func(m Model, sym, mod string) (tea.Model, tea.Cmd) {
+		l := vim.Follow(was, buf.eng.Text())(vim.Pos{Line: l}).Line // a save may have merged meanwhile
 		next, ok := planSetStatus(buf.eng.Text(), l, buf.meta, sym, mod)
 		if !ok {
 			m.statusMsg = i18n.T(i18n.TplNoStatus)

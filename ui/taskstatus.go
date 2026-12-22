@@ -19,6 +19,7 @@ import (
 
 	"github.com/ViniZap4/lumi-spec/go/ops"
 	"github.com/vinizap/lumi/tui-client/i18n"
+	"github.com/vinizap/lumi/tui-client/vim"
 )
 
 // statusSet is the registry the TUI draws with (the book's custom
@@ -244,7 +245,8 @@ func (m Model) readerStatusPick(p *notePane, d *readerDoc) (Model, tea.Cmd) {
 		return m, nil
 	}
 	src := d.tasks[c.Line]
-	lines := strings.Split(p.buf.eng.Text(), "\n")
+	was := p.buf.eng.Text()
+	lines := strings.Split(was, "\n")
 	cur := " "
 	if src < len(lines) {
 		if loc := reTask.FindStringSubmatch(lines[src]); loc != nil {
@@ -253,6 +255,7 @@ func (m Model) readerStatusPick(p *notePane, d *readerDoc) (Model, tea.Cmd) {
 	}
 	buf := p.buf
 	m.openPopup(statusPopup(i18n.T(i18n.CoreTaskStatusTitle), cur, func(m Model, sym, mod string) (tea.Model, tea.Cmd) {
+		src := vim.Follow(was, buf.eng.Text())(vim.Pos{Line: src}).Line // a save may have merged meanwhile
 		next, ok := planSetStatus(buf.eng.Text(), src, buf.meta, sym, mod)
 		if !ok {
 			m.statusMsg = i18n.T(i18n.CoreTaskNoStatus)

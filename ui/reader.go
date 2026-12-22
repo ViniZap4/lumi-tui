@@ -44,6 +44,7 @@ const (
 // readerDoc is the rendered note plus its read-only engine.
 type readerDoc struct {
 	key   string
+	width int
 	lines []string // styled rendered lines
 	plain [][]rune // the same lines without escapes (the engine text)
 	pos   []linkPos
@@ -126,7 +127,7 @@ func (m Model) buildDoc(p *notePane, old *readerDoc, width int, images bool) *re
 		tr = m.newTranscluder(p.buf.path, body, images)
 	}
 	lines := renderBodyT(m.prose, body, p.buf.path, width, images, tr)
-	d := &readerDoc{key: key, lines: lines, plain: make([][]rune, len(lines)),
+	d := &readerDoc{key: key, width: width, lines: lines, plain: make([][]rune, len(lines)),
 		imgs: images && strings.Contains(body, "!["), imgGen: gen}
 	if tr != nil {
 		d.deps = *tr.deps
@@ -146,8 +147,10 @@ func (m Model) buildDoc(p *notePane, old *readerDoc, width int, images bool) *re
 		// same engine: cursor, marks, search and registers survive
 		cur, top := old.eng.Cursor(), old.eng.Top
 		old.eng.Replace(text)
-		old.eng.SetCursor(cur)
-		old.eng.Top = top
+		if old.width != width { // laid out again: the lines are others
+			old.eng.SetCursor(cur)
+			old.eng.Top = top
+		}
 		d.eng = old.eng
 		return d
 	}

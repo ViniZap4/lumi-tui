@@ -287,12 +287,25 @@ func (m *Model) reloadBuffer(path string) {
 // takeText puts a text from the disk in b. Undo starts again from it, else one
 // `u` and the autosave would take the other side's change from everybody.
 func (m *Model) takeText(b *noteBuffer, text string) {
-	cur := b.eng.Cursor()
-	dropped := b.eng.Replace(text)
-	b.eng.SetCursor(cur)
-	if dropped && m.ws != nil && m.ws.focus != nil && m.ws.focus.buf == b {
+	if m.replaceText(b, text) && m.ws != nil && m.ws.focus != nil && m.ws.focus.buf == b {
 		m.statusMsg = i18n.T(i18n.CoreUndoRestarts)
 	}
+}
+
+// replaceText is Engine.Replace for a note that may be open in several panes:
+// each one's cursor stays on its words.
+func (m *Model) replaceText(b *noteBuffer, text string) (dropped bool) {
+	to := vim.Follow(b.eng.Text(), text)
+	dropped = b.eng.Replace(text)
+	if m.ws != nil {
+		for _, p := range m.ws.leaves() {
+			if p.buf == b && p != m.ws.focus {
+				cur := to(p.cur)
+				p.cur, p.top = cur, max(0, p.top+cur.Line-p.cur.Line)
+			}
+		}
+	}
+	return dropped
 }
 
 func readBody(path string) (string, error) {

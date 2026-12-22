@@ -25,6 +25,7 @@ import (
 
 	"github.com/vinizap/lumi/tui-client/i18n"
 	"github.com/vinizap/lumi/tui-client/theme"
+	"github.com/vinizap/lumi/tui-client/vim"
 )
 
 // recur editor rows
@@ -556,7 +557,8 @@ func (m Model) editorRecurrence() (Model, tea.Cmd) {
 	}
 	l, ok := m.focusTaskLine(p)
 	buf := p.buf
-	lines := strings.Split(buf.eng.Text(), "\n")
+	was := buf.eng.Text()
+	lines := strings.Split(was, "\n")
 	if !ok || l >= len(lines) || reTask.FindStringSubmatch(lines[l]) == nil {
 		m.statusMsg = i18n.T(i18n.QvRecurNoTask)
 		return m, nil
@@ -567,6 +569,7 @@ func (m Model) editorRecurrence() (Model, tea.Cmd) {
 	}
 	d := ops.DatesOf(lines[l])
 	m.openRecurEditor(d.Recurrence, d.Due, func(m Model, rule, due string) (tea.Model, tea.Cmd) {
+		l := vim.Follow(was, buf.eng.Text())(vim.Pos{Line: l}).Line // a save may have merged meanwhile
 		addrOf := func(body string) (json.RawMessage, bool) { return taskAddrAt(body, l, buf.meta) }
 		next, ok := planDateSets(buf.eng.Text(), "markdown", buf.meta, "target", addrOf, recurSets(rule, due))
 		if !ok {

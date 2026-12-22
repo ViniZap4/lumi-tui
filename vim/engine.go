@@ -1,6 +1,7 @@
 package vim
 
 import (
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -398,12 +399,34 @@ func (e *Engine) typing() bool { return e.mode == ModeInsert || e.mode == ModeRe
 // Replace puts a text from outside (the disk, the server) in the buffer and
 // clears undo and redo: a step back to before it would take away what somebody
 // else wrote. dropped says whether there was history. What is being typed in
-// insert mode can still be undone, down to text.
+// insert mode can still be undone, down to text. The cursor, the marks and the
+// window stay on the words they were on.
 func (e *Engine) Replace(text string) (dropped bool) {
 	dropped = len(e.undo)+len(e.redo) > 0
 	e.undo, e.redo = nil, nil
 	if text != e.Text() {
+		if e.mode.IsVisual() {
+			e.exitVisual()
+			e.pend = nil
+		}
+		old, cur, ins, marks, last := e.lines, e.cur, e.insStart, maps.Clone(e.marks), e.lastVisual
+		if last != nil {
+			v := *last
+			last = &v
+		}
 		e.setLines(text)
+		now := follow(old, e.lines)
+		to := func(p Pos) Pos { return clampPos(e.lines, now(p)) }
+		e.SetCursor(to(cur))
+		e.Top = max(0, e.Top+e.cur.Line-cur.Line)
+		e.insStart = to(ins)
+		for r, p := range marks {
+			e.marks[r] = to(p)
+		}
+		if last != nil {
+			last.start, last.end = to(last.start), to(last.end)
+			e.lastVisual = last
+		}
 	}
 	if e.typing() {
 		e.replOrig, e.block = nil, nil // both are about the old lines

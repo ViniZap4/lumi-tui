@@ -568,9 +568,7 @@ func (m *Model) mergeDisk(b *noteBuffer, body, disk string) (text string, merged
 		merged = goodCanvasMerge(text, body, disk)
 	}
 	if merged {
-		cur := b.eng.Cursor()
-		b.eng.Replace(text)
-		b.eng.SetCursor(cur)
+		m.replaceText(b, text)
 		b.savedBody = disk
 		return text, true, m.showToast(i18n.T(i18n.CoreServerMerged), ToastInfo, 3*time.Second)
 	}
@@ -579,7 +577,7 @@ func (m *Model) mergeDisk(b *noteBuffer, body, disk string) (text string, merged
 		b.saveErr = err.Error()
 		return body, false, m.showToast(i18n.T(i18n.CoreConflictErr, err.Error()), ToastError, 5*time.Second)
 	}
-	b.eng.Replace(disk)
+	m.replaceText(b, disk)
 	b.saveErr, b.copied = "", cp
 	b.savedBody, b.savedGen = disk, b.eng.Gen()
 	return disk, false, m.showToast(i18n.T(i18n.CoreConflictCopy, filepath.Base(cp)), ToastError, 6*time.Second)
