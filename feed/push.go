@@ -12,7 +12,6 @@ import (
 	"github.com/vinizap/lumi/tui-client/account"
 	"github.com/vinizap/lumi/tui-client/domain"
 	"github.com/vinizap/lumi/tui-client/filesystem"
-	"github.com/vinizap/lumi/tui-client/i18n"
 )
 
 // NoteAPI is the REST surface a safe push needs (satisfied by
@@ -205,11 +204,14 @@ func baseFromSnap(id string, snap *account.NoteSnapshot) *Base {
 // Network and other errors leave the file and its base untouched: the
 // note stays pending, nothing is queued.
 func (s *Syncer) Push(ctx context.Context, absPath string) (PushResult, error) {
+	res := PushResult{Path: s.rel(absPath)}
+	if !s.inside(absPath) {
+		return res, &unreadableError{Path: res.Path, Outside: true}
+	}
 	local, err := filesystem.ReadNote(absPath)
 	if local == nil {
 		return PushResult{}, err
 	}
-	res := PushResult{Path: s.rel(absPath)}
 	local.ID = s.idOf(absPath, local)
 	id := local.ID
 	if id == "" {
@@ -273,6 +275,9 @@ func (s *Syncer) SyncNote(ctx context.Context, absPath string) (PushResult, erro
 	if err != nil || res.Outcome != PushNoop {
 		return res, err
 	}
+	if !s.inside(absPath) { // Push may have asked the server
+		return res, &unreadableError{Path: res.Path, Outside: true}
+	}
 	local, err := filesystem.ReadNote(absPath)
 	if local == nil {
 		return res, err
@@ -292,7 +297,7 @@ func (s *Syncer) SyncNote(ctx context.Context, absPath string) (PushResult, erro
 	res.Path = s.rel(cur.Path)
 	if !sameBody(snap.Text, cur.Content) {
 		cur.Content = snap.Text
-		if err := filesystem.ReplaceBody(cur); err != nil {
+		if err := s.replaceBody(cur); err != nil {
 			return res, err
 		}
 		res.Outcome = PushPulled
@@ -312,6 +317,9 @@ var rereadWait = 50 * time.Millisecond
 // text, so record no base for it.
 func (s *Syncer) reread(id string, was *domain.Note) (cur *domain.Note, changed bool) {
 	read := func() *domain.Note {
+		if !s.inside(was.Path) {
+			return nil
+		}
 		n, _ := filesystem.ReadNote(was.Path)
 		if n == nil || s.idOf(was.Path, n) != id || was.HadFrontmatter && !n.HadFrontmatter {
 			return nil
@@ -331,9 +339,18 @@ func (s *Syncer) reread(id string, was *domain.Note) (cur *domain.Note, changed 
 	return cur, !sameBody(cur.Content, was.Content)
 }
 
-// headerID reports whether n's id was read from a valid header, not made
-// from its file name.
-func headerID(n *domain.Note) bool { return n.HadFrontmatter && len(n.RawFrontmatter) == 0 }
+// inside reports whether p is in the book folder with every link followed.
+// It comes before anything the server drives reads a file, and again right
+// before it writes one.
+func (s *Syncer) inside(p string) bool { return filesystem.Inside(s.Root, p) }
+
+// replaceBody is filesystem.ReplaceBody, never through a link out of the book.
+func (s *Syncer) replaceBody(n *domain.Note) error {
+	if !s.inside(n.Path) {
+		return s.fileError(n.Path)
+	}
+	return filesystem.ReplaceBody(n)
+}
 
 // locate finds the renamed file of note id by reading the book folder. Only
 // an id written in a header counts, never one made from a file name. The
@@ -345,7 +362,7 @@ func (s *Syncer) locate(id string) *domain.Note {
 	}
 	var found *domain.Note
 	s.walkNotes(func(p string, n *domain.Note) bool {
-		if headerID(n) && s.idOf(p, n) == id {
+		if filesystem.HasHeaderID(n) && s.idOf(p, n) == id && s.inside(p) {
 			found = n
 		}
 		return found == nil
@@ -433,7 +450,7 @@ func (s *Syncer) writeBack(pushed *domain.Note, snap *account.NoteSnapshot, res 
 	}
 	if !sameBody(cur.Content, snap.Text) {
 		cur.Content = snap.Text
-		if err := filesystem.ReplaceBody(cur); err != nil {
+		if err := s.replaceBody(cur); err != nil {
 			return res, err
 		}
 	}
@@ -491,7 +508,7 @@ func (s *Syncer) conflictAs(local *domain.Note, snap *account.NoteSnapshot, res 
 	}
 	res.Outcome, res.ConflictPath = PushConflict, s.rel(cp)
 	cur.Content = snap.Text
-	if err := filesystem.ReplaceBody(cur); err != nil {
+	if err := s.replaceBody(cur); err != nil {
 		return res, err
 	}
 	return res, s.Record(local.ID, cur.Path, snap)
@@ -503,7 +520,7 @@ func (s *Syncer) missed(n *domain.Note) error {
 	if s.Cache.Stuck == nil {
 		s.Cache.Stuck = map[string]StuckNote{}
 	}
-	sn := StuckNote{Path: s.rel(n.Path), Title: n.Title, Err: i18n.T(i18n.CliFeedUnreadable)}
+	sn := StuckNote{Path: s.rel(n.Path), Title: n.Title, Err: s.fileError(n.Path).Error()}
 	if filesystem.IsCanvas(n.Path) {
 		sn.Kind = "canvas"
 	}
@@ -522,6 +539,8 @@ func (s *Syncer) keepLocal(local *domain.Note, suffix string) (cur *domain.Note,
 	mine := *local
 	if cur != nil {
 		mine.Path = cur.Path // its folder may have moved with it
+	} else if !s.inside(filepath.Dir(mine.Path)) {
+		return nil, "", s.fileError(mine.Path)
 	} else if err := os.MkdirAll(filepath.Dir(mine.Path), 0o755); err != nil {
 		return nil, "", err
 	}
@@ -543,5 +562,8 @@ func (s *Syncer) writeConflictCopy(n *domain.Note) (string, error) {
 // " (conflito <date>)". A note without a title gets one from its file
 // name so the suffix is always visible.
 func (s *Syncer) writeConflictCopyAs(n *domain.Note, suffix string) (string, error) {
+	if dir := filepath.Dir(n.Path); !s.inside(dir) {
+		return "", s.fileError(dir)
+	}
 	return filesystem.KeepConflict(n, suffix, s.now())
 }

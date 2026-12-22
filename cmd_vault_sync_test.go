@@ -427,3 +427,107 @@ func TestVaultSyncKnowsANoteWithAnOddHeaderByItsID(t *testing.T) {
 		t.Fatalf("imported %v, server %q, file\n%s", srv.ImportedPaths(), srv.Text("n1"), raw)
 	}
 }
+
+// syncEnv is a cloned vault with one note, n1.
+func syncEnv(t *testing.T) (srv *fakeserver.Server, dir string, sync func() (int, string)) {
+	t.Helper()
+	withLang(t, i18n.En)
+	tmp := t.TempDir()
+	t.Setenv("HOME", tmp)
+	srv = fakeserver.New("v1", "work")
+	t.Cleanup(srv.Close)
+	seedAccount(t, srv.URL)
+	srv.AddNote("n1", "um.md", "corpo")
+	dir = filepath.Join(tmp, "work")
+	var out bytes.Buffer
+	if code := runVaultCloneCmd([]string{srv.URL + "/work", dir}, &out, &out); code != 0 {
+		t.Fatal(out.String())
+	}
+	return srv, dir, func() (int, string) {
+		out.Reset()
+		code := runVaultSyncCmd([]string{srv.URL + "/work", dir}, &out, &out)
+		return code, out.String()
+	}
+}
+
+// A link in the folder never carries what it leads to to the server, and the
+// server never writes through one that leaves the folder.
+func TestVaultSyncNeverFollowsALinkOutOfTheFolder(t *testing.T) {
+	srv, dir, sync := syncEnv(t)
+	away := t.TempDir()
+	key := filepath.Join(away, "id_rsa")
+	const secret = "---\nid: chave\ntitle: x\n---\n\nPRIVATE KEY\n"
+	writeFile(t, away, "id_rsa", secret)
+	for link, to := range map[string]string{"x.md": key, "morto.md": filepath.Join(away, "nada.md"), "fora": away, "dentro.md": "um.md"} {
+		if err := os.Symlink(to, filepath.Join(dir, link)); err != nil {
+			t.Skip(err)
+		}
+	}
+	writeFile(t, dir, ".guarda/novo.md", "novo\n")
+	if err := os.Symlink(filepath.Join(".guarda", "novo.md"), filepath.Join(dir, "novo.md")); err != nil {
+		t.Fatal(err)
+	}
+	code, out := sync()
+	if code != 0 || len(srv.ImportedPaths()) != 0 || len(srv.Diffs()) != 0 {
+		t.Fatalf("exit %d, imported %v, sent %v\n%s", code, srv.ImportedPaths(), srv.Diffs(), out)
+	}
+	for _, want := range []string{"x.md: " + filesystem.ErrOutside.Error(), "morto.md: ", "novo.md (a link"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("no %q in\n%s", want, out)
+		}
+	}
+	// the server now has notes with that id, that path and that folder
+	srv.AddNote("chave", "outra.md", "evil")
+	srv.AddNote("n2", "x.md", "evil")
+	srv.AddNote("n3", "fora/n3.md", "evil")
+	srv.AddNote("n4", "morto.md", "evil")
+	if code, out = sync(); code != 2 || !strings.Contains(out, "fora/n3.md") {
+		t.Fatalf("exit %d\n%s", code, out)
+	}
+	if b, _ := os.ReadFile(key); string(b) != secret {
+		t.Fatalf("overwritten: %q", b)
+	}
+	if got, _ := os.ReadDir(away); len(got) != 1 {
+		t.Fatalf("created outside: %v", got)
+	}
+}
+
+// A link that stays in the folder is the way to a synced note.
+func TestVaultSyncWritesThroughALinkInTheFolder(t *testing.T) {
+	srv, dir, sync := syncEnv(t)
+	if err := os.Mkdir(filepath.Join(dir, ".guarda"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	real, link := filepath.Join(dir, ".guarda", "um.md"), filepath.Join(dir, "um.md")
+	if err := os.Rename(link, real); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(".guarda", "um.md"), link); err != nil {
+		t.Skip(err)
+	}
+	srv.RemoteEdit("n1", "do servidor")
+	if code, out := sync(); code != 0 || strings.TrimSpace(readBody(t, real).Content) != "do servidor" {
+		t.Fatalf("exit %d, %q\n%s", code, readBody(t, real).Content, out)
+	}
+	if info, _ := os.Lstat(link); info.Mode()&os.ModeSymlink == 0 {
+		t.Fatal("the link became a file")
+	}
+}
+
+func TestVaultSyncNamesFilesWithTheSameID(t *testing.T) {
+	srv, dir, sync := syncEnv(t)
+	writeFile(t, dir, "copia.md", "---\nid: n1\ntitle: X\n---\n\noutro\n")
+	writeFile(t, dir, "a/leia.md", "um\n") // no header: the names look alike, the notes are two
+	writeFile(t, dir, "b/leia.md", "dois\n")
+	srv.RemoteEdit("n1", "do servidor")
+	code, out := sync()
+	if code != 2 || !strings.Contains(out, "copia.md, um.md have the same id (n1)") {
+		t.Fatalf("exit %d\n%s", code, out)
+	}
+	if got := strings.Join(srv.ImportedPaths(), ","); got != "a/leia.md,b/leia.md" || len(srv.Diffs()) != 0 {
+		t.Fatalf("imported %s, sent %v", got, srv.Diffs())
+	}
+	if strings.TrimSpace(readBody(t, filepath.Join(dir, "um.md")).Content) != "corpo" || readBody(t, filepath.Join(dir, "copia.md")).Content != "outro" {
+		t.Fatal("one of them was written")
+	}
+}

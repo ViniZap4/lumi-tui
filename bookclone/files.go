@@ -19,6 +19,7 @@ import (
 	"github.com/vinizap/lumi/tui-client/attachments"
 	"github.com/vinizap/lumi/tui-client/books"
 	"github.com/vinizap/lumi/tui-client/feed"
+	"github.com/vinizap/lumi/tui-client/filesystem"
 )
 
 // FileAPI is the slice of account.Client the attachment sync needs.
@@ -111,6 +112,11 @@ func SyncFiles(ctx context.Context, o FileOptions) (FileStats, error) {
 			continue
 		}
 		dest := filepath.Join(o.Root, filepath.FromSlash(rf.Path))
+		if !filesystem.Inside(o.Root, dest) {
+			st.Failed++
+			o.warn(rf.Path, filesystem.ErrOutside)
+			continue
+		}
 		localSum, exists, err := fileSum(dest)
 		if err != nil {
 			st.Failed++
@@ -223,7 +229,9 @@ func (o FileOptions) fetch(ctx context.Context, st *FileStats, rf account.Remote
 	}
 	if err == nil {
 		_ = os.Chmod(tmp.Name(), 0o644)
-		err = os.Rename(tmp.Name(), dest)
+		if err = filesystem.ErrOutside; filesystem.Inside(o.Root, dest) {
+			err = os.Rename(tmp.Name(), filesystem.RealPath(dest))
+		}
 	}
 	if err != nil {
 		_ = os.Remove(tmp.Name())

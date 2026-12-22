@@ -557,7 +557,10 @@ func TestIssueVerbsIgnoreConflictCopiesAndKeepSymlinks(t *testing.T) {
 	text := pmRead(t, root, rel)
 	cp := strings.TrimSuffix(rel, ".md") + ".conflict-20261122-150405.md"
 	writeFiles(t, root, map[string]string{cp: text})
-	abs, real := filepath.Join(root, filepath.FromSlash(rel)), filepath.Join(t.TempDir(), "real.md")
+	abs, real := filepath.Join(root, filepath.FromSlash(rel)), filepath.Join(root, ".guarda", "real.md")
+	if err := os.Mkdir(filepath.Dir(real), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.Rename(abs, real); err != nil {
 		t.Fatal(err)
 	}
@@ -576,5 +579,19 @@ func TestIssueVerbsIgnoreConflictCopiesAndKeepSymlinks(t *testing.T) {
 	}
 	if code, out, _ = runDates(t, runIssueCmd, append([]string{"list"}, b...)...); code != 0 || strings.Count(out, key+" ") != 1 {
 		t.Fatalf("list: %d %s", code, out)
+	}
+	// ... but never out of the book
+	away := filepath.Join(t.TempDir(), "fora.md")
+	if err := os.Rename(real, away); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(away, real); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, errOut = runDates(t, runIssueCmd, append([]string{"tag", key, "+y"}, b...)...); code == 0 || !strings.Contains(errOut, "link") {
+		t.Fatalf("tag: %d %s", code, errOut)
+	}
+	if after, _ := os.ReadFile(away); string(after) != string(got) {
+		t.Fatalf("written outside:\n%s", after)
 	}
 }

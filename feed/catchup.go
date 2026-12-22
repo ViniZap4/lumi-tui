@@ -80,15 +80,20 @@ func (s *Syncer) CatchUp(ctx context.Context, api ChangesAPI) (CatchUpResult, er
 	apply := func(n account.RemoteNote) error {
 		was, stuck := cache.Stuck[n.ID]
 		delete(cache.Stuck, n.ID) // a push in ApplyNote may put it back
+		failed := len(res.Stats.Errors)
 		err := m.ApplyNote(ctx, n, &res.Stats)
 		if err == nil {
+			// its push failed: the file still lacks the server's text
+			if _, again := cache.Stuck[n.ID]; stuck && !again && len(res.Stats.Errors) > failed && !s.IsUnsynced(n.ID) {
+				cache.Stuck[n.ID] = was
+			}
 			return nil
 		}
 		path := n.Path
 		var unreadable *unreadableError
 		if errors.As(err, &unreadable) {
 			path = unreadable.Path
-		} else if !noteRefused(err) {
+		} else if !noteRefused(err) && !errors.As(err, new(headerRefused)) {
 			if stuck {
 				cache.Stuck[n.ID] = was
 			}
@@ -223,7 +228,8 @@ func (s *Syncer) CatchUp(ctx context.Context, api ChangesAPI) (CatchUpResult, er
 // noteRefused reports a per-note refusal by the server (a 4xx other than
 // 401, 408, 410 and 429): retrying the whole page cannot fix it, so the
 // catch-up records the note as stuck instead of stopping. Network errors,
-// 5xx and auth failures still stop the pass and keep the cursor.
+// 5xx and auth failures still stop the pass and keep the cursor (a 5xx for
+// the header alone is a headerRefused).
 func noteRefused(err error) bool {
 	var ae *account.APIError
 	if !errors.As(err, &ae) || errors.Is(err, account.ErrUnauthorized) {

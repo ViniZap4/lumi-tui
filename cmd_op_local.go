@@ -161,7 +161,7 @@ func execLocalNote(inv *opInvocation, t *opTarget, raw json.RawMessage, ctx ops.
 	if err != nil {
 		return newCliErrK("internal", i18n.CliLocalBadEdits, nil, err.Error())
 	}
-	if err := writeNoteAtomic(abs, text, next, false); err != nil {
+	if err := writeNoteAtomic(t.root, abs, text, next, false); err != nil {
 		return err
 	}
 	cs := &localChangeset{ID: "lcs_" + newULID(), CreatedAt: time.Now().UTC(), Root: t.root, Ops: []string{inv.op.Name},
@@ -228,6 +228,14 @@ func execLocalMulti(inv *opInvocation, t *opTarget, raw json.RawMessage, ctx ops
 				return err
 			}
 		}
+		for _, s := range out.Steps { // nor through a link out of the book
+			if (s.Create || len(s.Edits) > 0) && !insideBook(t.root, s.Note, false) {
+				return outsideErr(s.Note)
+			}
+			if s.MoveTo != "" && !insideBook(t.root, s.MoveTo, true) {
+				return outsideErr(s.MoveTo)
+			}
+		}
 		cs.Ops = append(cs.Ops, inv.op.Name)
 		// steps run in order: inserts before deletes (§4.4)
 		for i, s := range out.Steps {
@@ -252,7 +260,7 @@ func execLocalMulti(inv *opInvocation, t *opTarget, raw json.RawMessage, ctx ops
 				cs.Steps = append(cs.Steps, localStep{Note: s.MoveTo, MovedFrom: rel, Edits: s.Edits, Inverse: s.Inverse})
 				continue
 			}
-			if werr := writeNoteAtomic(abs, cur, next, s.Create); werr != nil {
+			if werr := writeNoteAtomic(t.root, abs, cur, next, s.Create); werr != nil {
 				if i > 0 || len(cs.Steps) > 0 {
 					// earlier steps stay applied, like a 207: keep their undo
 					if saveChangeset(cs) == nil {
@@ -305,13 +313,16 @@ func moveNoteLocal(root, from, to, cur, next string) *cliErr {
 	if !safeRel(to) {
 		return newCliErrK("invalid_args", i18n.CliLocalOutside, nil, to)
 	}
+	if !insideBook(root, to, true) {
+		return outsideErr(to)
+	}
 	src := filepath.Join(root, filepath.FromSlash(from))
 	dst := filepath.Join(root, filepath.FromSlash(to))
 	if _, err := os.Lstat(dst); err == nil && !sameFile(src, dst) {
 		return newCliErrK("conflict", i18n.CliLocalExists, nil, to)
 	}
 	if next != cur {
-		if werr := writeNoteAtomic(src, cur, next, false); werr != nil {
+		if werr := writeNoteAtomic(root, src, cur, next, false); werr != nil {
 			return werr
 		}
 	}
@@ -399,10 +410,28 @@ func skipConflictCopies(in *ops.MultiIn, args string) {
 	sort.Strings(in.Paths)
 }
 
+// insideBook is filesystem.Inside for a book-relative path. dir looks at its
+// folder only: a rename replaces a link, it does not follow it.
+func insideBook(root, rel string, dir bool) bool {
+	abs := filepath.Join(root, filepath.FromSlash(rel))
+	if dir {
+		abs = filepath.Dir(abs)
+	}
+	return filesystem.Inside(root, abs)
+}
+
+func outsideErr(rel string) *cliErr {
+	return newCliErr("invalid_args", rel+": "+filesystem.ErrOutside.Error(), nil)
+}
+
 // writeNoteAtomic replaces abs with next when it still holds prev (or,
 // for a create, when it does not exist), through a temp file and a
 // rename in the same folder. The file mode is kept.
-func writeNoteAtomic(abs, prev, next string, create bool) *cliErr {
+// A path that leaves root through a link is refused.
+func writeNoteAtomic(root, abs, prev, next string, create bool) *cliErr {
+	if !filesystem.Inside(root, abs) {
+		return outsideErr(relTo(root, abs))
+	}
 	mode := fs.FileMode(0o644)
 	if create {
 		if _, err := os.Lstat(abs); err == nil {

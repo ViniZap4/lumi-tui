@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/url"
 	"path"
+	"regexp"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -29,8 +30,11 @@ func MIME(name string) string { return mimes[strings.ToLower(path.Ext(name))] }
 func Allowed(name string) bool { return MIME(name) != "" }
 
 // IsConflictCopy reports a local "<name>.conflict-<ts>.<ext>" copy that
-// sync made; those are never uploaded.
-func IsConflictCopy(name string) bool { return strings.Contains(path.Base(name), ".conflict-") }
+// sync made; those are never uploaded. The date is what tells it from a
+// name somebody chose ("release.conflict-notes.md").
+func IsConflictCopy(name string) bool { return conflictCopy.MatchString(path.Base(name)) }
+
+var conflictCopy = regexp.MustCompile(`\.conflict-\d{8}[T-]\d{6}Z?(-\d+)?(\.[^.]+)?$`)
 
 // ValidRel checks a book-relative, slash-separated path the way the
 // server does: relative, no empty or dot-prefixed segment (no "..", no

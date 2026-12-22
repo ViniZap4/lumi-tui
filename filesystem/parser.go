@@ -551,3 +551,16 @@ func IsNoteFile(name string) bool {
 	l := strings.ToLower(name)
 	return strings.HasSuffix(l, ".md") || strings.HasSuffix(l, ".canvas")
 }
+
+// HasHeaderID reports whether n.ID is the id its header says, not one made
+// from the file name. A header with a value of another type still says it.
+func HasHeaderID(n *domain.Note) bool {
+	if !n.HadFrontmatter || n.ID == "" {
+		return false
+	}
+	if len(n.RawFrontmatter) == 0 {
+		return true
+	}
+	_, err := headerRoot(string(n.RawFrontmatter))
+	return err == nil
+}

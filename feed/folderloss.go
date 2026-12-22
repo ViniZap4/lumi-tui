@@ -55,6 +55,8 @@ func (s *Syncer) StopSyncing(noteID, reason string) error {
 	rel := ""
 	if e, ok := s.Cache.Notes[noteID]; ok {
 		rel = e.Path
+	} else if sn, ok := s.Cache.Stuck[noteID]; ok {
+		rel = sn.Path
 	}
 	delete(s.Cache.Notes, noteID)
 	delete(s.Cache.Stuck, noteID)
@@ -108,6 +110,9 @@ func (s *Syncer) applyLoss(m *Mirror, d account.DeletedNote, st *MirrorStats) er
 // canvas path) through the re-key aliases.
 func (s *Syncer) idOf(absPath string, n *domain.Note) string {
 	id := noteIDFor(s.Root, absPath, n)
+	if id == "" {
+		return ""
+	}
 	if a, ok := s.Cache.Aliases[id]; ok {
 		return a
 	}
@@ -131,9 +136,10 @@ func (s *Syncer) ServerID(localID string) string {
 //
 // absPath is the local file ("" = look it up in the cache). When another
 // local file already holds newID, both are kept: this file is saved as a
-// conflict copy and the returned Conflict says so.
+// conflict copy and the returned Conflict says so. A file reached through a
+// link out of the book is neither read nor written: it gets the alias.
 func (s *Syncer) Rekey(oldID, newID, absPath string) (*Conflict, error) {
-	if oldID == newID || newID == "" {
+	if oldID == newID || oldID == "" || newID == "" {
 		return nil, nil
 	}
 	if absPath == "" && s.Root != "" {
@@ -144,7 +150,8 @@ func (s *Syncer) Rekey(oldID, newID, absPath string) (*Conflict, error) {
 		}
 	}
 	var local *domain.Note
-	if absPath != "" {
+	outside := absPath != "" && !s.inside(absPath)
+	if absPath != "" && !outside {
 		local, _ = filesystem.ReadNote(absPath)
 	}
 	if local != nil {
@@ -190,11 +197,16 @@ func (s *Syncer) Rekey(oldID, newID, absPath string) (*Conflict, error) {
 			s.Cache.Aliases[k] = newID
 		}
 	}
-	if local == nil {
+	if local == nil && !outside {
 		return nil, nil
 	}
-	localID := noteIDFor(s.Root, absPath, local)
-	if localID == oldID {
+	localID := oldID
+	if local != nil {
+		if localID = noteIDFor(s.Root, absPath, local); localID == "" {
+			return nil, nil // an alias of "" would take every note without an id
+		}
+	}
+	if localID == oldID && s.inside(absPath) {
 		ok, err := rewriteFrontmatterID(absPath, oldID, newID)
 		if err != nil {
 			return nil, err
@@ -449,9 +461,19 @@ func (s *Syncer) ResyncFolders(ctx context.Context, api ChangesAPI, st *MirrorSt
 			return err
 		}
 	}
-	for id := range s.Cache.Stuck {
-		if !live[id] {
-			delete(s.Cache.Stuck, id)
+	// A note only in Stuck may have a file too (its header had a slip): its
+	// text must not go back as a new note.
+	for id, sn := range s.Cache.Stuck {
+		if live[id] {
+			continue
+		}
+		if rel, err := safeRel(sn.Path); err == nil && s.Root != "" {
+			if _, err := os.Lstat(filepath.Join(s.Root, rel)); err == nil {
+				st.Unsynced = append(st.Unsynced, filepath.ToSlash(rel))
+			}
+		}
+		if err := s.StopSyncing(id, UnsyncedHidden); err != nil {
+			return err
 		}
 	}
 	return nil

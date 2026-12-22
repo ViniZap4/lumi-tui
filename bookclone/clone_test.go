@@ -7,11 +7,13 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/vinizap/lumi/tui-client/account"
 	"github.com/vinizap/lumi/tui-client/books"
+	"github.com/vinizap/lumi/tui-client/filesystem"
 )
 
 const vaultID = "0b9d2a52-7c1e-4b38-9a43-1f2e3d4c5b6a"
@@ -273,5 +275,48 @@ func TestDownloadNoteFillsTitleAndDatesFromTheList(t *testing.T) {
 	got, _ := os.ReadFile(dest)
 	if want := "---\nid: a\ntitle: A\ncreated_at: 2026-11-01T10:00:00Z\nupdated_at: 2026-11-02T10:00:00Z\nkey: LUMI-7\n---\n\ncorpo\n"; string(got) != want {
 		t.Fatalf("file:\n%s", got)
+	}
+}
+
+// Neither a clone nor --force writes through a link out of the folder.
+func TestCloneLeavesLinksOutOfTheFolder(t *testing.T) {
+	homeEnv(t)
+	srv := fakeServer(t, nil)
+	for _, force := range []bool{false, true} {
+		root, out := t.TempDir(), t.TempDir()
+		if err := os.Symlink(filepath.Join(out, "novo.md"), filepath.Join(root, "hello.md")); err != nil { // leads nowhere yet
+			t.Skip(err)
+		}
+		if err := os.Symlink(out, filepath.Join(root, "sub")); err != nil {
+			t.Fatal(err)
+		}
+		var told []string
+		res, err := Run(context.Background(), Options{Client: client(t, srv.URL, "tok"), Server: srv.URL, Slug: "test", Path: root, Force: force,
+			OnFileError: func(rel string, err error) { told = append(told, rel+": "+err.Error()) }})
+		if err != nil || res.Written != 0 || res.Skipped != 2 {
+			t.Fatalf("force %v: %+v, %v", force, res, err)
+		}
+		if got, _ := os.ReadDir(out); len(got) != 0 {
+			t.Fatalf("force %v: written outside: %v", force, got)
+		}
+		if want := []string{"hello.md: " + filesystem.ErrOutside.Error(), "sub/world.md: " + filesystem.ErrOutside.Error()}; !slices.Equal(told, want) {
+			t.Fatalf("told %q", told)
+		}
+	}
+	root, out := t.TempDir(), filepath.Join(t.TempDir(), "zshrc")
+	if err := os.WriteFile(out, []byte("meu\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(out, filepath.Join(root, "hello.md")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Run(context.Background(), Options{Client: client(t, srv.URL, "tok"), Server: srv.URL, Slug: "test", Path: root, Force: true}); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(out); string(b) != "meu\n" {
+		t.Fatalf("overwritten: %q", b)
+	}
+	if _, err := os.Stat(filepath.Join(root, "sub", "world.md")); err != nil {
+		t.Fatal("the other notes go on")
 	}
 }

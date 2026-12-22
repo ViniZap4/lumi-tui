@@ -262,3 +262,23 @@ func TestFileBaseRoundTrip(t *testing.T) {
 		t.Fatalf("foreign base reused: %v", got.Files)
 	}
 }
+
+// Attachments: nothing is written, or sent, through a link out of the book.
+func TestSyncFilesRefusesLinksOutOfTheBook(t *testing.T) {
+	root, out := t.TempDir(), t.TempDir()
+	write(t, out, "chave.png", "segredo")
+	for link, to := range map[string]string{"a.png": filepath.Join(out, "chave.png"), "novo.png": filepath.Join(out, "nada.png"), "dir": out} {
+		if err := os.Symlink(to, filepath.Join(root, link)); err != nil {
+			t.Skip(err)
+		}
+	}
+	api := &memFiles{files: map[string][]byte{"a.png": []byte("x"), "novo.png": []byte("x"), "dir/b.png": []byte("x")}}
+	// the server's a.png is the one of the last sync: a local change would go up
+	st, err := SyncFiles(context.Background(), FileOptions{API: api, VaultID: "v", Root: root, Upload: true, Force: false, Base: map[string]string{"a.png": hexSum([]byte("x"))}})
+	if err != nil || st.Failed != 3 || st.Uploaded != 0 || string(api.files["a.png"]) != "x" {
+		t.Fatalf("%+v, %v, server %q", st, err, api.files["a.png"])
+	}
+	if got, _ := os.ReadDir(out); len(got) != 1 || read(t, out, "chave.png") != "segredo" {
+		t.Fatalf("outside: %v", got)
+	}
+}

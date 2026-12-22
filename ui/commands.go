@@ -232,50 +232,9 @@ func (m *Model) findNoteByLink(target string) *domain.Note {
 	return found
 }
 
-// pathIsInsideVault reports whether candidate (which may not yet
-// exist) resolves to a location inside rootDir. Combines a lexical
-// check with a symlink-resolution check so a symlink planted inside
-// the vault cannot redirect findNoteByLink at an external file.
-//
-// The function returns true for non-existent candidates whose lexical
-// path stays under rootDir — callers handle the read error normally.
-// Both rootDir and the candidate are resolved via EvalSymlinks so a
-// vault root mounted via a symlink (e.g. ~/notes → /mnt/data/notes)
-// produces a consistent comparison.
-func pathIsInsideVault(rootDir, candidate string) bool {
-	absRoot, err := filepath.Abs(rootDir)
-	if err != nil {
-		return false
-	}
-	absCand, err := filepath.Abs(candidate)
-	if err != nil {
-		return false
-	}
-
-	resolvedRoot, err := filepath.EvalSymlinks(absRoot)
-	if err != nil {
-		return false // root must exist for any wikilink to resolve
-	}
-
-	// If the candidate exists, resolve its symlinks so we compare
-	// the final destination rather than the link path itself. If it
-	// doesn't exist (the wikilink target may not be created yet), we
-	// resolve the parent directory instead and stitch the basename
-	// back on — without that step, a vault root that itself crosses
-	// a symlink (e.g. macOS `/var/folders/...` → `/private/var/...`)
-	// produces a false escape verdict for paths that don't exist yet.
-	if resolved, err := filepath.EvalSymlinks(absCand); err == nil {
-		absCand = resolved
-	} else if resolvedParent, err := filepath.EvalSymlinks(filepath.Dir(absCand)); err == nil {
-		absCand = filepath.Join(resolvedParent, filepath.Base(absCand))
-	}
-
-	rel, err := filepath.Rel(resolvedRoot, absCand)
-	if err != nil {
-		return false
-	}
-	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
-}
+// pathIsInsideVault is filesystem.Inside: a link planted in the book cannot
+// lead a lookup, or a write, to a file outside it.
+func pathIsInsideVault(rootDir, candidate string) bool { return filesystem.Inside(rootDir, candidate) }
 
 // openBrowser opens a URL in the default system browser.
 func openBrowser(url string) {

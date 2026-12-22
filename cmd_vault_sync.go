@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -189,7 +190,8 @@ func runVaultSyncCmd(args []string, stdout, stderr io.Writer) int {
 		remoteByID[n.ID] = n
 	}
 
-	localByID, noID, err := scanLocalNotesDetail(absTarget)
+	scan, err := scanLocalNotesDetail(absTarget)
+	localByID, noID := scan.byID, scan.noID
 	if err != nil {
 		fmt.Fprintf(stderr, i18n.T(i18n.CliSyncErrScan), err)
 		return 1
@@ -199,6 +201,33 @@ func runVaultSyncCmd(args []string, stdout, stderr io.Writer) int {
 	defer saveCache(stderr)
 
 	stats := syncStats{}
+	for _, p := range scan.outside {
+		fmt.Fprintf(stderr, i18n.T(i18n.CliSyncLinkOutside), relTo(absTarget, p), filesystem.ErrOutside)
+	}
+	// Files that say the same id: which one is the note is the person's call.
+	twice := map[string]bool{}
+	sameID := func(id string, paths ...string) {
+		var names []string
+		for _, p := range paths {
+			names = append(names, relTo(absTarget, p))
+		}
+		fmt.Fprintf(stderr, i18n.T(i18n.CliSyncSameID), strings.Join(names, ", "), id)
+		stats.PushFailed++
+		twice[id] = true
+		delete(localByID, id)
+	}
+	for _, id := range sortedKeys(scan.twice) {
+		sid := syncer.ServerID(id)
+		if _, ok := remoteByID[sid]; !ok && !syncer.Known(sid) && !syncer.IsUnsynced(sid) && !scan.headerID[id] {
+			// names that look alike, unknown to the server: new notes, each
+			// at its own path
+			noID = append(noID, scan.twice[id]...)
+			delete(localByID, id)
+			continue
+		}
+		sameID(sid, scan.twice[id]...)
+		delete(localByID, id)
+	}
 
 	// Push local files that the server knows about (have matching id).
 	// Files the server does not know (an unknown id, or no id at all) are
@@ -207,8 +236,11 @@ func runVaultSyncCmd(args []string, stdout, stderr io.Writer) int {
 	// Re-keys first (SPEC-ENTERPRISE §8.7): a file whose id the server
 	// re-keyed (an alias from an earlier pass, or a `rekeyed` tombstone)
 	// syncs under its new id like any other note.
-	for _, id := range sortedNoteIDs(localByID) {
+	for _, id := range sortedKeys(localByID) {
 		local := localByID[id]
+		if local == nil {
+			continue // removed below, with the one that has the same id
+		}
 		sid := syncer.ServerID(id)
 		if _, ok := remoteByID[sid]; !ok && !opts.DryRun && syncer.Known(id) {
 			newID, how, c := syncer.SettleMissing(ctx, id, local.Path)
@@ -224,11 +256,19 @@ func runVaultSyncCmd(args []string, stdout, stderr io.Writer) int {
 		}
 		if sid != id {
 			delete(localByID, id)
+			if other := localByID[sid]; other != nil {
+				sameID(sid, other.Path, local.Path)
+				continue
+			}
+			if twice[sid] {
+				sameID(sid, append([]string{local.Path}, scan.twice[sid]...)...)
+				continue
+			}
 			local.ID = sid
 			localByID[sid] = local
 		}
 	}
-	ids := sortedNoteIDs(localByID)
+	ids := sortedKeys(localByID)
 	for _, id := range ids {
 		local := localByID[id]
 		rel := relTo(absTarget, local.Path)
@@ -289,11 +329,26 @@ func runVaultSyncCmd(args []string, stdout, stderr io.Writer) int {
 	fresh = append(fresh, noID...)
 	// A conflict copy ("<name>.conflict-<ts>.md") is the local half of a
 	// kept-both conflict: it stays on this device.
+	hidden := map[string]bool{}
+	for _, u := range syncer.Cache.Unsynced {
+		hidden[filepath.ToSlash(u.Path)] = true
+	}
 	kept := fresh[:0]
 	for _, p := range fresh {
-		if !attachments.IsConflictCopy(filepath.ToSlash(p)) {
-			kept = append(kept, p)
+		rel := relTo(absTarget, p)
+		if attachments.IsConflictCopy(filepath.ToSlash(p)) {
+			continue
 		}
+		if hidden[filepath.ToSlash(rel)] {
+			// The file of a note this account no longer sees, whose header
+			// does not say its id any more: not a new note.
+			if n, _ := filesystem.ReadNote(p); n == nil || !filesystem.HasHeaderID(n) {
+				stats.Unsynced++
+				fmt.Fprintf(stdout, i18n.T(i18n.EntSyncUnsynced), rel)
+				continue
+			}
+		}
+		kept = append(kept, p)
 	}
 	fresh = kept
 	createNewNotes(ctx, client, syncer, vault.ID, absTarget, fresh, opts.DryRun, &stats, stdout, stderr)
@@ -301,7 +356,7 @@ func runVaultSyncCmd(args []string, stdout, stderr io.Writer) int {
 	// Pull remote notes that aren't on disk locally. Existing files were
 	// handled (merged or pulled) by the pass above.
 	for _, n := range notes {
-		if _, ok := localByID[n.ID]; ok {
+		if _, ok := localByID[n.ID]; ok || twice[n.ID] {
 			continue
 		}
 		if err := assertSafeRelPath(n.Path); err != nil {
@@ -310,6 +365,11 @@ func runVaultSyncCmd(args []string, stdout, stderr io.Writer) int {
 			continue
 		}
 		dest := filepath.Join(absTarget, filepath.Clean(n.Path))
+		if !filesystem.Inside(absTarget, dest) {
+			fmt.Fprintf(stderr, i18n.T(i18n.CliSyncRefusePull), n.Path, n.ID, filesystem.ErrOutside)
+			stats.PullFailed++
+			continue
+		}
 		if opts.DryRun {
 			stats.PullPlanned++
 			fmt.Fprintf(stdout, i18n.T(i18n.CliSyncPullPlanned), relTo(absTarget, dest))
@@ -324,6 +384,11 @@ func runVaultSyncCmd(args []string, stdout, stderr io.Writer) int {
 		snap, err := client.GetNoteSnapshot(ctx, vault.ID, n.ID)
 		if err != nil {
 			fmt.Fprintf(stderr, i18n.T(i18n.CliSyncErrPull), n.Path, err)
+			stats.PullFailed++
+			continue
+		}
+		if !filesystem.Inside(absTarget, dest) { // the server took its time
+			fmt.Fprintf(stderr, i18n.T(i18n.CliSyncRefusePull), n.Path, n.ID, filesystem.ErrOutside)
 			stats.PullFailed++
 			continue
 		}
@@ -453,15 +518,23 @@ func resolveSyncPath(opts syncOpts, vaultID string) (string, error) {
 // how many were ignored. Hidden directories (.git, .lumi, etc.) are
 // skipped wholesale.
 func scanLocalNotes(root string) (map[string]*domain.Note, int, error) {
-	out, noID, err := scanLocalNotesDetail(root)
-	return out, len(noID), err
+	s, err := scanLocalNotesDetail(root)
+	return s.byID, len(s.noID), err
 }
 
-// scanLocalNotesDetail is scanLocalNotes that also returns the absolute
-// paths of the notes that carry no id.
-func scanLocalNotesDetail(root string) (map[string]*domain.Note, []string, error) {
-	out := make(map[string]*domain.Note)
-	var noID []string
+// localScan is what scanLocalNotesDetail found (absolute paths).
+type localScan struct {
+	byID    map[string]*domain.Note
+	noID    []string // notes that carry no id
+	outside []string // links out of the folder; not even read
+	// twice holds the files of an id more than one has; byID has the first.
+	twice    map[string][]string
+	headerID map[string]bool // of those, the ones a header says
+}
+
+// scanLocalNotesDetail is scanLocalNotes with the rest of what it saw.
+func scanLocalNotesDetail(root string) (localScan, error) {
+	s := localScan{byID: map[string]*domain.Note{}, twice: map[string][]string{}, headerID: map[string]bool{}}
 	err := filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -476,6 +549,11 @@ func scanLocalNotesDetail(root string) (map[string]*domain.Note, []string, error
 		if !filesystem.IsNoteFile(d.Name()) {
 			return nil
 		}
+		link := d.Type()&os.ModeSymlink != 0
+		if link && !filesystem.Inside(root, p) {
+			s.outside = append(s.outside, p)
+			return nil
+		}
 		note, readErr := filesystem.ReadNote(p)
 		if note != nil && filesystem.IsCanvas(p) {
 			// canvas id = its book-relative path (`<slug>.canvas`)
@@ -487,16 +565,28 @@ func scanLocalNotesDetail(root string) (map[string]*domain.Note, []string, error
 			return fmt.Errorf(i18n.T(i18n.CliErrReadW), p, readErr)
 		}
 		if note == nil || note.ID == "" {
-			noID = append(noID, p)
+			s.noID = append(s.noID, p)
 			return nil
 		}
-		out[note.ID] = note
+		first := s.byID[note.ID]
+		if first == nil {
+			s.byID[note.ID] = note
+			return nil
+		}
+		if sameFile(first.Path, p) { // a link in the book and its note
+			if !link {
+				s.byID[note.ID] = note
+			}
+			return nil
+		}
+		if s.twice[note.ID] == nil {
+			s.twice[note.ID] = []string{first.Path}
+		}
+		s.twice[note.ID] = append(s.twice[note.ID], p)
+		s.headerID[note.ID] = s.headerID[note.ID] || filesystem.HasHeaderID(note) || filesystem.HasHeaderID(first)
 		return nil
 	})
-	if err != nil {
-		return nil, nil, err
-	}
-	return out, noID, nil
+	return s, err
 }
 
 // assertSafeRelPath rejects server-supplied paths that would escape the
@@ -581,6 +671,16 @@ func (s syncStats) summary(dry bool) string {
 // them.
 func createNewNotes(ctx context.Context, client *account.Client, syncer *feed.Syncer, vaultID, root string,
 	paths []string, dry bool, stats *syncStats, stdout, stderr io.Writer) {
+	// A link is not a note of its own, as in `lumi books link`, and what it
+	// leads to may not be meant for the server.
+	paths = slices.DeleteFunc(paths, func(p string) bool {
+		info, err := os.Lstat(p)
+		link := err == nil && info.Mode()&os.ModeSymlink != 0
+		if link {
+			fmt.Fprintf(stderr, i18n.T(i18n.CliSyncLinkNew), relTo(root, p))
+		}
+		return link || !filesystem.Inside(root, p)
+	})
 	if len(paths) == 0 {
 		return
 	}
@@ -644,13 +744,4 @@ func createNewNotes(ctx context.Context, client *account.Client, syncer *feed.Sy
 		fmt.Fprintf(stderr, i18n.T(i18n.SyncCreateErr), err)
 		stats.PushFailed++
 	}
-}
-
-func sortedNoteIDs(m map[string]*domain.Note) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
 }

@@ -543,8 +543,8 @@ func TestMirrorWritesNoPartialHeader(t *testing.T) {
 		if e.files() != "" {
 			t.Fatalf("%d: wrote\n%s", status, e.file("a.md"))
 		}
-		// a refusal is recorded and the pass goes on; an outage stops it
-		if refused := status == 422; refused != (err == nil) || refused != (len(res.Stats.Refused) == 1) {
+		// the text came, so it is this note only: recorded, the pass goes on
+		if err != nil || len(res.Stats.Refused) != 1 {
 			t.Fatalf("%d: %v, %+v", status, err, res.Stats)
 		}
 		api.err = nil
@@ -571,11 +571,8 @@ func TestMirrorTakesTheListTitleWheneverThereIsNone(t *testing.T) {
 
 func TestRekeyWritesThroughASymlink(t *testing.T) {
 	e, _ := lateEnv(t)
-	real := filepath.Join(t.TempDir(), "real.md")
-	if err := os.Rename(e.path("a.md"), real); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(real, e.path("a.md")); err != nil {
+	e.move("a.md", "real.md")
+	if err := os.Symlink("real.md", e.path("a.md")); err != nil {
 		t.Skip(err)
 	}
 	if _, err := e.s.Rekey("a", "n0al", e.path("a.md")); err != nil {
@@ -702,7 +699,7 @@ func TestUnreadableNoteIsRetriedUntilItCatchesUp(t *testing.T) {
 		e.srv.RemoteEdit("a", "x")
 		stuck(t, e, e.catchUp())
 		e.remove("nota.md")
-		e.s.API = &failing{Client: e.cl, err: &account.APIError{Status: 503}}
+		e.s.API = &failing{Client: e.cl, err: errors.New("network: down")}
 		if _, err := e.s.CatchUp(context.Background(), e.cl); err == nil || len(e.s.Cache.Stuck) != 1 {
 			t.Fatalf("%v, stuck %v", err, e.s.Cache.Stuck)
 		}

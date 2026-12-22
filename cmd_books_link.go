@@ -680,6 +680,9 @@ func (r *linkRun) settleKeepBoth(e *booklink.Entry, vault string, syncer *feed.S
 	if !strings.HasSuffix(e.Path, ".canvas") {
 		text = booklink.SetID(text, e.ServerID)
 	}
+	if !filesystem.Inside(r.abs, src) || !filesystem.Inside(r.abs, dest) {
+		return false
+	}
 	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 		return false
 	}

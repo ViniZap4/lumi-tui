@@ -37,7 +37,8 @@ type Options struct {
 	// OnNote fires after each note (wrote=false: skipped, already there).
 	OnNote func(done, total int, rel string, wrote bool)
 	// OnFile fires for each attachment action (SPEC.md "Files") and
-	// OnFileError for each attachment that failed (the clone goes on).
+	// OnFileError for each attachment that failed, or note whose path is a
+	// link out of the folder (the clone goes on).
 	OnFile      func(action, rel string)
 	OnFileError func(rel string, err error)
 	// UpdateBooks applies fn to the book registry and saves it. The CLI
@@ -150,6 +151,13 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 			return res, &Error{StageDownload, err}
 		}
 		dest, wrote, err := DownloadNote(ctx, opts.Client, vault.ID, n, opts.Path, opts.Force)
+		if errors.Is(err, filesystem.ErrOutside) {
+			// the person's link stays as it is; the other notes go on
+			if opts.OnFileError != nil {
+				opts.OnFileError(n.Path, filesystem.ErrOutside)
+			}
+			wrote, err = false, nil
+		}
 		if err != nil {
 			return res, &Error{StageDownload, err}
 		}
@@ -218,7 +226,8 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 }
 
 // DownloadNote writes one note at root/<note.Path>. An existing file is
-// left alone unless force (wrote=false). Traversal paths are rejected.
+// left alone unless force (wrote=false). Traversal paths are rejected, and
+// one that leaves root through a link is filesystem.ErrOutside.
 func DownloadNote(ctx context.Context, client *account.Client, vaultID string, note account.RemoteNote, root string, force bool) (string, bool, error) {
 	if note.Path == "" {
 		return "", false, fmt.Errorf("note %q has empty path", note.ID)
@@ -230,6 +239,9 @@ func DownloadNote(ctx context.Context, client *account.Client, vaultID string, n
 		return "", false, fmt.Errorf("rejecting unsafe note path %q", note.Path)
 	}
 	dest := filepath.Join(root, rel)
+	if !filesystem.Inside(root, dest) {
+		return "", false, fmt.Errorf("%s: %w", note.Path, filesystem.ErrOutside)
+	}
 	if _, err := os.Stat(dest); err == nil && !force {
 		return dest, false, nil
 	}
@@ -251,7 +263,10 @@ func DownloadNote(ctx context.Context, client *account.Client, vaultID string, n
 		}
 		data = filesystem.MarkdownBytes(fm, content.Body)
 	}
-	if err := os.WriteFile(dest, data, 0o644); err != nil {
+	if !filesystem.Inside(root, dest) { // the server took its time
+		return "", false, fmt.Errorf("%s: %w", note.Path, filesystem.ErrOutside)
+	}
+	if _, err := filesystem.WriteIfChanged(dest, data); err != nil {
 		return "", false, fmt.Errorf("write %s: %w", dest, err)
 	}
 	return dest, true, nil

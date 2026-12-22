@@ -85,7 +85,7 @@ func (m *Mirror) refreshIndex() {
 		if old[id] == p {
 			continue
 		}
-		if n, _ := filesystem.ReadNote(p); n != nil && headerID(n) {
+		if n, _ := filesystem.ReadNote(p); n != nil && filesystem.HasHeaderID(n) {
 			m.follow(id, p)
 		}
 	}
@@ -142,9 +142,24 @@ func noteIDFor(root, absPath string, n *domain.Note) string {
 // unreadableError: the file at Path is there but cannot be read as the note
 // it should hold. The catch-up keeps the note in BookCache.Stuck and tries
 // again on every pass, so it is not out of date in silence.
-type unreadableError struct{ Path string }
+type unreadableError struct {
+	Path string
+	// Outside: the path goes through a link that leaves the book folder, so
+	// nothing was read or written.
+	Outside bool
+}
 
-func (e *unreadableError) Error() string { return i18n.T(i18n.CliFeedUnreadable) }
+func (e *unreadableError) Error() string {
+	if e.Outside {
+		return filesystem.ErrOutside.Error()
+	}
+	return i18n.T(i18n.CliFeedUnreadable)
+}
+
+// fileError is the unreadableError of the file at p.
+func (s *Syncer) fileError(p string) *unreadableError {
+	return &unreadableError{Path: s.rel(p), Outside: !s.inside(p)}
+}
 
 // ApplyNote brings one changed note into the folder.
 func (m *Mirror) ApplyNote(ctx context.Context, rn account.RemoteNote, st *MirrorStats) error {
@@ -157,17 +172,23 @@ func (m *Mirror) ApplyNote(ctx context.Context, rn account.RemoteNote, st *Mirro
 	dest := filepath.Join(m.Root, rel)
 	localPath, exists := m.index[rn.ID]
 	var local *domain.Note
+	if exists && !m.inside(localPath) {
+		return m.fileError(localPath)
+	}
 	if exists {
 		if local, _ = filesystem.ReadNote(localPath); local == nil {
 			// renamed or removed since the index was made
 			m.refreshIndex()
 			if localPath, exists = m.index[rn.ID]; exists {
-				if local, _ = filesystem.ReadNote(localPath); local != nil && !headerID(local) {
+				if local, _ = filesystem.ReadNote(localPath); local != nil && !filesystem.HasHeaderID(local) {
 					local = nil
 				}
 			}
 		}
 		exists = local != nil
+		if exists && !m.inside(localPath) { // the index was made again
+			return m.fileError(localPath)
+		}
 	}
 	if exists && !m.IsClean(rn.ID, local) {
 		snap, err := m.fetch(ctx, rn.ID)
@@ -195,6 +216,9 @@ func (m *Mirror) ApplyNote(ctx context.Context, rn account.RemoteNote, st *Mirro
 			if isNetworkErr(err) || ctx.Err() != nil {
 				return err
 			}
+			if errors.As(err, new(*unreadableError)) {
+				return err
+			}
 			st.Dirty = append(st.Dirty, relOrSelf(m.Root, localPath))
 			st.Errors = append(st.Errors, relOrSelf(m.Root, localPath)+": "+err.Error())
 			return nil
@@ -212,8 +236,8 @@ func (m *Mirror) ApplyNote(ctx context.Context, rn account.RemoteNote, st *Mirro
 	if !exists {
 		// Another file, or this note with a header lumi cannot read, sits at
 		// the path: never clobber (checked again before writing).
-		if _, err := os.Stat(dest); err == nil {
-			return &unreadableError{filepath.ToSlash(rel)}
+		if _, err := os.Lstat(dest); err == nil || !m.inside(dest) {
+			return m.fileError(dest)
 		}
 	}
 	snap, err := m.fetch(ctx, rn.ID)
@@ -242,7 +266,7 @@ func (m *Mirror) ApplyNote(ctx context.Context, rn account.RemoteNote, st *Mirro
 			if _, err := os.Lstat(localPath); err == nil {
 				// There, but unreadable as this note (half written, a slip
 				// in its header): not ours to replace or to duplicate.
-				return &unreadableError{relOrSelf(m.Root, localPath)}
+				return m.fileError(localPath)
 			}
 		}
 		if exists = cur != nil; exists {
@@ -250,13 +274,14 @@ func (m *Mirror) ApplyNote(ctx context.Context, rn account.RemoteNote, st *Mirro
 		}
 	}
 	if !exists && fmErr != nil {
-		return fmErr // no file with half a header: the next pass retries
+		return headerErr(fmErr) // no file with half a header: the next pass retries
 	}
 	wrote := true
 	if exists {
 		if localPath != dest {
-			if _, err := os.Stat(dest); err == nil {
-				// Target occupied by another file: update in place.
+			if _, err := os.Lstat(dest); err == nil || !m.inside(dest) {
+				// Target occupied by another file, or in a folder that is a
+				// link out of the book: update in place.
 				dest = localPath
 			} else {
 				if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
@@ -267,6 +292,9 @@ func (m *Mirror) ApplyNote(ctx context.Context, rn account.RemoteNote, st *Mirro
 				}
 				st.Moved++
 			}
+		}
+		if !m.inside(dest) {
+			return m.fileError(dest)
 		}
 		switch {
 		case fmKnown:
@@ -298,8 +326,8 @@ func (m *Mirror) ApplyNote(ctx context.Context, rn account.RemoteNote, st *Mirro
 			}
 		}
 	} else {
-		if _, err := os.Stat(dest); err == nil {
-			return &unreadableError{filepath.ToSlash(rel)}
+		if _, err := os.Lstat(dest); err == nil || !m.inside(dest) {
+			return m.fileError(dest)
 		}
 		if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 			return err
@@ -363,6 +391,24 @@ func (m *Mirror) serverFrontmatter(ctx context.Context, rn account.RemoteNote) (
 	return fm, row, true, nil
 }
 
+// headerRefused: the server answered the text of one note but not its header
+// (a 5xx, or a header lumi cannot write). Trying that note again on the next
+// pass is enough; the others go on.
+type headerRefused struct{ error }
+
+func (e headerRefused) Unwrap() error { return e.error }
+
+// headerErr is err as a headerRefused, unless it is about the connection or
+// the account and so stops the whole pass.
+func headerErr(err error) error {
+	var ae *account.APIError
+	if isNetworkErr(err) || errors.Is(err, context.Canceled) || errors.Is(err, account.ErrUnauthorized) ||
+		errors.As(err, &ae) && (ae.Status == 401 || ae.Status == 408 || ae.Status == 429) {
+		return err
+	}
+	return headerRefused{err}
+}
+
 // ApplyDelete removes a tombstoned note when it is clean.
 func (m *Mirror) ApplyDelete(id string, st *MirrorStats) error {
 	m.buildIndex()
@@ -379,7 +425,7 @@ func (m *Mirror) ApplyDelete(id string, st *MirrorStats) error {
 	if n == nil {
 		return nil
 	}
-	if !m.IsClean(id, n) {
+	if !m.IsClean(id, n) || !m.inside(p) {
 		st.Dirty = append(st.Dirty, relOrSelf(m.Root, p))
 		return m.Forget(id) // now a local-only note
 	}

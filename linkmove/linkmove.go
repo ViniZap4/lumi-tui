@@ -122,7 +122,17 @@ func run(in ops.MultiIn, args json.RawMessage) (out *ops.MultiOutput, oerr *ops.
 // rewrite. Each file is checked against the text it was planned on and
 // replaced atomically; a note changed meanwhile stops the apply with an
 // error (the steps before it stay applied, the move first).
+//
+// A note reached through a link out of the book stops it before any write.
 func (p *Plan) Apply(rewrite bool) error {
+	for _, s := range p.out.Steps {
+		if rewrite && len(s.Edits) > 0 && !filesystem.Inside(p.Root, p.abs(s.Note)) {
+			return fmt.Errorf("%s: %w", s.Note, filesystem.ErrOutside)
+		}
+		if s.MoveTo != "" && !filesystem.Inside(p.Root, filepath.Dir(p.abs(s.MoveTo))) {
+			return fmt.Errorf("%s: %w", s.MoveTo, filesystem.ErrOutside)
+		}
+	}
 	for _, s := range p.out.Steps {
 		cur := p.in.Notes[s.Note].Text
 		next := cur
@@ -134,7 +144,7 @@ func (p *Plan) Apply(rewrite bool) error {
 		}
 		abs := p.abs(s.Note)
 		if next != cur {
-			if err := writeAtomic(abs, cur, next); err != nil {
+			if err := writeAtomic(p.Root, abs, cur, next); err != nil {
 				return err
 			}
 		}
@@ -167,8 +177,12 @@ func sameFile(a os.FileInfo, b string) bool {
 }
 
 // writeAtomic replaces abs with next when it still holds prev, through a
-// temp file and a rename in the same folder (the mode is kept).
-func writeAtomic(abs, prev, next string) error {
+// temp file and a rename in the same folder (the mode is kept). A link that
+// leaves root is refused.
+func writeAtomic(root, abs, prev, next string) error {
+	if !filesystem.Inside(root, abs) {
+		return fmt.Errorf("%s: %w", filepath.Base(abs), filesystem.ErrOutside)
+	}
 	st, err := os.Stat(abs)
 	if err != nil {
 		return err

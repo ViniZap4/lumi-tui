@@ -292,6 +292,9 @@ func revertLocal(cs *localChangeset) (*opResponse, *cliErr) {
 			return nil, newCliErrK("invalid_args", i18n.CliUndoBadPath, nil)
 		}
 		abs := filepath.Join(cs.Root, filepath.FromSlash(s.Note))
+		if !insideBook(cs.Root, s.Note, false) {
+			return nil, outsideErr(s.Note)
+		}
 		data, rerr := os.ReadFile(abs)
 		if rerr != nil {
 			return nil, newCliErrK("stale_address", i18n.CliUndoNoteGone, map[string]any{"note": s.Note}, s.Note)
@@ -315,6 +318,9 @@ func revertLocal(cs *localChangeset) (*opResponse, *cliErr) {
 			if !safeRel(s.MovedFrom) {
 				return nil, newCliErrK("invalid_args", i18n.CliUndoBadPath, nil)
 			}
+			if !insideBook(cs.Root, s.MovedFrom, true) {
+				return nil, outsideErr(s.MovedFrom)
+			}
 			pl.moveBack = filepath.Join(cs.Root, filepath.FromSlash(s.MovedFrom))
 			if _, err := os.Lstat(pl.moveBack); err == nil && !sameFile(abs, pl.moveBack) {
 				return nil, newCliErrK("conflict", i18n.CliUndoNoteAt, map[string]any{"note": s.MovedFrom}, s.MovedFrom)
@@ -329,7 +335,7 @@ func revertLocal(cs *localChangeset) (*opResponse, *cliErr) {
 				return resp, newCliErr("internal", err.Error(), nil)
 			}
 		} else if p.next != p.cur || p.moveBack == "" {
-			if werr := writeNoteAtomic(p.abs, p.cur, p.next, false); werr != nil {
+			if werr := writeNoteAtomic(cs.Root, p.abs, p.cur, p.next, false); werr != nil {
 				return resp, werr
 			}
 		}

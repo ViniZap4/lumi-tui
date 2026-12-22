@@ -26,3 +26,14 @@ func TestConflictCopy(t *testing.T) {
 		t.Fatal("conflict copy detection")
 	}
 }
+
+func TestConflictCopyIsToldByItsDate(t *testing.T) {
+	for name, want := range map[string]bool{
+		"a.conflict-20261222-010203.md": true, "a.conflict-20261222-010203-2.canvas": true, "p/a.conflict-20260101T000000Z.png": true,
+		"a.conflict-notes.md": false, "a.conflict-2026.md": false, "x.conflict-20261222-010203/a.md": false, "a.conflict-20261222-010203 plano.md": false,
+	} {
+		if IsConflictCopy(name) != want {
+			t.Errorf("%s: %v", name, !want)
+		}
+	}
+}

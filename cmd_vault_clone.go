@@ -14,6 +14,7 @@ import (
 	"github.com/vinizap/lumi/tui-client/bookclone"
 	"github.com/vinizap/lumi/tui-client/books"
 	"github.com/vinizap/lumi/tui-client/feed"
+	"github.com/vinizap/lumi/tui-client/filesystem"
 )
 
 // cloneOpts captures parsed flags + positional args for `lumi vault clone`.
@@ -215,6 +216,10 @@ func runVaultCloneCmd(args []string, stdout, stderr io.Writer) int {
 			}
 		},
 		OnFileError: func(rel string, err error) {
+			if errors.Is(err, filesystem.ErrOutside) {
+				fmt.Fprintf(stderr, i18n.T(i18n.CliSyncLinkOutside), rel, err)
+				return
+			}
 			fmt.Fprintf(stderr, i18n.T(i18n.CliWarnAttachment), rel, err)
 		},
 		UpdateBooks: func(fn func(reg *books.Registry) bool) error {

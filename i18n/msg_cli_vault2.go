@@ -16,6 +16,9 @@ const (
 	CliSyncRefusePull        Key = "cli.sync.refuse_pull"
 	CliSyncPullPlanned       Key = "cli.sync.pull_planned"
 	CliSyncPullExists        Key = "cli.sync.pull_exists"
+	CliSyncLinkOutside       Key = "cli.sync.link_outside"
+	CliSyncLinkNew           Key = "cli.sync.link_new"
+	CliSyncSameID            Key = "cli.sync.same_id"
 	CliSyncErrPull           Key = "cli.sync.err_pull"
 	CliSyncErrMkdir          Key = "cli.sync.err_mkdir"
 	CliSyncErrWrite          Key = "cli.sync.err_write"
@@ -121,6 +124,10 @@ func init() {
 		CliSyncPullPlanned: {`  receber (planejado)            %s
 `, `  pull (planned)                %s
 `},
+		CliSyncLinkOutside: {"  ignorado  %s: %v\n", "  skipped   %s: %v\n"},
+		CliSyncLinkNew:     {"  ignorado  %s (é um link; não vira nota nova no servidor)\n", "  skipped   %s (a link; it does not become a new note on the server)\n"},
+		CliSyncSameID: {"Erro: %s têm o mesmo id (%s); nenhum foi sincronizado. Mude o id de um deles e sincronize de novo.\n",
+			"Error: %s have the same id (%s); none was synced. Change the id of one and sync again.\n"},
 		CliSyncPullExists: {`Erro: receber %s: já existe outro arquivo local ali
 `, `Error: pull %s: a different local file already exists there
 `},
