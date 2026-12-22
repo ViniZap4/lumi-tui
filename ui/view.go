@@ -110,6 +110,9 @@ func (m Model) fillBg(content string) string {
 		// No true-color / 256-color bg available; nothing to do.
 		return content
 	}
+	// text that sets no colour takes the theme's: the terminal's own
+	// foreground only suits the background it was chosen for
+	bgANSI += sgrFor(theme.Current.Text, false)
 
 	const sgr0 = "\x1b[0m"
 	const sgrM = "\x1b[m"

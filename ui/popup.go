@@ -307,7 +307,7 @@ func (m Model) renderPopup() string {
 			}
 			line := dim.Render(truncate(mark+it.label, w))
 			if i == p.cur {
-				line = lipgloss.NewStyle().Background(t.SelectedBg).Reverse(mono).Foreground(t.Text).Bold(true).Render(padRight(mark+it.label, w))
+				line = selStyle().Bold(true).Render(padRight(mark+it.label, w))
 			}
 			rows = append(rows, line)
 			continue
@@ -326,7 +326,7 @@ func (m Model) renderPopup() string {
 		}
 		line := dim.Render(k) + " " + g + truncate(it.label, w-6)
 		if i == p.cur {
-			line = lipgloss.NewStyle().Background(t.SelectedBg).Reverse(mono).Foreground(t.Text).Bold(true).
+			line = selStyle().Bold(true).
 				Render(padRight(stripAnsi(line), w))
 		}
 		rows = append(rows, line)

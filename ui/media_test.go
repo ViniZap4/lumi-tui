@@ -79,12 +79,12 @@ func TestMediaImageSizedAndAligned(t *testing.T) {
 	if len(blocks) != 1 || blocks[0].path != img {
 		t.Fatalf("blocks %+v", blocks)
 	}
-	out := expandImages([]string{"LUMIIMG0X"}, blocks, 80)
+	out := expandImages(palette(), []string{"LUMIIMG0X"}, blocks, 80)
 	if len(out) != 2 || out[0] != strings.Repeat(" ", 40)+row {
 		t.Fatalf("%q", out)
 	}
 	blocks[0].embed.Align = "center"
-	if out := expandImages([]string{"LUMIIMG0X"}, blocks, 80); out[0] != strings.Repeat(" ", 20)+row {
+	if out := expandImages(palette(), []string{"LUMIIMG0X"}, blocks, 80); out[0] != strings.Repeat(" ", 20)+row {
 		t.Fatalf("centre %q", out)
 	}
 }

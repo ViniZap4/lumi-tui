@@ -1059,6 +1059,7 @@ func (m Model) barPreviewCmd() tea.Cmd {
 	e := res[m.paletteCursor]
 	gen, key := m.bar.pvGen, barEntryKey(e)
 	g := m.barGeometry(m.barParse())
+	m.prose = m.prose.snapshot() // the theme may change while it renders
 	return func() tea.Msg {
 		out := barPreviewMsg{gen: gen, key: key}
 		switch e.kind {

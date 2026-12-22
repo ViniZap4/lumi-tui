@@ -290,7 +290,7 @@ func (m Model) renderPropEditor() string {
 		for i := top; i < len(l) && i < top+8; i++ {
 			s := truncateToVisualWidth(toned(l[i].tone, l[i].label), w-2)
 			if i == cur {
-				s = lipgloss.NewStyle().Background(t.SelectedBg).Reverse(mono).Foreground(t.Text).Bold(true).
+				s = selStyle().Bold(true).
 					Render(padRight(stripAnsi(s), w-2))
 			}
 			rows = append(rows, "  "+s)

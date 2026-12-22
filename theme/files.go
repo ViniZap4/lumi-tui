@@ -91,18 +91,30 @@ type folder struct {
 	entries    []*fileEntry // byte order of the file name
 }
 
+// folderMu guards current only, never a read of the disk: the interface
+// takes it to draw, and the folder can be on a mount that stopped
+// answering. refreshMu keeps one Refresh at a time.
 var (
-	folderMu sync.Mutex
-	current  *folder
+	folderMu  sync.Mutex
+	current   *folder
+	refreshMu sync.Mutex
+	list      = listFolder // tests stall it
 )
 
 // files is the folder as last read, reading it on first use.
 func files() *folder {
 	dir := Dir()
 	folderMu.Lock()
+	f := current
+	folderMu.Unlock()
+	if f != nil && f.dir == dir {
+		return f
+	}
+	f = readFolder(dir, nil)
+	folderMu.Lock()
 	defer folderMu.Unlock()
 	if current == nil || current.dir != dir {
-		current = readFolder(dir, nil)
+		current = f
 	}
 	return current
 }
@@ -112,15 +124,24 @@ func files() *folder {
 // and does nothing before the first theme was resolved. Safe to call from
 // any goroutine; the caller then resolves again.
 func Refresh() bool {
+	refreshMu.Lock()
+	defer refreshMu.Unlock()
+	folderMu.Lock()
+	was := current
+	folderMu.Unlock()
+	if was == nil {
+		return false
+	}
+	if _, stamp := list(was.dir); stamp == was.stamp {
+		return false
+	}
+	now := readFolder(was.dir, was)
 	folderMu.Lock()
 	defer folderMu.Unlock()
-	if current == nil {
-		return false
+	if current != was {
+		return false // another folder was read meanwhile
 	}
-	if _, stamp := listFolder(current.dir); stamp == current.stamp {
-		return false
-	}
-	current = readFolder(current.dir, current)
+	current = now
 	return true
 }
 
@@ -168,9 +189,9 @@ func readFolder(dir string, prev *folder) *folder {
 			old[e.name] = e
 		}
 	}
-	list, stamp := listFolder(dir)
+	found, stamp := list(dir)
 	f := &folder{dir: dir, stamp: stamp}
-	for _, l := range list {
+	for _, l := range found {
 		was := old[l.name]
 		if was != nil && was.stamp == l.stamp {
 			f.entries = append(f.entries, was)

@@ -471,7 +471,7 @@ func (m Model) renderEditor(p *notePane, w, h int, focused bool) []string {
 						ch = "▏"
 						st = lipgloss.NewStyle().Foreground(t.Accent).Bold(true)
 					} else {
-						st = st.Background(barCursorBg).Foreground(t.Text)
+						st = st.Background(barCursorBg).Foreground(t.Ink)
 					}
 				case shape == vim.ShapeUnderline:
 					if atEnd || ch == "" {
@@ -590,7 +590,7 @@ func mediaPlaceholders(body, root, notePath string, renderImages bool) (string, 
 	return strings.Join(lines, "\n"), blocks
 }
 
-func expandImages(lines []string, blocks []mediaBlock, w int) []string {
+func expandImages(p *prosePalette, lines []string, blocks []mediaBlock, w int) []string {
 	var out []string
 	for _, l := range lines {
 		plain := stripAnsi(l)
@@ -625,7 +625,7 @@ func expandImages(lines []string, blocks []mediaBlock, w int) []string {
 		if chip {
 			// a chip while the image is drawn in the background, or
 			// when it cannot be drawn at all
-			rows = []string{mediaChip(b.embed, measure, loading)}
+			rows = []string{mediaChip(p, b.embed, measure, loading)}
 		}
 		width := 0
 		for _, r := range rows {

@@ -36,8 +36,12 @@ type settingsState struct {
 	hl       string // registry id a deep link highlights
 }
 
-// settingsChange is one value change (ConfigItem.Key, old, new).
-type settingsChange struct{ key, old, new string }
+// settingsChange is one value change (ConfigItem.Key, old, new). A theme
+// row can also go to or come from having no choice (oldUnset, newUnset).
+type settingsChange struct {
+	key, old, new      string
+	oldUnset, newUnset bool
+}
 
 // settingsUnit is one undo step (a reset of a section is one unit).
 type settingsUnit []settingsChange
@@ -174,7 +178,7 @@ func (m Model) itemIndex(key string) int {
 func (m Model) settingsModified(sec string) int {
 	n := 0
 	for _, it := range m.configItems {
-		if it.Section == sec && it.modified() {
+		if it.Section == sec && m.resettable(it) {
 			n++
 		}
 	}
@@ -477,13 +481,15 @@ func (m Model) settingsCommit(i int, v, verb string) (tea.Model, tea.Cmd) {
 	if old == v {
 		return m, nil
 	}
-	cmd, err := m.settingsSetValue(i, v)
+	unset := m.themeUnset(m.configItems[i].Key)
+	cmd, err := m.settingsSetValue(i, v, false)
 	it := m.configItems[m.configCursor]
 	if err != nil {
+		m.rebuildConfigItems(it.Key) // what is really set
 		m.set.flash, m.set.flashErr = i18n.T(i18n.SetSaveFailed)+err.Error(), true
 		return m, cmd
 	}
-	ch := settingsChange{m.configItems[i].Key, old, v}
+	ch := settingsChange{key: m.configItems[i].Key, old: old, new: v, oldUnset: unset}
 	if n := len(m.set.undo); m.set.stepper && n > 0 && len(m.set.undo[n-1]) == 1 && m.set.undo[n-1][0].key == ch.key {
 		// one stepper session is one undo step
 		prev := append(settingsUnit{}, m.set.undo[n-1]...)
@@ -500,10 +506,25 @@ func (m Model) settingsCommit(i int, v, verb string) (tea.Model, tea.Cmd) {
 	return m, cmd
 }
 
-// settingsSetValue applies a value to row i (no undo bookkeeping).
-func (m *Model) settingsSetValue(i int, v string) (tea.Cmd, error) {
+// themeUnset reports a theme row the person never chose.
+func (m *Model) themeUnset(key string) bool {
+	return (key == "dark_theme" || key == "light_theme") && m.configCfg != nil && !m.configCfg.ThemeChosen(key == "dark_theme")
+}
+
+// resettable: a row off its default, or a theme chosen that happens to be
+// the default (a reset forgets the choice).
+func (m *Model) resettable(it ConfigItem) bool {
+	return it.modified() || (it.Key == "dark_theme" || it.Key == "light_theme") && !m.themeUnset(it.Key)
+}
+
+// settingsSetValue applies a value to row i (no undo bookkeeping); reset
+// takes a theme row back to having no choice.
+func (m *Model) settingsSetValue(i int, v string, reset bool) (tea.Cmd, error) {
 	key := m.configItems[i].Key
 	m.configItems[i].Value = v
+	if reset && (key == "dark_theme" || key == "light_theme") {
+		return nil, m.resetTheme(key)
+	}
 	cmd, err := m.applyConfigChange(key, v)
 	if key == "theme_mode" || key == "vimrc" || key == "language" {
 		// the theme lists / vimrc summary / labels follow the change
@@ -560,11 +581,11 @@ func (m Model) settingsReplay(unit settingsUnit, back bool, verb string) (tea.Mo
 		if i < 0 {
 			continue
 		}
-		v := c.new
+		v, unset := c.new, c.newUnset
 		if back {
-			v = c.old
+			v, unset = c.old, c.oldUnset
 		}
-		cmd, err := m.settingsSetValue(i, v)
+		cmd, err := m.settingsSetValue(i, v, unset)
 		if err != nil {
 			m.set.flash, m.set.flashErr = i18n.T(i18n.SetSaveFailed)+err.Error(), true
 		}
@@ -612,7 +633,7 @@ func (m Model) settingsAskReset() (tea.Model, tea.Cmd) {
 		m.set.flash = i18n.T(i18n.SetNoDefault)
 		return m, nil
 	}
-	if !it.modified() {
+	if !m.resettable(it) {
 		m.set.flash = i18n.T(i18n.SetAlreadyDefault)
 		return m, nil
 	}
@@ -630,16 +651,17 @@ func (m Model) updateSettingsConfirm(key string) (tea.Model, tea.Cmd) {
 		var cmds []tea.Cmd
 		for _, i := range ask.rows {
 			it := m.configItems[i]
-			if it.Value == it.Default {
+			if !m.resettable(it) {
 				continue
 			}
-			cmd, err := m.settingsSetValue(i, it.Default)
+			unset := m.themeUnset(it.Key)
+			cmd, err := m.settingsSetValue(i, it.Default, true)
 			cmds = append(cmds, cmd)
 			if err != nil {
 				m.set.flash, m.set.flashErr = i18n.T(i18n.SetSaveFailed)+err.Error(), true
 				continue
 			}
-			unit = append(unit, settingsChange{it.Key, it.Value, it.Default})
+			unit = append(unit, settingsChange{key: it.Key, old: it.Value, new: it.Default, oldUnset: unset, newUnset: true})
 		}
 		if len(unit) > 0 {
 			m.set.undo = append(append([]settingsUnit{}, m.set.undo...), unit)

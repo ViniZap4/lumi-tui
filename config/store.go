@@ -268,6 +268,7 @@ func loadStore(cfg *Config, home string, raw map[string]string) {
 	dir := filepath.Join(home, ".config", "lumi")
 	path := filepath.Join(dir, "settings.yaml")
 	existing, exists, readable := readStore(path)
+	cfg.readThemeLines(raw)
 	if !readable {
 		cfg.store = nil // never write over a file we cannot parse
 		return
@@ -289,13 +290,21 @@ func loadStore(cfg *Config, home string, raw map[string]string) {
 				}
 			}
 		}
-		merged, _ = settings.Migrate(settings.Default(), "tui-config", legacyInput(raw), ex, legacyNewer)
+		in := legacyInput(raw)
+		for _, r := range themeRows {
+			// starting never adds a theme row to the shared file
+			if _, has := existing.Settings[r.id]; !has || !cfg.themeLines[r.id] {
+				delete(in, r.key)
+			}
+		}
+		merged, _ = settings.Migrate(settings.Default(), "tui-config", in, ex, legacyNewer)
 	}
 	for _, b := range bindings {
 		if v, ok := merged.Settings[b.id]; ok {
 			b.set(cfg, v)
 		}
 	}
+	cfg.adoptThemes(merged)
 	cfg.sanitize()
 	cfg.store = &storeState{file: merged, base: cfg.snapshot()}
 	if (raw != nil && !exists) || (exists && !sameSettings(existing, merged)) {
@@ -325,11 +334,13 @@ func (c *Config) saveStore(home string) error {
 	path := filepath.Join(dir, "settings.yaml")
 	unlock, err := lockFile(path + ".lock")
 	if err != nil {
+		c.themesToLines()
 		return err
 	}
 	defer unlock()
 	f, exists, readable := readStore(path)
 	if !readable {
+		c.themesToLines()
 		return nil // keep the unreadable file; config.yaml still gets written
 	}
 	if !exists {
@@ -339,11 +350,8 @@ func (c *Config) saveStore(home string) error {
 	for _, b := range bindings {
 		cur := b.get(c)
 		_, present := f.Settings[b.id]
-		if !present && (b.id == "appearance.theme-dark" || b.id == "appearance.theme-light") {
-			// a theme is written even when it is the default, so that a
-			// later default never moves a choice (SPEC-THEMES §8.0)
-			f.Settings[b.id] = cur
-			continue
+		if isThemeRow(b.id) {
+			continue // only by an explicit act (themes.go)
 		}
 		if c.store != nil && settings.Equal(cur, c.store.base[b.id]) {
 			continue // unchanged here: keep whatever is on disk (maybe from the Mac app)
@@ -351,9 +359,19 @@ func (c *Config) saveStore(home string) error {
 		if !present && settings.Equal(cur, reg.ByID[b.id].Default) {
 			continue
 		}
+		if !reg.ByID[b.id].Valid(cur) {
+			// the file cannot hold it, and one bad value must not stop
+			// the others from being saved
+			if c.store != nil {
+				b.set(c, c.store.base[b.id])
+			}
+			continue
+		}
 		f.Settings[b.id] = cur
 	}
+	c.saveThemes(&f)
 	if err := writeStore(dir, path, f); err != nil {
+		c.themesToLines()
 		return err
 	}
 	// adopt what is on disk (another client's edits to ids we did not
@@ -363,6 +381,7 @@ func (c *Config) saveStore(home string) error {
 			b.set(c, v)
 		}
 	}
+	c.adoptThemes(f)
 	c.store = &storeState{file: f, base: c.snapshot()}
 	return nil
 }

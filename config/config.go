@@ -57,7 +57,9 @@ type Config struct {
 	// WebOrigins maps a server URL to its web client origin, for
 	// `lumi open --web` (default: lumi-api.<host> → lumi.<host>).
 	WebOrigins map[string]string
-	store      *storeState // settings.yaml bookkeeping (store.go); nil for Defaults()
+	store      *storeState         // settings.yaml bookkeeping (store.go); nil for Defaults()
+	themeActs  map[string]themeAct // picked or reset since the last save (themes.go)
+	themeLines map[string]bool     // theme rows that live in config.yaml only
 	// BooksDir is where clone-in-place proposes new book folders
 	// (`<books_dir>/<slug>`); `~` is expanded at use.
 	BooksDir string
@@ -413,9 +415,7 @@ editor: %s
 
 # Theme
 theme_mode: %s
-dark_theme: %s
-light_theme: %s
-# Screen background: auto (the terminal's own, unless the theme fills
+%s# Screen background: auto (the terminal's own, unless the theme fills
 # it), terminal or theme
 background: %s
 
@@ -466,7 +466,7 @@ icons: %s
 
 # The Issues display each project opens in: list, board or tree
 project_display: %s
-`, editorCmd, c.ThemeMode, c.DarkTheme, c.LightTheme, orDefault(c.Background, BackgroundAuto), showLn, c.CursorStyle, c.PreviewLines, c.SearchType,
+`, editorCmd, c.ThemeMode, c.themeText(), orDefault(c.Background, BackgroundAuto), showLn, c.CursorStyle, c.PreviewLines, c.SearchType,
 		b(c.ShowPreview), b(c.ShowLegend), b(c.PaneNav), b(c.Mouse), b(c.ShowHidden), b(c.Zen),
 		orDefault(c.DefaultEditor, "internal"), orDefault(c.OpenIn, "reader"), strings.Join(c.EscapeSequences, ","),
 		c.EscapeTimeoutMs, b(c.Vimrc), b(c.Autosave), c.AutosaveMs, b(c.ClipboardSync), b(c.ReduceMotion), c.webOrigins(),

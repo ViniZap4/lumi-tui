@@ -127,6 +127,12 @@ func (s pstyle) render(text string) string {
 // colour on links, code, callout titles, marks, tags and the heading
 // rules that carry the hierarchy.
 type prosePalette struct {
+	// theme, mono and look are what the palette was built from. A palette
+	// never changes once built, so a render that holds one keeps a single
+	// look on any goroutine while the theme in use is swapped.
+	theme                      theme.Theme
+	mono                       bool
+	look                       string
 	body                       pstyle
 	h                          [7]pstyle // 1..6
 	h1Rule, h2Rule             pstyle
@@ -157,7 +163,8 @@ var (
 )
 
 // palette is the palette of the current theme/profile (rebuilt when
-// proseLook changes).
+// proseLook changes). Only the interface's goroutine calls it: a render in
+// the background takes the palette with it (proseCache.snapshot).
 func palette() *prosePalette {
 	k := proseLook()
 	paletteMu.Lock()
@@ -166,6 +173,7 @@ func palette() *prosePalette {
 		return paletteVal
 	}
 	paletteVal, paletteKey = buildPalette(), k
+	paletteVal.look = k
 	return paletteVal
 }
 
@@ -174,7 +182,7 @@ func buildPalette() *prosePalette {
 	prof := colorProfile()
 	colours := !mono && prof != termenv.Ascii
 	rich := colours && prof != termenv.ANSI // 256 / truecolor: backgrounds read well
-	p := &prosePalette{ascii: asciiOnly(), colours: colours}
+	p := &prosePalette{theme: t, mono: mono, ascii: asciiOnly(), colours: colours}
 	p.body = pstyle{fg: t.Text}
 	p.h[1] = pstyle{fg: t.Primary, bold: true}
 	p.h[2] = pstyle{fg: t.Primary, bold: true}
@@ -205,11 +213,8 @@ func buildPalette() *prosePalette {
 		p.code = pstyle{fg: t.Accent, bg: surface}
 		p.codeBlock = pstyle{bg: surface}
 		p.bgBlocks = true
-		p.mark = pstyle{fg: t.Text, bg: blend(t.Warning, t.Background, 0.32)}
-		if paintBg {
-			p.mark.fg = t.Text
-		}
-		p.kbd = pstyle{bg: surface, bold: true}
+		p.mark = pstyle{fg: t.Ink, bg: blend(t.Warning, t.Background, 0.32)}
+		p.kbd = pstyle{fg: t.Ink, bg: surface, bold: true}
 	case colours: // 16 colours: no tinted backgrounds
 		p.code = pstyle{fg: t.Accent}
 		p.mark = pstyle{fg: t.Background, bg: t.Warning}

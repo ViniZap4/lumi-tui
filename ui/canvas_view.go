@@ -1295,7 +1295,7 @@ func (m Model) renderCanvasOutline(p *notePane, w, h int) []string {
 		line := " " + st.Render(truncate(text, w-2))
 		if i == focusRow && focus >= 0 {
 			line = lipgloss.NewStyle().Foreground(t.Accent).Bold(true).Render(pick(asciiOnly(), ">", "▌")) +
-				lipgloss.NewStyle().Background(t.SelectedBg).Reverse(mono).Foreground(t.Text).Bold(true).Render(padRight(truncate(text, w-2), w-2))
+				selStyle().Bold(true).Render(padRight(truncate(text, w-2), w-2))
 		}
 		out = append(out, line)
 	}

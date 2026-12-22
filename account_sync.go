@@ -97,16 +97,31 @@ func (s *accountSync) loop(ctx context.Context) {
 	t := time.NewTicker(syncEvery)
 	defer t.Stop()
 	s.tick(ctx)
+	go s.watchThemes(ctx)
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			// first: the account tick can wait on the network
+			s.tick(ctx)
+		}
+	}
+}
+
+// watchThemes reports edits in the themes folder. It has a loop of its
+// own: the account tick can wait on the network, and the folder on a mount
+// that stopped answering.
+func (s *accountSync) watchThemes(ctx context.Context) {
+	t := time.NewTicker(syncEvery)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
 			if theme.Refresh() {
 				s.notify(ui.ThemesChangedMsg{})
 			}
-			s.tick(ctx)
 		}
 	}
 }

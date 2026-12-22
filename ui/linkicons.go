@@ -25,7 +25,6 @@ import (
 	gast "github.com/yuin/goldmark/ast"
 
 	"github.com/vinizap/lumi/tui-client/kindstyle"
-	"github.com/vinizap/lumi/tui-client/theme"
 )
 
 // linkIconer resolves the links of one note (from) in one book (root).
@@ -63,7 +62,7 @@ func (l *linkIconer) cacheKey() string {
 
 // icon is the run(s) to draw before a link: the glyph and a space, or none.
 // target is a wikilink's `name#heading` or a markdown link's href.
-func (l *linkIconer) icon(wiki bool, target string, st pstyle) []prun {
+func (l *linkIconer) icon(pal *prosePalette, wiki bool, target string, st pstyle) []prun {
 	if l == nil {
 		return nil
 	}
@@ -71,7 +70,7 @@ func (l *linkIconer) icon(wiki bool, target string, st pstyle) []prun {
 	if li == nil {
 		return nil
 	}
-	return []prun{{text: iconGlyph(li.Icon), st: st.merge(linkTone(li.Tone)), glue: true}, {text: " ", st: st}}
+	return []prun{{text: iconGlyph(li.Icon), st: st.merge(linkTone(pal, li.Tone)), glue: true}, {text: " ", st: st}}
 }
 
 func (l *linkIconer) decide(wiki bool, target string) *kindstyle.LinkIcon {
@@ -106,13 +105,13 @@ func (l *linkIconer) decide(wiki bool, target string) *kindstyle.LinkIcon {
 }
 
 // linkTone is the prose style of a link icon tone ("link": the link colour).
-func linkTone(tone string) pstyle {
+func linkTone(pal *prosePalette, tone string) pstyle {
 	if tone == "link" {
-		p := palette().link
+		p := pal.link
 		p.under = false
 		return p
 	}
-	if mono {
+	if pal.mono {
 		switch kindstyle.NoColorAttr(tone) {
 		case "dim":
 			return pstyle{faint: true}
@@ -132,7 +131,7 @@ func linkTone(tone string) pstyle {
 		}
 		return p
 	}
-	p.fg = theme.Tone(tone)
+	p.fg = pal.theme.Tone(tone)
 	return p
 }
 

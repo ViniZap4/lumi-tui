@@ -421,7 +421,7 @@ func (m Model) renderRecur() string {
 	e := m.recur
 	t := theme.Current
 	dim := lipgloss.NewStyle().Foreground(t.TextDim)
-	sel := lipgloss.NewStyle().Background(t.SelectedBg).Reverse(mono).Foreground(t.Text).Bold(true)
+	sel := selStyle().Bold(true)
 	w := min(46, max(30, m.width-6))
 	var rows []string
 	rows = append(rows, lipgloss.NewStyle().Foreground(t.Primary).Bold(true).Render(i18n.T(i18n.QvRecurTitle)))

@@ -102,7 +102,7 @@ func renderBodyT(c *proseCache, body, notePath string, width int, renderImages b
 	md, blocks := mediaPlaceholders(body, root, notePath, renderImages)
 	lines := strings.Split(strings.TrimRight(c.renderL(md, width, newLinkIconer(root, notePath)), "\n"), "\n")
 	if len(blocks) > 0 {
-		lines = expandImages(lines, blocks, width)
+		lines = expandImages(c.palette(), lines, blocks, width)
 	}
 	if len(trans) > 0 {
 		lines = expandTrans(lines, trans)
@@ -651,8 +651,8 @@ func (m Model) renderProse(d *readerDoc, h, indent int, focused bool) []string {
 	if focused {
 		link = d.linkAtCursor()
 	}
-	selSt := lipgloss.NewStyle().Background(visualSelBg).Reverse(mono).Foreground(t.Text)
-	flashSt := lipgloss.NewStyle().Background(yankFlashBg).Reverse(mono).Foreground(t.Text)
+	selSt := lipgloss.NewStyle().Background(visualSelBg).Reverse(mono).Foreground(t.Ink)
+	flashSt := lipgloss.NewStyle().Background(yankFlashBg).Reverse(mono).Foreground(t.Ink)
 	matchSt := lipgloss.NewStyle().Background(t.Warning).Reverse(mono).Foreground(t.On(t.Warning))
 	linkSt := lipgloss.NewStyle().Foreground(t.Accent).Underline(true).Bold(true)
 	curSt := lipgloss.NewStyle().Background(primaryColor).Reverse(mono).Foreground(t.On(primaryColor))

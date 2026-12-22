@@ -292,7 +292,7 @@ func TestSettingsToggleCycleAndReset(t *testing.T) {
 	m = focusKey(t, m, "dark_theme")
 	before, was := theme.Current.ID, focused(m).Value
 	m = keys(t, m, "l")
-	if theme.Current.ID == before || !strings.Contains(savedConfig(t), "dark_theme: "+focused(m).Value) {
+	if theme.Current.ID == before || savedTheme(t, true) != focused(m).Value {
 		t.Fatalf("theme did not change live: %s → %s", before, theme.Current.ID)
 	}
 	m = keys(t, m, "u")

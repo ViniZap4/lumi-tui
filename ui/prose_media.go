@@ -23,8 +23,7 @@ import (
 // look scattered, so the alignment is told, not drawn (a drawn image
 // still takes its place, SPEC-LFM §3.14). loading: the image is being
 // drawn in the background (imageasync.go).
-func mediaChip(e image.Embed, width int, loading bool) string {
-	p := palette()
+func mediaChip(p *prosePalette, e image.Embed, width int, loading bool) string {
 	icon := embedIcon(e.Kind, p.ascii)
 	meta := []string{mediaKindWord(e.Kind)}
 	if s := embedSizeText(e.Size); s != "" {

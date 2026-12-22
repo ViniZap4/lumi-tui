@@ -46,6 +46,7 @@ type proseOpts struct {
 	// links draws the kind icon of internal link targets (SPEC-CORES-TIPOS
 	// §8; nil: none).
 	links *linkIconer
+	pal   *prosePalette // nil: the look in use
 }
 
 type mdr struct {
@@ -91,7 +92,11 @@ func gapBefore(prev, next rblock) int {
 
 // renderMarkdown renders md at width; first/last are its outer blocks.
 func renderMarkdown(md string, width int, opts proseOpts) (string, rblock, rblock) {
-	r := &mdr{src: []byte(md), pal: palette(), opts: opts}
+	pal := opts.pal
+	if pal == nil {
+		pal = palette()
+	}
+	r := &mdr{src: []byte(md), pal: pal, opts: opts}
 	r.gl = r.pal.g()
 	doc := parseMD(r.src)
 	blocks := r.blocks(doc, width, pstyle{}, false)
@@ -242,7 +247,7 @@ func (r *mdr) quote(n *gast.Blockquote, width int, base pstyle) rblock {
 // callout draws `> [!kind]± title` + body lines (already rendered at
 // width-2).
 func (r *mdr) callout(kind, fold, title string, body []string, width int, base pstyle) rblock {
-	icon, _, col := calloutKind(strings.ToLower(kind))
+	icon, _, col := calloutKind(r.pal, strings.ToLower(kind))
 	if strings.TrimSpace(title) == "" {
 		k := strings.ToLower(kind)
 		title = strings.ToUpper(k[:1]) + k[1:]
@@ -508,7 +513,7 @@ func (r *mdr) inlines(n gast.Node, st pstyle, s *inlineState) []prun {
 			ls := st.merge(r.pal.link)
 			inner := r.inlines(c, ls, s)
 			if s.drop == 0 && !imageOnly(c) {
-				out = append(out, r.opts.links.icon(false, string(c.Destination), st)...)
+				out = append(out, r.opts.links.icon(r.pal, false, string(c.Destination), st)...)
 			}
 			out = append(out, inner...)
 			if t := r.linkTarget(string(c.Destination), runsText(inner)); t != "" && s.drop == 0 {
@@ -535,7 +540,7 @@ func (r *mdr) inlines(n gast.Node, st pstyle, s *inlineState) []prun {
 				continue
 			}
 			if s.drop == 0 {
-				out = append(out, r.opts.links.icon(true, c.target+"#"+c.heading, st)...)
+				out = append(out, r.opts.links.icon(r.pal, true, c.target+"#"+c.heading, st)...)
 			}
 			add(c.display(), st.merge(r.pal.link))
 		case *tagNode:

@@ -419,9 +419,7 @@ func (m Model) renderCenterRow(item Item, innerWidth int, selected, dup bool) st
 	switch {
 	case selected && m.pane != PaneList:
 		// Another pane has focus: keep the selection visible but quiet.
-		return lipgloss.NewStyle().
-			Foreground(theme.Current.Text).
-			Background(theme.Current.SelectedBg).Reverse(mono).
+		return selStyle().
 			Width(innerWidth + 1).
 			Render(row)
 	case selected:

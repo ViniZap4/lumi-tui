@@ -1033,7 +1033,7 @@ func (m Model) renderCalWeek(cv *calView, w, h int) []string {
 				continue
 			}
 			if d == cur && hour == cv.hour {
-				cell = lipgloss.NewStyle().Background(t.SelectedBg).Reverse(mono).Foreground(t.Text).Render(cell)
+				cell = selStyle().Render(cell)
 			} else {
 				cell = st.Render(cell)
 			}
@@ -1104,7 +1104,7 @@ func (m Model) renderCalDay(cv *calView, w, h int) []string {
 		if !any {
 			line := ls.Render(label) + dim.Render("·")
 			if hr == cv.hour {
-				line = ls.Render(label) + lipgloss.NewStyle().Background(t.SelectedBg).Reverse(mono).Render(padRight(" ", w-7))
+				line = ls.Render(label) + selStyle().Render(padRight(" ", w-7))
 			}
 			out = append(out, line)
 		}

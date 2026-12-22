@@ -623,7 +623,7 @@ func TestEscapeSequenceSettingAndFlushOnExit(t *testing.T) {
 
 func TestExpandImagesReplacesPlaceholders(t *testing.T) {
 	imageRenders.Store("/x/cat.png@38x0", []string{"IMG-ROW-1", "IMG-ROW-2"})
-	out := expandImages([]string{"before", "  \x1b[1mLUMIIMG0X\x1b[0m", "after"}, []mediaBlock{{path: "/x/cat.png"}}, 40)
+	out := expandImages(palette(), []string{"before", "  \x1b[1mLUMIIMG0X\x1b[0m", "after"}, []mediaBlock{{path: "/x/cat.png"}}, 40)
 	if strings.Join(out, "|") != "before|  IMG-ROW-1|  IMG-ROW-2|after" {
 		t.Fatalf("%q", out)
 	}

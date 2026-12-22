@@ -26,6 +26,10 @@ type Theme struct {
 	OverlayBg  lipgloss.Color
 	Text       lipgloss.Color
 	TextDim    lipgloss.Color
+	// Ink is Text for what sits on a painted band (SelectedBg and the
+	// tints). It stays set when Text is left to the terminal's own
+	// foreground, which only suits the terminal's own background.
+	Ink lipgloss.Color
 	// Ink4 is the faintest text, 2.2:1 on the page (§5.2); Separator and
 	// Border are for lines only.
 	Ink4      lipgloss.Color

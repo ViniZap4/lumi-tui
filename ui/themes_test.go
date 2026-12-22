@@ -11,6 +11,7 @@ import (
 
 	"github.com/muesli/termenv"
 	"github.com/vinizap/lumi/tui-client/config"
+	"github.com/vinizap/lumi/tui-client/filesystem"
 	"github.com/vinizap/lumi/tui-client/i18n"
 	"github.com/vinizap/lumi/tui-client/theme"
 )
@@ -47,6 +48,22 @@ func themesChanged(t *testing.T, m Model) Model {
 	}
 	nx, _ := m.Update(ThemesChangedMsg{})
 	return nx.(Model)
+}
+
+// savedTheme is the theme row of settings.yaml ("" when there is none).
+func savedTheme(t *testing.T, dark bool) string {
+	t.Helper()
+	b, _ := os.ReadFile(config.SettingsPath())
+	key := "  appearance.theme-light: "
+	if dark {
+		key = "  appearance.theme-dark: "
+	}
+	for _, l := range strings.Split(string(b), "\n") {
+		if v, ok := strings.CutPrefix(l, key); ok {
+			return strings.Trim(v, `"`)
+		}
+	}
+	return ""
 }
 
 func entryIDs(es []paletteEntry) string {
@@ -95,7 +112,7 @@ func TestThemeScopeListsFilesAndFilters(t *testing.T) {
 	}
 	nx, _ := m.barApplyTheme("pitanga")
 	m = nx.(Model)
-	if theme.Current.ID != "pitanga" || !strings.Contains(savedConfig(t), "dark_theme: pitanga") || m.statusMsg != "Tema escuro: Pitanga" {
+	if theme.Current.ID != "pitanga" || savedTheme(t, true) != "pitanga" || m.statusMsg != "Tema escuro: Pitanga" {
 		t.Errorf("draws %s, says %q", theme.Current.ID, m.statusMsg)
 	}
 	nx, _ = m.barApplyTheme("lumi-dia")
@@ -111,7 +128,9 @@ func TestThemeRowOfAMissingTheme(t *testing.T) {
 	nx, _ := m.barApplyTheme("dracula")
 	m = nx.(Model)
 	cfg := config.Load()
-	cfg.DarkTheme = "sumiu"
+	if err := cfg.PickTheme(true, "sumiu"); err != nil {
+		t.Fatal(err)
+	}
 	if err := cfg.Save(); err != nil {
 		t.Fatal(err)
 	}
@@ -127,7 +146,7 @@ func TestThemeRowOfAMissingTheme(t *testing.T) {
 			t.Errorf("missing %q in\n%s", want, v)
 		}
 	}
-	if !strings.Contains(savedConfig(t), "dark_theme: sumiu") {
+	if savedTheme(t, true) != "sumiu" {
 		t.Error("the setting was rewritten")
 	}
 	m = keys(t, m, "l")
@@ -161,47 +180,240 @@ func TestThemeFileEditedWhileOpen(t *testing.T) {
 	}
 }
 
-var sgrRun = regexp.MustCompile(`\x1b\[([0-9;]*)m([^\x1b]*)`)
+// Through the interface: other settings write no theme, a pick does even
+// when it is the default, and a reset forgets the choice, undo included.
+func TestThemeIsSavedOnlyWhenChosen(t *testing.T) {
+	m := settingsAt(t, 100, 30)
+	def := config.Defaults().DarkTheme
+	m = focusKey(t, m, "zen")
+	m = keys(t, m, "l")
+	if !strings.Contains(savedConfig(t), "zen: true") || savedTheme(t, true) != "" || savedTheme(t, false) != "" {
+		t.Fatal("zen wrote a theme")
+	}
+	nx, _ := m.barApplyTheme(def)
+	m = nx.(Model)
+	if savedTheme(t, true) != def || savedTheme(t, false) != "" {
+		t.Fatalf("picking the default saved %q", savedTheme(t, true))
+	}
+	m = focusKey(t, m, "dark_theme")
+	m = keys(t, m, "R", "y")
+	if savedTheme(t, true) != "" || focused(m).Value != def {
+		t.Fatalf("the reset left %q", savedTheme(t, true))
+	}
+	m = keys(t, m, "u")
+	if savedTheme(t, true) != def {
+		t.Error("u brings the choice back")
+	}
+	m = keys(t, m, "ctrl+r")
+	if savedTheme(t, true) != "" {
+		t.Error("ctrl+r resets again")
+	}
+	m = keys(t, m, "l")
+	if v := savedTheme(t, true); v == "" || v != focused(m).Value {
+		t.Errorf("l saved %q", v)
+	}
+	m = keys(t, m, "u")
+	if savedTheme(t, true) != "" || focused(m).Value != def {
+		t.Error("undoing the first pick is having no choice again")
+	}
+}
 
-// On 16 colours no text sits on its own colour, in any built-in theme, on
-// the settings, the bar and the explorer.
-func TestSixteenColoursNeverHideText(t *testing.T) {
+// A file whose name cannot be stored never gets into the settings, so the
+// next change still saves.
+func TestThemeWithControlCharactersNeverBlocksTheSettings(t *testing.T) {
+	m := settingsAt(t, 100, 30)
+	const id = "mau\x1b[31m"
+	putTheme(t, "mau.yaml", "name: "+id+"\nis_dark: true\nprimary: #ff7a6b\n")
+	m = themesChanged(t, m)
+	for _, in := range theme.List() {
+		if in.File != "" {
+			t.Errorf("listed: %q", in.ID)
+		}
+	}
+	nx, _ := m.barApplyTheme(id)
+	m = nx.(Model)
+	if strings.Contains(m.statusMsg, "\x1b") {
+		t.Errorf("%q", m.statusMsg)
+	}
+	if _, err := m.applyConfigChange("dark_theme", id); err == nil {
+		t.Error("an id the settings reject was accepted")
+	}
+	m = focusKey(t, m, "mouse")
+	was := focused(m).Value
+	m = keys(t, m, "l")
+	if focused(m).Value == was || m.set.flashErr {
+		t.Fatalf("mouse %s, %q", focused(m).Value, m.set.flash)
+	}
+	c := config.Load()
+	if c.Mouse == (was == "on") || c.DarkTheme != config.Defaults().DarkTheme {
+		t.Errorf("after a restart: mouse %v, theme %q", c.Mouse, c.DarkTheme)
+	}
+}
+
+var reSGR = regexp.MustCompile(`\x1b\[([0-9;]*)m([^\x1b]*)`)
+
+// badText is the first text that sits on its own colour, or on a painted
+// band without a colour of its own: the terminal's foreground only suits
+// the terminal's background.
+func badText(v string) string {
+	fg, bg, rev := "", "", false
+	for _, r := range reSGR.FindAllStringSubmatch(v, -1) {
+		ps := strings.Split(r[1], ";")
+		for i := 0; i < len(ps); i++ {
+			n, _ := strconv.Atoi(ps[i])
+			switch {
+			case n == 0:
+				fg, bg, rev = "", "", false
+			case n == 7:
+				rev = true
+			case n == 38 || n == 48:
+				end := i + 3 // 38;5;n
+				if i+1 < len(ps) && ps[i+1] == "2" {
+					end = i + 5
+				}
+				end = min(end, len(ps))
+				if c := strings.Join(ps[i+1:end], ";"); n == 38 {
+					fg = c
+				} else {
+					bg = c
+				}
+				i = end - 1
+			case n == 39:
+				fg = ""
+			case n == 49:
+				bg = ""
+			case n >= 30 && n <= 37:
+				fg = strconv.Itoa(n - 30)
+			case n >= 90 && n <= 97:
+				fg = strconv.Itoa(n - 82)
+			case n >= 40 && n <= 47:
+				bg = strconv.Itoa(n - 40)
+			case n >= 100 && n <= 107:
+				bg = strconv.Itoa(n - 92)
+			}
+		}
+		if bg != "" && fg == bg || bg != "" && fg == "" && !rev {
+			if strings.TrimSpace(r[2]) != "" {
+				return r[0]
+			}
+		}
+	}
+	return ""
+}
+
+func TestBadTextSeesAnUncolouredBand(t *testing.T) {
+	for v, bad := range map[string]bool{"\x1b[1;47mx\x1b[0m": true, "\x1b[30;47mx\x1b[0m": false, "\x1b[37;47mx": true, "\x1b[1;47m  \x1b[0mx": false,
+		"\x1b[48;2;1;2;3mx": true, "\x1b[38;2;9;9;9;48;2;1;2;3mx": false, "\x1b[7mx": false} {
+		if (badText(v) != "") != bad {
+			t.Errorf("%q: %v", v, !bad)
+		}
+	}
+}
+
+// Every painted band carries its own text colour, in 16 colours and in
+// truecolor, whatever the terminal's own background is.
+func TestPaintedRowsAlwaysHaveATextColour(t *testing.T) {
 	m := settingsAt(t, 120, 40)
 	m = focusKey(t, m, "zen")
-	for _, in := range theme.List() {
+	bar := barModel(t, 120, 40)
+	note := keys(t, codeNoteModel(t, termenv.ANSI, config.BackgroundAuto), "esc")
+	check := func(p termenv.Profile, bg string, in theme.Info) {
 		mode := "light"
 		if in.Dark {
 			mode = "dark"
 		}
-		for _, bg := range []string{config.BackgroundAuto, config.BackgroundTheme} {
-			withProfile(t, termenv.ANSI, bg)
-			theme.Resolve(mode, in.ID, in.ID)
-			ApplyTheme()
-			for name, v := range map[string]string{"settings": m.View(), "bar": keys(t, m, " ", " ").View(), "explorer": keys(t, m, "esc", "esc", "-").View()} {
-				for _, r := range sgrRun.FindAllStringSubmatch(v, -1) {
-					fg, back, reverse := -1, -1, false
-					for _, p := range strings.Split(r[1], ";") {
-						n, _ := strconv.Atoi(p)
-						switch {
-						case n == 7:
-							reverse = true
-						case n >= 30 && n <= 37:
-							fg = n - 30
-						case n >= 90 && n <= 97:
-							fg = n - 82
-						case n >= 40 && n <= 47:
-							back = n - 40
-						case n >= 100 && n <= 107:
-							back = n - 92
-						case n == 38 || n == 48:
-							t.Fatalf("%s, %s: more than 16 colours: %q", in.ID, name, r[0])
-						}
-					}
-					if fg >= 0 && fg == back && !reverse && strings.TrimSpace(r[2]) != "" {
-						t.Fatalf("%s, %s: %q is drawn on its own colour", in.ID, name, r[2])
-					}
+		withProfile(t, p, bg)
+		theme.Resolve(mode, in.ID, in.ID)
+		ApplyTheme()
+		tree := keys(t, m, "esc", "esc", "-")
+		quiet := tree
+		quiet.pane = PaneList + 1
+		for name, v := range map[string]string{"settings": m.View(), "bar": typeText(t, bar, "o").View(), "themes": typeText(t, bar, ":tema ").View(),
+			"text": barRunPreview(t, barRunSearch(t, typeText(t, bar, `"busca`))).View(), "explorer": tree.View(), "quiet explorer": quiet.View(),
+			"note": note.View(), "note selection": keys(t, note, "V", "j").View()} {
+			if bad := badText(v); bad != "" {
+				t.Fatalf("%s, %s, profile %d, background %s: %q", in.ID, name, p, bg, bad)
+			}
+			if p == termenv.ANSI && (strings.Contains(v, "[38;") || strings.Contains(v, ";48;")) {
+				t.Fatalf("%s, %s: more than 16 colours", in.ID, name)
+			}
+		}
+	}
+	// on 16 colours the catalogue comes down to one dark and one light
+	// look (theme.TestSixteenColours covers every theme's colours)
+	for _, id := range []string{"lumi-dia", "lumi-noite", "catppuccin-latte", "dracula"} {
+		in, _ := theme.Find(id)
+		for _, p := range []termenv.Profile{termenv.ANSI, termenv.TrueColor} {
+			check(p, config.BackgroundAuto, in)
+			check(p, config.BackgroundTheme, in)
+		}
+	}
+}
+
+// No band is painted by hand: selStyle and washed keep the text colour.
+func TestSelectedBandsUseTheSharedStyle(t *testing.T) {
+	files, _ := filepath.Glob("*.go")
+	for _, f := range files {
+		if strings.HasSuffix(f, "_test.go") || f == "styles.go" {
+			continue
+		}
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, l := range strings.Split(string(b), "\n") {
+			if strings.Contains(l, "SelectedBg)") && strings.Contains(l, "Background(") && !strings.Contains(l, "Foreground(onSelected(") && !strings.Contains(l, "Foreground(t.Ink)") {
+				t.Errorf("%s:%d: use selStyle()", f, i+1)
+			}
+		}
+	}
+}
+
+// The bar's preview renders in the background: swapping the theme meanwhile
+// is no race (run with -race), and the render keeps the look it began with.
+func TestPreviewRenderDoesNotRaceWithAThemeSwap(t *testing.T) {
+	m := settingsAt(t, 120, 30)
+	withProfile(t, termenv.TrueColor, config.BackgroundAuto)
+	dir := t.TempDir()
+	body := "---\nk: v\n---\n# T\n\n> [!tip] a\n> b\n\n```go\nfunc a() {}\n```\n\n```mermaid\ngraph TD\nA-->B\n```\n\n![[foto.png]]\n\n![[outra]]\n\n==m== `c` [l](outra.md)[^1]\n\n[^1]: n\n"
+	barWrite(t, filepath.Join(dir, "a.md"), body)
+	barWrite(t, filepath.Join(dir, "outra.md"), "# Outra\n\n- [ ] x\n")
+	m.rootDir = dir
+	m.width, m.height = 140, 40
+	m.openPalette("")
+	m = typeText(t, m, "/a.md")
+	m.prose.forget()
+	if m.barPreviewCmd() == nil {
+		t.Fatal("nothing to preview")
+	}
+	path := filepath.Join(dir, "a.md")
+	n, err := filesystem.ReadNote(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	alone := m
+	alone.prose, alone.trans = newProseCache(), newTransCache()
+	want := strings.Join(alone.renderNoteBody(n.Content, path, m.barGeometry(m.barParse()).pvW-2), "\n")
+	m.trans = newTransCache()
+	cmd := m.barPreviewCmd()
+	done := make(chan struct{})
+	go func() { cmd(); close(done) }()
+	ids := []string{"dracula", "nord", "gruvbox-dark"}
+	for i := 0; ; i++ {
+		theme.Resolve("dark", ids[i%len(ids)], "")
+		ApplyTheme()
+		select {
+		case <-done:
+			if len(m.trans.out) != 1 {
+				t.Fatalf("%d renders kept", len(m.trans.out))
+			}
+			for _, o := range m.trans.out {
+				if got := strings.Join(o.lines, "\n"); got != want {
+					t.Errorf("the look changed half way:\n%q\nwant\n%q", got, want)
 				}
 			}
+			return
+		default:
 		}
 	}
 }

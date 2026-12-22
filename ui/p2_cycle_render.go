@@ -491,7 +491,7 @@ func (v *p2View) cycRows(idx []int, c, w int, carried []p2Row) ([]string, int) {
 			cur = len(out)
 			line = on.Render(padRight(" > "+text, w-1))
 		case sel[r.Path]:
-			line = lipgloss.NewStyle().Background(t.SelectedBg).Reverse(mono).Foreground(t.Text).Render(padRight(line, w-1))
+			line = selStyle().Render(padRight(line, w-1))
 		case r.Category == "done" || r.Category == "canceled":
 			line = dim.Render(truncate(line, w-1))
 		default:

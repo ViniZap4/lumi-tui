@@ -141,7 +141,7 @@ func (m Model) ctxMenuBox() (string, rect) {
 		gap := w - runewidth.StringWidth(i18n.T(a.menu)) - runewidth.StringWidth(a.keys) - 2
 		l := " " + i18n.T(a.menu) + strings.Repeat(" ", gap) + lipgloss.NewStyle().Foreground(t.TextDim).Render(a.keys) + " "
 		if i == m.ctxMenu.cursor {
-			l = lipgloss.NewStyle().Background(t.SelectedBg).Reverse(mono).Foreground(t.Text).Bold(true).Render(stripAnsi(l))
+			l = selStyle().Bold(true).Render(stripAnsi(l))
 		}
 		lines = append(lines, l)
 	}

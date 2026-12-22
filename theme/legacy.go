@@ -91,6 +91,7 @@ func drawAsWritten(t *Theme, f *themes.File, raw map[string]string) {
 			*slots[k] = written(k, hex)
 		}
 	}
+	t.Ink = t.Text
 	for tone, slot := range toneSlot {
 		if _, ok := raw[slot]; ok {
 			t.tones[tone] = *slots[slot]

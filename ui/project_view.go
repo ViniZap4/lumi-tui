@@ -1819,7 +1819,7 @@ func (pv *projView) rowStyle(i int) (lipgloss.Style, bool) {
 	if pv.visual {
 		a, b := min(pv.vAnchor, c), max(pv.vAnchor, c)
 		if i >= a && i <= b {
-			return lipgloss.NewStyle().Background(t.SelectedBg).Reverse(mono).Foreground(t.Text).Bold(on), true
+			return selStyle().Bold(on), true
 		}
 	}
 	if on {

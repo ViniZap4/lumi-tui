@@ -15,6 +15,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/vinizap/lumi/tui-client/i18n"
 	"github.com/vinizap/lumi/tui-client/kindstyle"
+	"github.com/vinizap/lumi/tui-client/settings"
 )
 
 // Every test reads themes from a temporary home, never the real one.
@@ -393,5 +394,17 @@ func TestMessagesMatchSpec(t *testing.T) {
 	}
 	if s := ErrorText(Diag{Code: "bad_id", Value: "7"}); !strings.HasPrefix(s, "O id só") {
 		t.Error(s)
+	}
+}
+
+// With the registry's version 5 the defaults of the settings are the
+// catalogue's (SPEC-THEMES §8.0).
+func TestRegistryDefaultsAreTheCatalogues(t *testing.T) {
+	reg := settings.Default()
+	if reg.Version < 5 {
+		t.Skipf("registry version %d: the new defaults come with 5", reg.Version)
+	}
+	if d, l := reg.ByID["appearance.theme-dark"].Default, reg.ByID["appearance.theme-light"].Default; d != DefaultDark || l != DefaultLight {
+		t.Errorf("%v / %v, want %s / %s", d, l, DefaultDark, DefaultLight)
 	}
 }

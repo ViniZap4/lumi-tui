@@ -23,7 +23,7 @@ func build(r *themes.Theme) Theme {
 		ID: r.ID, IsDark: themes.Contrast(text, "#000000") > themes.Contrast(bg, "#000000"),
 		Primary: c("primary"), Secondary: c("secondary"), Accent: c("accent"), Muted: c("muted"),
 		Background: c("background"), SelectedBg: c("selected"), OverlayBg: c("overlay"),
-		Text: c("text"), TextDim: c("text-dim"), Ink4: lipgloss.Color(r.Ink4), Border: c("border"), Separator: c("separator"),
+		Text: c("text"), Ink: c("text"), TextDim: c("text-dim"), Ink4: lipgloss.Color(r.Ink4), Border: c("border"), Separator: c("separator"),
 		Error: c("error"), Success: c("success"), Warning: c("warning"), Info: c("info"),
 		FillBackground: r.Fill,
 		tones:          map[string]lipgloss.Color{},
@@ -67,14 +67,17 @@ next:
 // (docs/SPEC-CORES-TIPOS.md §2): ink, muted, primary, secondary, accent,
 // success, warning, danger, info, their `-strong` variants (callers add
 // bold) and the palette slots 1–6. Anything else is the text colour.
-func Tone(tone string) lipgloss.Color {
+func Tone(tone string) lipgloss.Color { return Current.Tone(tone) }
+
+// Tone is the same for a theme that is not the one in use.
+func (t *Theme) Tone(tone string) lipgloss.Color {
 	if tone == "muted" {
-		return Current.TextDim
+		return t.TextDim
 	}
-	if c, ok := Current.tones[tone]; ok {
+	if c, ok := t.tones[tone]; ok {
 		return c
 	}
-	return Current.Text
+	return t.Text
 }
 
 // On is the ink for text on a fill of colour c: the first of the page,
@@ -116,10 +119,10 @@ func (t Theme) ANSI16() Theme {
 		Primary: "4", Secondary: "5", Accent: "6", Success: "2", Warning: "3", Error: "1", Info: "12",
 		Muted: "8", TextDim: "8", Ink4: "8", Border: "8", Separator: "8",
 		LogoColors: [6]lipgloss.Color{"1", "2", "3", "4", "5", "6"},
-		Background: "15", OverlayBg: "15", Text: "0", SelectedBg: "7",
+		Background: "15", OverlayBg: "15", Text: "0", Ink: "0", SelectedBg: "7",
 	}
 	if t.IsDark {
-		o.Background, o.OverlayBg, o.Text, o.SelectedBg = "0", "0", "15", "8"
+		o.Background, o.OverlayBg, o.Text, o.Ink, o.SelectedBg = "0", "0", "15", "15", "8"
 	}
 	o.tones = map[string]lipgloss.Color{}
 	for tone, c := range map[string]lipgloss.Color{"primary": o.Primary, "secondary": o.Secondary, "accent": o.Accent,

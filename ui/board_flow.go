@@ -628,7 +628,7 @@ func (m Model) renderBoardPanel(p *notePane, b *kanban.Board, w, h int) []string
 			for k, s := range []string{truncateToVisualWidth(row, iw)} {
 				if i == pn.row && pn.focus && k == 0 {
 					cursor = len(lines)
-					s = lipgloss.NewStyle().Background(t.SelectedBg).Reverse(mono).Foreground(t.Text).Bold(true).Render(padRight(truncateToVisualWidth(stripAnsi(s), iw), iw))
+					s = selStyle().Bold(true).Render(padRight(truncateToVisualWidth(stripAnsi(s), iw), iw))
 				}
 				lines = append(lines, s)
 			}
@@ -788,7 +788,7 @@ func (m Model) renderFlowStep(p *notePane, b *kanban.Board, l *boardFlowLayout, 
 			y0 := len(lines)
 			slot := dim.Render(truncate("  "+pick(asciiOnly(), "-", "╌")+" "+i18n.T(i18n.QvEmptyStage), cw))
 			if focusStep && p.bcol == li {
-				slot = lipgloss.NewStyle().Background(t.SelectedBg).Reverse(mono).Foreground(onSelected(t.TextDim)).Render(padRight(stripAnsi(slot), cw))
+				slot = selStyle().Foreground(onSelected(t.TextDim)).Render(padRight(stripAnsi(slot), cw))
 				focus = len(spans)
 			}
 			lines = append(lines, slot)

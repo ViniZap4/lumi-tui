@@ -116,30 +116,215 @@ func TestNoFilesCreatedByPlainLoad(t *testing.T) {
 	}
 }
 
-// A theme is written even when it equals the default (SPEC-THEMES §8.0),
-// so a later default never moves a choice; the other rows are not.
-func TestThemeChoiceIsWrittenWhenItIsTheDefault(t *testing.T) {
+const (
+	darkRow  = "appearance.theme-dark"
+	lightRow = "appearance.theme-light"
+)
+
+func readFile(t *testing.T, p string) string {
+	t.Helper()
+	b, err := os.ReadFile(p)
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+// noThemes fails when either file holds a theme row.
+func noThemes(t *testing.T, d, when string) {
+	t.Helper()
+	if s := readFile(t, filepath.Join(d, "settings.yaml")); strings.Contains(s, "theme-dark") || strings.Contains(s, "theme-light") {
+		t.Errorf("%s: a theme in settings.yaml:\n%s", when, s)
+	}
+	for _, l := range strings.Split(readFile(t, filepath.Join(d, "config.yaml")), "\n") {
+		if strings.HasPrefix(l, "dark_theme:") || strings.HasPrefix(l, "light_theme:") {
+			t.Errorf("%s: config.yaml has %q", when, l)
+		}
+	}
+}
+
+func mustSave(t *testing.T, c *Config) {
+	t.Helper()
+	if err := c.Save(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The Mac app reads the same settings.yaml: another setting saved here must
+// not become a choice of theme there.
+func TestTogglingZenWritesNoTheme(t *testing.T) {
+	d := cfgDir(t)
+	for _, when := range []string{"first save", "after a restart", "again"} {
+		c := Load()
+		c.Zen = !c.Zen
+		mustSave(t, c)
+		noThemes(t, d, when)
+	}
+	if c := Load(); c.ThemeChosen(true) || c.ThemeChosen(false) || !c.Zen {
+		t.Errorf("%+v", c)
+	}
+	noThemes(t, d, "after a start")
+}
+
+func TestPickingTheDefaultThemeWritesIt(t *testing.T) {
 	d := cfgDir(t)
 	reg := settings.Default()
-	dark, light := reg.ByID["appearance.theme-dark"], reg.ByID["appearance.theme-light"]
-	oldDark, oldLight := dark.Default, light.Default
-	t.Cleanup(func() { dark.Default, light.Default = oldDark, oldLight })
-	if err := Load().Save(); err != nil {
+	dark := reg.ByID[darkRow]
+	old := dark.Default
+	t.Cleanup(func() { dark.Default = old })
+	c := Load()
+	if err := c.PickTheme(true, old.(string)); err != nil {
 		t.Fatal(err)
 	}
-	s, _ := os.ReadFile(filepath.Join(d, "settings.yaml"))
-	if !strings.Contains(string(s), "appearance.theme-dark: "+oldDark.(string)) || !strings.Contains(string(s), "appearance.theme-light: "+oldLight.(string)) {
-		t.Fatalf("the themes are not written:\n%s", s)
+	mustSave(t, c)
+	s := readFile(t, filepath.Join(d, "settings.yaml"))
+	if !strings.Contains(s, darkRow+": "+old.(string)) || strings.Contains(s, lightRow) {
+		t.Fatalf("one pick is one row:\n%s", s)
 	}
-	if strings.Contains(string(s), "general.mouse") {
-		t.Errorf("a default nobody chose was written:\n%s", s)
+	// a later default does not move it, another save does not lose it
+	dark.Default = "another-dark"
+	c = Load()
+	c.Zen = true
+	mustSave(t, c)
+	if c = Load(); c.DarkTheme != old || !c.ThemeChosen(true) || c.ThemeChosen(false) {
+		t.Errorf("the choice moved to %s", c.DarkTheme)
 	}
-	if err := os.Remove(filepath.Join(d, "config.yaml")); err != nil {
+}
+
+func TestResettingAThemeRemovesItEverywhere(t *testing.T) {
+	d := cfgDir(t)
+	if err := os.WriteFile(filepath.Join(d, "config.yaml"), []byte("light_theme: catppuccin-latte\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	dark.Default, light.Default = "another-dark", "another-light"
-	if c := Load(); c.DarkTheme != oldDark || c.LightTheme != oldLight {
-		t.Errorf("a new default moved the choice: %s %s", c.DarkTheme, c.LightTheme)
+	c := Load()
+	if err := c.PickTheme(true, "dracula"); err != nil {
+		t.Fatal(err)
+	}
+	mustSave(t, c)
+	if c = Load(); c.DarkTheme != "dracula" || c.LightTheme != "catppuccin-latte" {
+		t.Fatalf("%s %s", c.DarkTheme, c.LightTheme)
+	}
+	c.ResetTheme(true)
+	c.ResetTheme(false)
+	mustSave(t, c)
+	noThemes(t, d, "after the reset")
+	if c = Load(); c.DarkTheme != Defaults().DarkTheme || c.LightTheme != Defaults().LightTheme || c.ThemeChosen(true) || c.ThemeChosen(false) {
+		t.Errorf("%s %s", c.DarkTheme, c.LightTheme)
+	}
+}
+
+// A row the Mac app removed stays removed: no save and no start here puts
+// it back, whether lumi was open at the time or not.
+func TestThemeRemovedByTheMacStaysRemoved(t *testing.T) {
+	d := cfgDir(t)
+	p := filepath.Join(d, "settings.yaml")
+	remove := func() {
+		var keep []string
+		for _, l := range strings.Split(readFile(t, p), "\n") {
+			if !strings.Contains(l, darkRow) {
+				keep = append(keep, l)
+			}
+		}
+		if err := os.WriteFile(p, []byte(strings.Join(keep, "\n")), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, open := range []bool{true, false} {
+		c := Load()
+		if err := c.PickTheme(true, "dracula"); err != nil {
+			t.Fatal(err)
+		}
+		mustSave(t, c)
+		remove()
+		if !open {
+			c = Load()
+		}
+		c.Zen = !c.Zen
+		mustSave(t, c)
+		noThemes(t, d, "after the Mac removed it")
+		if c.DarkTheme != Defaults().DarkTheme || Load().DarkTheme != Defaults().DarkTheme {
+			t.Errorf("open %v: still %s", open, c.DarkTheme)
+		}
+	}
+}
+
+// A line already in config.yaml is a choice and stays, the old default
+// too; it is used here and not copied to the shared file.
+func TestThemeLinesInConfigYamlStayAndAreNotShared(t *testing.T) {
+	d := cfgDir(t)
+	if err := os.WriteFile(filepath.Join(d, "config.yaml"), []byte("dark_theme: tokyo-night\nlight_theme: gruvbox-light\nmouse: false\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		c := Load()
+		if c.DarkTheme != "tokyo-night" || c.LightTheme != "gruvbox-light" || c.Mouse || !c.ThemeChosen(true) {
+			t.Fatalf("%+v", c)
+		}
+		if s := readFile(t, filepath.Join(d, "settings.yaml")); strings.Contains(s, "theme-dark") || !strings.Contains(s, "general.mouse: false") {
+			t.Fatalf("settings.yaml:\n%s", s)
+		}
+		c.Zen = !c.Zen
+		mustSave(t, c)
+		if s := readFile(t, filepath.Join(d, "config.yaml")); !strings.Contains(s, "\ndark_theme: tokyo-night\nlight_theme: gruvbox-light\n") {
+			t.Fatalf("the lines are gone:\n%s", s)
+		}
+	}
+	// a row in the shared file takes over
+	c := Load()
+	if err := c.PickTheme(true, "nord"); err != nil {
+		t.Fatal(err)
+	}
+	mustSave(t, c)
+	if s := readFile(t, filepath.Join(d, "config.yaml")); strings.Contains(s, "\ndark_theme:") || !strings.Contains(s, "\nlight_theme: gruvbox-light\n") {
+		t.Errorf("config.yaml:\n%s", s)
+	}
+	if c = Load(); c.DarkTheme != "nord" || c.LightTheme != "gruvbox-light" {
+		t.Errorf("%s %s", c.DarkTheme, c.LightTheme)
+	}
+}
+
+// An id settings.yaml cannot hold is refused, and one that got into
+// config.yaml neither stops the other settings from being saved nor stays.
+func TestThemeIDWithControlCharactersNeverBlocksSaving(t *testing.T) {
+	d := cfgDir(t)
+	c := Load()
+	for _, id := range []string{"a\x1b[31m", "x\x7f", ""} {
+		if err := c.PickTheme(true, id); err == nil || c.DarkTheme != Defaults().DarkTheme {
+			t.Errorf("%q was accepted", id)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(d, "config.yaml"), []byte("dark_theme: a\x1b[31m\nescape_timeout_ms: 400\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	c = Load()
+	if c.DarkTheme != Defaults().DarkTheme {
+		t.Errorf("uses %q", c.DarkTheme)
+	}
+	c.Mouse = false
+	c.BooksDir = "bad\x01dir" // any other value the file refuses
+	mustSave(t, c)
+	if c = Load(); c.Mouse || c.EscapeTimeoutMs != 400 || strings.Contains(c.BooksDir, "\x01") {
+		t.Errorf("mouse %v, timeout %d, dir %q", c.Mouse, c.EscapeTimeoutMs, c.BooksDir)
+	}
+	if s := readFile(t, filepath.Join(d, "settings.yaml")); !strings.Contains(s, "general.mouse: false") || strings.Contains(s, "\x1b") {
+		t.Errorf("settings.yaml:\n%s", s)
+	}
+}
+
+// With a settings.yaml that cannot be written over, a pick goes to
+// config.yaml instead of getting lost.
+func TestPickedThemeSurvivesAnUnreadableSettingsFile(t *testing.T) {
+	d := cfgDir(t)
+	if err := os.WriteFile(filepath.Join(d, "settings.yaml"), []byte("version: 9\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c := Load()
+	if err := c.PickTheme(true, "nord"); err != nil {
+		t.Fatal(err)
+	}
+	mustSave(t, c)
+	if c = Load(); c.DarkTheme != "nord" {
+		t.Errorf("lost: %s", c.DarkTheme)
 	}
 }
 

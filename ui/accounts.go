@@ -1165,7 +1165,7 @@ func (m Model) accountsCard() card {
 			line = "      " + mark + glyph + " " + padVisual(text.Render(truncate(r.book.Name, 26)), 27) + where
 		}
 		if on {
-			line = lipgloss.NewStyle().Background(t.SelectedBg).Reverse(mono).Render(padVisual(line, w))
+			line = selStyle().Render(padVisual(line, w))
 		}
 		c.hitLine(w, fmt.Sprintf("#row:%d", i))
 		c.line(line)

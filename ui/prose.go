@@ -28,6 +28,12 @@ import (
 // on its own, so an edit re-renders only the segment it touched and a
 // resize renders the segments in parallel. Shared by Model copies.
 type proseCache struct {
+	*proseStore
+	// pal is the look to render with; nil: the one in use.
+	pal *prosePalette
+}
+
+type proseStore struct {
 	mu    sync.Mutex
 	out   map[uint64]string
 	order []uint64
@@ -48,7 +54,24 @@ const (
 )
 
 func newProseCache() *proseCache {
-	return &proseCache{out: map[uint64]string{}, segs: map[uint64]segOut{}}
+	return &proseCache{proseStore: &proseStore{out: map[uint64]string{}, segs: map[uint64]segOut{}}}
+}
+
+// palette is the look c renders with.
+func (c *proseCache) palette() *prosePalette {
+	if c != nil && c.pal != nil {
+		return c.pal
+	}
+	return palette()
+}
+
+// snapshot is c fixed to the look in use now, sharing its renders: what a
+// background render takes, so that a theme swap never races with it.
+func (c *proseCache) snapshot() *proseCache {
+	if c == nil {
+		c = newProseCache()
+	}
+	return &proseCache{proseStore: c.proseStore, pal: c.palette()}
 }
 
 // proseLook names what changes a render besides the text and width:
@@ -57,9 +80,9 @@ func proseLook() string {
 	return fmt.Sprintf("%s/%v/%v/%d/%v", theme.Current.Key(), paintBg, mono, colorProfile(), asciiOnly())
 }
 
-func proseKey(tag string, width int, md string) uint64 {
+func proseKey(look, tag string, width int, md string) uint64 {
 	h := fnv.New64a()
-	h.Write([]byte(proseLook()))
+	h.Write([]byte(look))
 	h.Write([]byte{0})
 	h.Write([]byte(tag))
 	h.Write([]byte{0, byte(width), byte(width >> 8), 0})
@@ -78,7 +101,7 @@ func (c *proseCache) renderL(md string, width int, lk *linkIconer) string {
 	if c == nil {
 		return renderProseL(nil, md, width, lk)
 	}
-	key := proseKey("doc"+lk.cacheKey(), width, md)
+	key := proseKey(c.palette().look, "doc"+lk.cacheKey(), width, md)
 	c.mu.Lock()
 	s, ok := c.out[key]
 	c.mu.Unlock()
@@ -113,7 +136,7 @@ func (c *proseCache) segment(tag, key string, width int, draw func() segOut) seg
 	if c == nil {
 		return draw()
 	}
-	k := proseKey(tag, width, key)
+	k := proseKey(c.palette().look, tag, width, key)
 	c.mu.Lock()
 	s, ok := c.segs[k]
 	c.mu.Unlock()
@@ -297,9 +320,8 @@ func replaceFootRefs(s string, defs map[string]string, ids map[string]int) strin
 
 // calloutKind maps a callout type (LFM §3.6: 11 kinds, 16 aliases,
 // anything else is a note) to (icon, canonical kind, colour).
-func calloutKind(kind string) (string, string, lipgloss.Color) {
-	t := theme.Current
-	ascii := asciiOnly()
+func calloutKind(p *prosePalette, kind string) (string, string, lipgloss.Color) {
+	t, ascii := &p.theme, p.ascii
 	pick := func(u, a string) string {
 		if ascii {
 			return a
@@ -316,7 +338,7 @@ func calloutKind(kind string) (string, string, lipgloss.Color) {
 	case "tip", "hint", "important":
 		return pick("✦", "*"), "tip", t.Accent
 	case "success", "check", "done":
-		return pick("✓", "v"), "success", t.Primary
+		return pick("✓", "v"), "success", t.Success
 	case "question", "help", "faq":
 		return "?", "question", t.Secondary
 	case "warning", "caution", "attention":
@@ -356,8 +378,7 @@ func splitFrontmatter(md string) (yaml, body string, ok bool) {
 
 // renderFrontmatter draws the properties as a quiet list: dim keys,
 // values in ink, YAML lists joined with commas.
-func renderFrontmatter(yaml string, width int) string {
-	p := palette()
+func renderFrontmatter(p *prosePalette, yaml string, width int) string {
 	type prop struct{ k, v string }
 	var props []prop
 	for _, l := range strings.Split(yaml, "\n") {
@@ -410,11 +431,12 @@ func renderProse(c *proseCache, md string, width int) string { return renderPros
 
 // renderProseL is renderProse with internal link kind icons (lk nil: none).
 func renderProseL(c *proseCache, md string, width int, lk *linkIconer) string {
+	pal := c.palette()
 	lkey := lk.cacheKey()
 	md = strings.ReplaceAll(strings.TrimPrefix(md, "\ufeff"), "\r\n", "\n")
 	front := ""
 	if y, body, ok := splitFrontmatter(md); ok {
-		front, md = renderFrontmatter(y, width), body
+		front, md = renderFrontmatter(pal, y, width), body
 	}
 	md, marks := prepTaskStatuses(md)
 	segs, defs := splitProse(hideBlockIDs(md))
@@ -442,7 +464,7 @@ func renderProseL(c *proseCache, md string, width int, lk *linkIconer) string {
 		if i == len(segs) {
 			if len(notes) > 0 {
 				key := strings.Join(notes, "\x00")
-				out[i] = c.segment("notes", key, width, func() segOut { return renderNotes(notes, width) })
+				out[i] = c.segment("notes", key, width, func() segOut { return renderNotes(pal, notes, width) })
 			}
 			return
 		}
@@ -450,23 +472,23 @@ func renderProseL(c *proseCache, md string, width int, lk *linkIconer) string {
 		switch {
 		case sg.mermaid:
 			out[i] = c.segment("mermaid", sg.body, width, func() segOut {
-				return segOut{s: renderMermaid(sg.body, width), first: rblock{kind: bkCode}, last: rblock{kind: bkCode}}
+				return segOut{s: renderMermaid(&pal.theme, sg.body, width), first: rblock{kind: bkCode}, last: rblock{kind: bkCode}}
 			})
 		case sg.callout == "":
 			if strings.TrimSpace(body) != "" {
 				out[i] = c.segment("md"+lkey, body, width, func() segOut {
-					s, f, l := renderMarkdown(body, width, proseOpts{links: lk})
+					s, f, l := renderMarkdown(body, width, proseOpts{links: lk, pal: pal})
 					return segOut{s, f, l}
 				})
 			}
 		default:
 			key := sg.callout + "\x00" + sg.fold + "\x00" + titles[i] + "\x00" + body
 			out[i] = c.segment("callout"+lkey, key, width, func() segOut {
-				r := &mdr{pal: palette()}
+				r := &mdr{pal: pal}
 				r.gl = r.pal.g()
 				var inner []string
 				if strings.TrimSpace(body) != "" {
-					s, _, _ := renderMarkdown(body, width-2, proseOpts{links: lk})
+					s, _, _ := renderMarkdown(body, width-2, proseOpts{links: lk, pal: pal})
 					inner = strings.Split(s, "\n")
 				}
 				b := r.callout(sg.callout, sg.fold, titles[i], inner, width, pstyle{})
@@ -496,8 +518,8 @@ func renderProseL(c *proseCache, md string, width int, lk *linkIconer) string {
 
 // renderNotes draws the footnotes: a short rule, then each note with its
 // number hanging in the margin.
-func renderNotes(notes []string, width int) segOut {
-	r := &mdr{pal: palette()}
+func renderNotes(pal *prosePalette, notes []string, width int) segOut {
+	r := &mdr{pal: pal}
 	r.gl = r.pal.g()
 	out := []string{r.pal.h2Rule.render(strings.Repeat(r.gl.hr, min(width, 24)))}
 	mw := strW(superscript(len(notes)))
@@ -514,7 +536,7 @@ func renderNotes(notes []string, width int) segOut {
 // same prose system and returns it as plain, single-spaced text.
 func (c *proseCache) inline(md string) string {
 	s := c.segment("inline", md, 400, func() segOut {
-		s, _, _ := renderMarkdown(md, 400, proseOpts{noTargets: true})
+		s, _, _ := renderMarkdown(md, 400, proseOpts{noTargets: true, pal: c.palette()})
 		return segOut{s: s}
 	})
 	return strings.Join(strings.Fields(stripAnsi(s.s)), " ")

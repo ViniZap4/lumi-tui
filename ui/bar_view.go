@@ -224,7 +224,7 @@ func (m Model) barRow(e paletteEntry, w, tagW int, selected bool) string {
 		line = truncate(stripAnsi(left), w)
 	}
 	if selected {
-		line = lipgloss.NewStyle().Background(t.SelectedBg).Reverse(mono).Foreground(t.Text).Bold(true).Render(padRight(stripAnsi(line), w))
+		line = selStyle().Bold(true).Render(padRight(stripAnsi(line), w))
 	}
 	return line
 }
@@ -238,7 +238,7 @@ func (m Model) barHitRow(e paletteEntry, w int, selected bool) string {
 	rest := max(4, w-hw)
 	text, rs := windowRunes(e.text, e.ranges, rest)
 	if selected {
-		return lipgloss.NewStyle().Background(t.SelectedBg).Reverse(mono).Foreground(t.Text).Bold(true).
+		return selStyle().Bold(true).
 			Render(padRight(truncate(head+"  "+text, w), w))
 	}
 	base := lipgloss.NewStyle().Foreground(t.Text)
@@ -345,8 +345,8 @@ func (m Model) barHitPreview(e paletteEntry, w, h int) []string {
 		text, rs = windowRunes(strings.ReplaceAll(text, "\t", "  "), rs, tw)
 		num := fmt.Sprintf("%*d", gw, i+1)
 		if i+1 == e.line {
-			band := lipgloss.NewStyle().Background(t.SelectedBg).Foreground(t.Text)
-			mark := lipgloss.NewStyle().Background(t.SelectedBg).Foreground(t.Warning).Bold(true).Reverse(mono)
+			band := lipgloss.NewStyle().Background(t.SelectedBg).Foreground(t.Ink)
+			mark := lipgloss.NewStyle().Background(t.SelectedBg).Foreground(onSelected(t.Warning)).Bold(true).Reverse(mono)
 			body := markRunes(text, rs, band, mark) + band.Render(strings.Repeat(" ", max(0, tw-lipgloss.Width(text))))
 			out = append(out, lipgloss.NewStyle().Foreground(t.Accent).Render("▶")+dim.Render(num)+" "+body)
 			continue

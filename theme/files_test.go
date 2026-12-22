@@ -130,7 +130,7 @@ func TestHostileFilesDoNotStopTheStart(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("reading the folder hangs")
 	}
-	want := map[string]string{"binary.yaml": "not_text", "broken.yaml": "syntax", "css.yaml": "bad_color", "esc.yaml": "",
+	want := map[string]string{"binary.yaml": "not_text", "broken.yaml": "syntax", "css.yaml": "bad_color", "esc.yaml": "bad_name",
 		"huge.yaml": "too_large", "loop.yaml": "unreadable", "ok.yaml": "", "zero.yaml": "unreadable"}
 	for _, f := range Files() {
 		code, known := want[f.File]
@@ -327,4 +327,40 @@ func TestExportRoundTrips(t *testing.T) {
 	if _, ok := Export("nope"); ok {
 		t.Error("exports a theme that is not there")
 	}
+}
+
+// A folder on a mount that stopped answering stalls the reload only: the
+// interface keeps drawing and listing themes.
+func TestStalledFolderDoesNotFreezeTheInterface(t *testing.T) {
+	home(t)
+	put(t, "p.yaml", file("P", "#ff7a6b"))
+	Resolve("dark", "p", "")
+	entered, release := make(chan struct{}), make(chan struct{})
+	list = func(dir string) ([]listed, string) {
+		close(entered)
+		<-release
+		return listFolder(dir)
+	}
+	refreshed := make(chan bool)
+	go func() { refreshed <- Refresh() }()
+	<-entered
+	drawn := make(chan string)
+	go func() {
+		List()
+		Files()
+		drawn <- Resolve("dark", "p", "").ID
+	}()
+	select {
+	case id := <-drawn:
+		if id != "p" {
+			t.Error(id)
+		}
+	case <-time.After(10 * time.Second):
+		t.Error("the interface waits for the folder")
+	}
+	close(release)
+	if <-refreshed {
+		t.Error("nothing changed")
+	}
+	list = listFolder
 }

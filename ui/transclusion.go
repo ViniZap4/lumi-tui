@@ -15,7 +15,6 @@ import (
 	"github.com/vinizap/lumi/tui-client/filesystem"
 	"github.com/vinizap/lumi/tui-client/i18n"
 	"github.com/vinizap/lumi/tui-client/image"
-	"github.com/vinizap/lumi/tui-client/theme"
 	"github.com/vinizap/lumi/tui-client/transclude"
 	"github.com/vinizap/lumi/tui-client/vim"
 )
@@ -249,7 +248,7 @@ func transLabel(note, sub, from string) string {
 // embed renders one transclusion: the header and the gutter'd fragment,
 // or its chip.
 func (tr *transcluder) embed(c *proseCache, e image.Embed, line, from string, width int) []string {
-	t := theme.Current
+	t := &c.palette().theme
 	note, sub := transclude.SplitTarget(e.Src)
 	label := transLabel(note, sub, from)
 	chip := func(s string, col lipgloss.Color) []string {
@@ -354,7 +353,7 @@ func (m Model) renderNoteBody(body, path string, width int) []string {
 		return strings.Split(m.prose.render(body, width), "\n")
 	}
 	h := fnv.New64a()
-	fmt.Fprintf(h, "%s\x00%s\x00%d\x00%s", theme.Current.Key(), path, width, body)
+	fmt.Fprintf(h, "%s\x00%s\x00%d\x00%s", m.prose.palette().look, path, width, body)
 	key := h.Sum64()
 	c := m.trans
 	if c != nil {

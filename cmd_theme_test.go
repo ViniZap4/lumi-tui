@@ -44,7 +44,8 @@ func runTheme(args ...string) (int, string, string) {
 
 func TestThemeCheck(t *testing.T) {
 	themeHome(t, map[string]string{"ok.yaml": cmdPitanga, "bad.yaml": strings.Replace(cmdPitanga, "#ff7a6b", "salmon", 1),
-		"old.yaml": "name: \"Velho\x1b[31m\"\nis_dark: true\nbackground: #101010\ntext: #303030\n"})
+		"ctl.yaml": "name: \"Velho\x1b[31m\"\n",
+		"old.yaml": "name: Velho\nis_dark: true\nbackground: #101010\ntext: #303030\n"})
 	p := func(n string) string { return filepath.Join(theme.Dir(), n) }
 	if code, out, _ := runTheme("check", p("ok.yaml")); code != 0 || out != "ok.yaml: ok, tema “Pitanga” (ok)\n" {
 		t.Errorf("%d %q", code, out)
@@ -54,6 +55,9 @@ func TestThemeCheck(t *testing.T) {
 	}
 	code, out, _ := runTheme("check", p("old.yaml"))
 	if code != 0 || strings.Contains(out, "\x1b") || !strings.Contains(out, "formato antigo do terminal") || !strings.Contains(out, i18n.T(i18n.ThemeOldDrawn)) {
+		t.Errorf("%d %q", code, out)
+	}
+	if code, out, _ := runTheme("check", p("ctl.yaml")); code != 1 || strings.Contains(out, "\x1b") || !strings.Contains(out, "caracteres de controle") {
 		t.Errorf("%d %q", code, out)
 	}
 	if code, out, _ := runTheme("check", p("nope.yaml")); code != 1 || !strings.Contains(out, "Não foi possível ler") {

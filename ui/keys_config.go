@@ -696,14 +696,13 @@ func (m *Model) applyConfigChange(key, value string) (tea.Cmd, error) {
 	case "theme_mode":
 		cfg.ThemeMode = value
 		themeChanged = true
-	case "dark_theme":
-		cfg.DarkTheme = value
+	case "dark_theme", "light_theme":
+		if err := cfg.PickTheme(key == "dark_theme", value); err != nil {
+			return nil, errors.New(i18n.T(i18n.ThemeNotStorable))
+		}
 		themeChanged = true
 	case "background":
 		cfg.Background = value
-		themeChanged = true
-	case "light_theme":
-		cfg.LightTheme = value
 		themeChanged = true
 	case "show_line_numbers":
 		cfg.ShowLineNumbers = value == "on"
@@ -808,6 +807,20 @@ func (m *Model) applyConfigChange(key, value string) (tea.Cmd, error) {
 		m.applyTheme(cfg)
 	}
 	return cmd, err
+}
+
+// resetTheme is applyConfigChange for a theme row going back to "never
+// chose": the row leaves the settings files (SPEC-THEMES §8.0).
+func (m *Model) resetTheme(key string) error {
+	if m.configCfg == nil {
+		m.configCfg = config.Load()
+	}
+	cfg := m.configCfg
+	cfg.ResetTheme(key == "dark_theme")
+	err := cfg.Save()
+	m.cfg = cfg
+	m.applyTheme(cfg)
+	return err
 }
 
 // applyTheme resolves and applies the configured theme.

@@ -123,7 +123,12 @@ func keepAttributesWithoutColour() {
 // onSelected is a theme colour as text on the selected background. On 16
 // colours that is grey, where the terminal's dark hues and the quiet grey itself
 // do not read: a dark theme takes the bright ones.
+// Text left to the terminal is the theme's ink there: the terminal's own
+// foreground does not read on a light theme's band on a dark terminal.
 func onSelected(c lipgloss.Color) lipgloss.Color {
+	if c == "" {
+		return theme.Current.Ink
+	}
 	if theme.Current.IsDark && !mono && colorProfile() == termenv.ANSI {
 		if c == "8" {
 			return "15"
@@ -133,12 +138,17 @@ func onSelected(c lipgloss.Color) lipgloss.Color {
 	return c
 }
 
+// selStyle is ink on the selected background (reverse video under
+// NO_COLOR): the base of every selected row.
+func selStyle() lipgloss.Style {
+	return lipgloss.NewStyle().Background(theme.Current.SelectedBg).Reverse(mono).Foreground(theme.Current.Ink)
+}
+
 // washed is st on a selection background (reverse video under NO_COLOR),
 // its own colour kept readable there.
 func washed(st lipgloss.Style, bg lipgloss.Color) lipgloss.Style {
-	if c, ok := st.GetForeground().(lipgloss.Color); ok {
-		st = st.Foreground(onSelected(c))
-	}
+	c, _ := st.GetForeground().(lipgloss.Color) // "" when it sets none
+	st = st.Foreground(onSelected(c))
 	return st.Background(bg).Reverse(mono)
 }
 
@@ -321,6 +331,7 @@ func init() {
 		SelectedBg: lipgloss.Color("237"),
 		OverlayBg:  lipgloss.Color("0"),
 		Text:       lipgloss.Color("252"),
+		Ink:        lipgloss.Color("252"),
 		TextDim:    lipgloss.Color("240"),
 		Border:     lipgloss.Color("62"),
 		Separator:  lipgloss.Color("236"),

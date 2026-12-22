@@ -326,7 +326,7 @@ func (m Model) renderP2Rows(v *p2View, w, h int) []string {
 				line = " " + tag + lipgloss.NewStyle().Foreground(t.On(accentColor)).Background(accentColor).Reverse(mono).Bold(true).Render(padRight(text, w-4))
 			}
 		case v.visual && sel[r.Path]:
-			line = lipgloss.NewStyle().Background(t.SelectedBg).Reverse(mono).Foreground(t.Text).Render(padRight(line, w-1))
+			line = selStyle().Render(padRight(line, w-1))
 		case r.Ghost:
 			line = dim.Render(truncate(line, w-1))
 		case r.Category == "done" || r.Category == "canceled":
@@ -570,7 +570,7 @@ func (v *p2View) cardLines(r p2Row, idx, cw int) []string {
 			s3 = st.Render(s3)
 		}
 	case v.visual && containsPath(v.selection(), r.Path):
-		st := lipgloss.NewStyle().Background(t.SelectedBg).Reverse(mono).Foreground(t.Text)
+		st := selStyle()
 		s1, s2 = st.Render(s1), st.Render(s2)
 	case r.Category == "done" || r.Category == "canceled":
 		s1, s2 = dim.Render(s1), dim.Render(s2)

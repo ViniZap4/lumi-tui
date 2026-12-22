@@ -39,6 +39,7 @@ const (
 	ThemeOK                Key = "theme.ok"
 	ThemeNotFound          Key = "theme.not_found"
 	ThemeNotUsed           Key = "theme.not_used"
+	ThemeNotStorable       Key = "theme.not_storable"
 	SetThemeCredits        Key = "set.theme_credits"
 	SetThemeCreditsDesc    Key = "set.theme_credits_desc"
 	CliUsageTheme          Key = "cli.usage.theme"
@@ -80,6 +81,7 @@ func init() {
 		ThemeOK:                {"%s: ok, tema “%s” (%s)", "%s: ok, theme “%s” (%s)"},
 		ThemeNotFound:          {"Nenhum tema tem o id “%s”. Veja: lumi theme list", "No theme has the id “%s”. See: lumi theme list"},
 		ThemeNotUsed:           {"não usado", "not used"},
+		ThemeNotStorable:       {"o id deste tema tem caracteres que as configurações não aceitam", "this theme's id has characters the settings do not accept"},
 		SetThemeCredits:        {"Créditos dos temas", "Theme credits"},
 		SetThemeCreditsDesc:    {"Quem fez cada paleta e cada bandeira, com as licenças.", "Who made each palette and each flag, with the licences."},
 		CliUsageTheme: {`lumi theme — temas do catálogo e temas em arquivo

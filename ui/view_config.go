@@ -307,7 +307,7 @@ func (m Model) renderSettingRow(it ConfigItem, focused bool, labelW, w int) stri
 		badgeS = lipgloss.NewStyle().Foreground(t.Muted).Render("  " + truncate(badge, max(0, valW-runewidth.StringWidth(val)-2)))
 	}
 	if focused {
-		sel := lipgloss.NewStyle().Background(t.SelectedBg).Reverse(mono)
+		sel := selStyle()
 		valStyle = washed(valStyle, t.SelectedBg)
 		return sel.Foreground(onSelected(t.Accent)).Bold(true).Render("▸"+dot+label+pad) +
 			sel.Render("  ") + sel.Inherit(valStyle).Bold(true).Render(val) + badgeS

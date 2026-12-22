@@ -7,7 +7,6 @@ import (
 	"github.com/alecthomas/chroma/v2/lexers"
 	chromastyles "github.com/alecthomas/chroma/v2/styles"
 	"github.com/charmbracelet/lipgloss"
-	"github.com/vinizap/lumi/tui-client/theme"
 	extast "github.com/yuin/goldmark/extension/ast"
 )
 
@@ -30,7 +29,7 @@ func (r *mdr) highlight(code, lang string, base pstyle) [][]cell {
 	}
 	var sty *chroma.Style
 	if len(toks) > 1 {
-		sty = chromastyles.Get(chromaStyleFor(theme.Current))
+		sty = chromastyles.Get(chromaStyleFor(r.pal.theme))
 	}
 	lines := [][]cell{nil}
 	for _, tk := range toks {
@@ -78,13 +77,16 @@ func plainToken(t chroma.TokenType) bool {
 func (r *mdr) codeBlock(code, lang string, width int) []string {
 	p := r.pal
 	box := p.codeBlock
-	base := pstyle{fg: theme.Current.Text, bg: box.bg}
+	base := pstyle{fg: p.theme.Text, bg: box.bg}
+	if box.bg != "" {
+		base.fg = p.theme.Ink // on the box, not on the terminal's background
+	}
 	src := r.highlight(code, lang, base)
 	inner := width - 2
 	var lead, cont string
 	if p.bgBlocks {
 		lead = box.render(" ")
-		cont = pstyle{fg: theme.Current.TextDim, bg: box.bg}.render(r.gl.codeCont)
+		cont = pstyle{fg: p.theme.TextDim, bg: box.bg}.render(r.gl.codeCont)
 	} else {
 		lead = p.codeGutter.render(r.gl.codeBar) + " "
 		cont = p.codeGutter.render(r.gl.codeContBar) + " "

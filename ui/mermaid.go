@@ -39,8 +39,7 @@ func mermaidFenceEnd(line, open string) bool {
 }
 
 // renderMermaid draws one block for a column of width cells.
-func renderMermaid(src string, width int) string {
-	t := theme.Current
+func renderMermaid(t *theme.Theme, src string, width int) string {
 	width = max(12, width)
 	inner := width - 4
 	border := lipgloss.NewStyle().Foreground(t.Border)
@@ -65,7 +64,7 @@ func renderMermaid(src string, width int) string {
 		}
 		lead := strings.Repeat(" ", (inner-dw)/2) // centred, like the web
 		for _, l := range lines {
-			body = append(body, lead+styleMermaidLine(l))
+			body = append(body, lead+styleMermaidLine(t, l))
 		}
 	} else {
 		code := lipgloss.NewStyle().Foreground(t.Text)
@@ -126,8 +125,7 @@ func wrapCells(s string, w int) []string {
 	return append(out, cur.String())
 }
 
-func styleMermaidLine(l mermaid.Line) string {
-	t := theme.Current
+func styleMermaidLine(t *theme.Theme, l mermaid.Line) string {
 	var b strings.Builder
 	for _, sp := range l {
 		st := lipgloss.NewStyle()
