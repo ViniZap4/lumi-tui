@@ -2,6 +2,7 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -60,6 +61,7 @@ type Config struct {
 	store      *storeState         // settings.yaml bookkeeping (store.go); nil for Defaults()
 	unsaved    unsavedList         // changes settings.yaml lacks (unsaved.go)
 	loadErr    error               // LoadError
+	copyTold   bool                // ErrCopyNotWritten was reported
 	themeActs  map[string]themeAct // picked or reset since the last save (themes.go)
 	themeLines map[string]string   // theme rows that live in config.yaml, by id
 	// BooksDir is where clone-in-place proposes new book folders
@@ -401,24 +403,47 @@ func (c *Config) Save() error {
 	if err := os.MkdirAll(configDir, 0755); err != nil {
 		return err
 	}
-	// settings.yaml first (the new store), then config.yaml: dual write
-	// for one release so an older lumi on this machine keeps working
-	// (SPEC-SETTINGS §5.2 rule 3).
 	// A value neither file can hold is put back and reported, after the
 	// others are saved.
 	rejected := c.rejectUnstorable()
 	// One lock for both files: config.yaml, written last, is the newer one
 	// and would win at the next start over a change made in between.
-	unlock, storeErr := lockStore(home)
-	if storeErr == nil {
+	unlock, lockErr := lockStore(home)
+	if lockErr == nil {
 		defer unlock()
 	}
-	l, readErr := readLegacy(filepath.Join(configDir, "config.yaml"))
+	var saveErr error
+	for range 5 { // an editor saved config.yaml meanwhile: with its text again
+		if saveErr = c.save(home, lockErr); !errors.Is(saveErr, errChanged) {
+			break
+		}
+	}
+	if errors.Is(saveErr, ErrCopyNotWritten) { // the change itself is stored
+		if c.copyTold || rejected != nil {
+			return rejected
+		}
+		c.copyTold = true
+	}
+	if saveErr != nil {
+		return saveErr
+	}
+	return rejected
+}
+
+// save writes settings.yaml first (the new store), then config.yaml: dual
+// write for one release so an older lumi on this machine keeps working
+// (SPEC-SETTINGS §5.2 rule 3).
+func (c *Config) save(home string, storeErr error) error {
+	path := filepath.Join(home, ".config", "lumi", "config.yaml")
+	l, readErr := readLegacy(path)
 	if readErr == nil {
 		c.takeThemeLines(l)
 	}
 	if storeErr == nil {
 		storeErr = c.saveStore(home, l)
+	}
+	if readErr != nil {
+		return readErr // never written over what could not be read
 	}
 	c.unsaved = nil
 	if storeErr != nil {
@@ -427,19 +452,24 @@ func (c *Config) Save() error {
 	}
 	// a file from an older lumi whose values did not reach settings.yaml
 	// still has to be moved there: it is not a copy yet
-	mirror := storeErr == nil || readErr == nil && (l == nil || l.copied != nil)
+	mirror := storeErr == nil || l == nil || l.copied != nil
 	betweenFiles()
-	if err := c.saveLegacy(configDir, mirror); err != nil {
+	if err := c.saveLegacy(path, l, mirror); err != nil {
+		if storeErr == nil && !errors.Is(err, errChanged) && l.stale(c.store.file) {
+			return fmt.Errorf("%w: %w", ErrCopyNotWritten, err)
+		}
 		return err
 	}
 	if storeErr != nil {
 		c.keptUnsaved()
-		return storeErr
 	}
-	return rejected
+	return storeErr
 }
 
-func (c *Config) saveLegacy(configDir string, mirror bool) error {
+// saveLegacy writes config.yaml over l, what was read there. One that is
+// no copy yet (not mirror) keeps its time: its old values must not win
+// over newer rows of settings.yaml.
+func (c *Config) saveLegacy(path string, l *legacyFile, mirror bool) error {
 	editorCmd := c.Editor
 	if len(c.EditorArgs) > 0 {
 		editorCmd += " " + strings.Join(c.EditorArgs, " ")
@@ -533,7 +563,10 @@ project_display: %s
 	if mirror {
 		content = rewriteLegacy(content, nil)
 	}
-	return os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte(content), 0644)
+	if l == nil {
+		return createLegacy(path, content)
+	}
+	return replaceLegacy(path, l.text, content, !mirror)
 }
 
 func orDefault(v, d string) string {
@@ -541,6 +574,17 @@ func orDefault(v, d string) string {
 		return d
 	}
 	return v
+}
+
+// validWebOrigins reports whether addWebOrigins takes all of value.
+func validWebOrigins(value string) bool {
+	for _, pair := range strings.Fields(value) {
+		c := Config{WebOrigins: map[string]string{}}
+		if c.addWebOrigins(pair); len(c.WebOrigins) == 0 {
+			return false
+		}
+	}
+	return true
 }
 
 func (c *Config) addWebOrigins(value string) {

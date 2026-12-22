@@ -78,27 +78,27 @@ func legacyKey(id string) string {
 }
 
 // split tells the values of the list that still hold from those whose own
-// line in config.yaml (parsed: raw and there) was edited since. A setting
+// line in config.yaml was edited since; a typo there is no edit. A setting
 // without such a line is only in the list.
-func (u unsavedList) split(raw map[string]string, there *Config) (hold, edited unsavedList) {
+func (l *legacyFile) split() (hold, edited unsavedList) {
 	hold, edited = unsavedList{}, unsavedList{}
 	for _, b := range bindings {
-		v, ok := u[b.id]
+		v, ok := l.list[b.id]
 		if !ok {
 			continue
 		}
 		k := legacyKey(b.id)
-		line, has := raw[k]
+		line, has := l.raw[k]
 		var same bool
 		switch {
-		case k == "":
+		case k == "" || l.typo(b):
 			same = true
 		case v == nil:
 			same = line == ""
 		case isThemeRow(b.id):
 			same = settings.Equal(v, line)
 		default:
-			same = has && settings.Equal(v, b.get(there))
+			same = has && settings.Equal(v, b.get(l.there))
 		}
 		if same {
 			hold[b.id] = v

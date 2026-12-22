@@ -145,6 +145,17 @@ func TestCheckNeedsAWritableDirectory(t *testing.T) {
 	if err := CanSetScalar(root, "issues", "seq", 5); !errors.Is(err, syscall.EACCES) {
 		t.Errorf("the write would fail: %v", err)
 	}
+	// without .lumi it is the book's folder that has to take it
+	bare := t.TempDir()
+	createTemp = func(dir, name string) (*os.File, error) {
+		if dir == bare {
+			return nil, syscall.EACCES
+		}
+		return os.CreateTemp(dir, name)
+	}
+	if err := CanSetScalar(bare, "issues", "seq", 5); !errors.Is(err, syscall.EACCES) {
+		t.Errorf("the folder would fail: %v", err)
+	}
 }
 
 // Nothing to store: a book without .lumi does not get one.
@@ -156,5 +167,118 @@ func TestNoDirectoryForNothing(t *testing.T) {
 	}
 	if l, _ := os.ReadDir(root); err != nil || len(l) != 0 {
 		t.Errorf("%v, %s", err, strings.TrimSpace(filepath.Join(root, ".lumi")))
+	}
+}
+
+// .lumi gone for a moment (synced, replaced) is waited for within the same
+// time; anything else in its place is an error and nothing is written.
+func TestLockWaitsForADirectoryThatIsBeingReplaced(t *testing.T) {
+	t.Cleanup(func() { flock = syscall.Flock })
+	for _, back := range []bool{true, false} {
+		root := book(t, "issues:\n  seq: 1\n")
+		dir := filepath.Dir(Path(root))
+		n := 0
+		flock = func(fd, how int) error {
+			if n++; n == 1 {
+				if err := os.Rename(dir, dir+".old"); err != nil {
+					t.Fatal(err)
+				}
+				if back {
+					time.AfterFunc(50*time.Millisecond, func() { _ = os.Rename(dir+".old", dir) })
+				}
+			}
+			return syscall.Flock(fd, how)
+		}
+		start := time.Now()
+		err := SetScalar(root, "issues", "seq", WaitUI, seq(5))
+		if back && (err != nil || text(t, root) != "issues:\n  seq: 5\n") {
+			t.Errorf("back: %v", err)
+		}
+		if _, there := os.Stat(dir); !back && (!errors.Is(err, ErrBusy) || there == nil || time.Since(start) < WaitUI) {
+			t.Errorf("gone: %v after %v", err, time.Since(start))
+		}
+	}
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, ".lumi"), []byte("a file"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetScalar(root, "issues", "seq", WaitUI, seq(5)); !errors.Is(err, syscall.ENOTDIR) {
+		t.Errorf("a file: %v", err)
+	}
+	// a pipe is not opened: that would wait for a writer
+	_ = os.Remove(filepath.Join(root, ".lumi"))
+	if err := syscall.Mkfifo(filepath.Join(root, ".lumi"), 0o644); err != nil {
+		t.Skip(err)
+	}
+	if err := SetScalar(root, "issues", "seq", WaitUI, seq(5)); !errors.Is(err, syscall.ENOTDIR) {
+		t.Errorf("a pipe: %v", err)
+	}
+}
+
+// A linked .lumi is locked at the directory it leads to.
+func TestLinkedDirectoryIsLockedWhereItLeads(t *testing.T) {
+	root := book(t, "issues:\n  seq: 1\n")
+	link := t.TempDir()
+	if err := os.Symlink(filepath.Dir(Path(root)), filepath.Join(link, ".lumi")); err != nil {
+		t.Skip(err)
+	}
+	release := hold(t, filepath.Dir(Path(root)))
+	if err := SetScalar(link, "issues", "seq", WaitUI, seq(5)); !errors.Is(err, ErrBusy) {
+		t.Errorf("held there: %v", err)
+	}
+	release()
+	if err := SetScalar(link, "issues", "seq", WaitUI, seq(5)); err != nil || text(t, root) != "issues:\n  seq: 5\n" {
+		t.Errorf("%v\n%s", err, text(t, root))
+	}
+}
+
+// One time for everything: tries that keep losing end with it too, and a
+// file that appears meanwhile counts as another text.
+func TestOneDeadlineForLockAndTries(t *testing.T) {
+	t.Cleanup(func() { beforeReplace = func() {} })
+	root := book(t, "issues:\n  seq: 1\n")
+	n := 0
+	beforeReplace = func() {
+		n++
+		time.Sleep(WaitUI * 3 / 4)
+		put(t, root, "issues:\n  seq: "+strings.Repeat("1", n+1)+"\n")
+	}
+	if err := SetScalar(root, "issues", "seq", WaitUI, seq(5)); !errors.Is(err, ErrBusy) || n > 2 {
+		t.Errorf("%v after %d tries", err, n)
+	}
+	n, root = 0, t.TempDir()
+	beforeReplace = func() {
+		if n++; n == 1 {
+			put(t, root, "timezone: UTC\n")
+		}
+	}
+	if err := SetScalar(root, "issues", "seq", WaitUI, seq(5)); err != nil || text(t, root) != "timezone: UTC\nissues:\n  seq: 5\n" {
+		t.Errorf("appeared: %v\n%s", err, text(t, root))
+	}
+	beforeReplace = func() {
+		if n++; n == 3 {
+			_ = os.Remove(Path(root))
+		}
+	}
+	if err := SetScalar(root, "issues", "seq", WaitUI, seq(6)); err != nil || text(t, root) != "issues:\n  seq: 6\n" {
+		t.Errorf("vanished: %v\n%s", err, text(t, root))
+	}
+}
+
+// An empty file that appears is another file too: its mode is kept.
+func TestEmptyFileThatAppearsCounts(t *testing.T) {
+	t.Cleanup(func() { beforeReplace = func() {} })
+	root := t.TempDir()
+	n := 0
+	beforeReplace = func() {
+		if n++; n == 1 {
+			if err := os.WriteFile(Path(root), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	err := SetScalar(root, "issues", "seq", WaitUI, seq(5))
+	if st, serr := os.Stat(Path(root)); err != nil || serr != nil || n != 2 || st.Mode().Perm() != 0o600 {
+		t.Errorf("%v %v after %d tries", err, serr, n)
 	}
 }

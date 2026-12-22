@@ -774,7 +774,10 @@ func edit(root string, wait time.Duration, dry bool, fn func(d *doc) (*doc, erro
 		}
 		defer unlock()
 	}
-	for range 5 {
+	for try := range 5 {
+		if try > 0 && !dry && time.Now().After(until) {
+			break
+		}
 		done, err := editOnce(Path(root), dry, fn)
 		if done || err != nil {
 			return err
@@ -836,11 +839,12 @@ func editOnce(path string, dry bool, fn func(d *doc) (*doc, error)) (done bool, 
 	}
 	tmp, err := createTemp(filepath.Dir(path), ".book-*.tmp")
 	if dry {
+		if errors.Is(err, fs.ErrNotExist) { // no .lumi yet: it has to be made
+			tmp, err = createTemp(filepath.Dir(filepath.Dir(path)), ".book-*.tmp")
+		}
 		if err == nil {
 			_ = tmp.Close()
 			err = os.Remove(tmp.Name())
-		} else if errors.Is(err, fs.ErrNotExist) {
-			err = nil // no .lumi yet
 		}
 		return err == nil, err
 	}

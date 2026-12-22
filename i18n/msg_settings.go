@@ -176,6 +176,7 @@ const (
 	SetErrRejected         Key = "set.err_rejected"
 	SetErrUnreadable       Key = "set.err_unreadable"
 	SetErrNotWritten       Key = "set.err_not_written"
+	SetErrCopyNotWritten   Key = "set.err_copy_not_written"
 	SetErrRange            Key = "set.err_range"
 	SetErrNoHome           Key = "set.err_no_home"
 	SetFileReloaded        Key = "set.file_reloaded"
@@ -386,6 +387,7 @@ func init() {
 		SetErrControl:          {"não use caracteres de controle", "do not use control characters"},
 		SetErrUnreadable:       {"o settings.yaml não pôde ser lido e não foi alterado; as mudanças ficam só no config.yaml", "settings.yaml could not be read and was not changed; changes stay in config.yaml only"},
 		SetErrNotWritten:       {"não foi possível atualizar os arquivos de configuração: ", "could not update the settings files: "},
+		SetErrCopyNotWritten:   {"o config.yaml não pôde ser atualizado. As mudanças ficam no settings.yaml, mas uma configuração que você voltar ao padrão no Mac pode ter aqui o valor antigo de novo", "config.yaml could not be updated. Changes are kept in settings.yaml, but a setting you put back to its default on the Mac may get its old value again here"},
 		SetErrRejected:         {"valor não aceito em %s; o anterior foi mantido", "value not accepted for %s; the previous one was kept"},
 		SetErrRange:            {"de %d a %d %s", "%d to %d %s"},
 		SetErrNoHome:           {"sem pasta pessoal: não há config.yaml", "no home folder: there is no config.yaml"},

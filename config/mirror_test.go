@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -35,10 +36,14 @@ func store(t *testing.T, p string, rows map[string]any) {
 func older(t *testing.T, d string, c *Config, at time.Time) {
 	t.Helper()
 	c.unsaved = nil
-	if err := c.saveLegacy(d, false); err != nil {
+	p := filepath.Join(d, "config.yaml")
+	l, err := readLegacy(p)
+	if err == nil {
+		err = c.saveLegacy(p, l, false)
+	}
+	if err != nil {
 		t.Fatal(err)
 	}
-	p := filepath.Join(d, "config.yaml")
 	if strings.Contains(readFile(t, p), mirrorKey) {
 		t.Fatal("not an older file")
 	}
@@ -236,5 +241,303 @@ func TestFirstThemeKeyIsMoved(t *testing.T) {
 		if c := Load(); c.ThemeMode != "light" {
 			t.Errorf("start %d: %s", i+1, c.ThemeMode)
 		}
+	}
+}
+
+// E1: a line whose text the setting does not take is no edit. The shared
+// row stays, and correcting the line later counts.
+func TestTypoInTheCopyKeepsTheSharedRow(t *testing.T) {
+	good := map[string]any{
+		"editor.autosave-ms": 2000.0, "editor.escape-timeout": 450.0, "general.mouse": false, "appearance.zen": true,
+		"books.explorer.show-project-folders": true, "books.explorer.preview-lines": 20.0, "general.language": "en",
+		"general.on-launch": "last", "editor.vim": false, "editor.escape-sequences": []any{"jj"},
+		"general.web-origins": "a=http://a b=http://b",
+	}
+	typos := map[string]string{
+		"autosave_ms": "20000", "escape_timeout_ms": "4x0", "mouse": "fasle", "zen": "ture", "show_project_folders": "yes",
+		"preview_lines": "7", "language": "englsh", "on_launch": "lats", "default_editor": "extrenal",
+		"escape_sequences": "jj,k", "web_origins": "a=http://a b=htp://b",
+	}
+	corrected := map[string]string{
+		"autosave_ms": "3000", "escape_timeout_ms": "460", "mouse": "true", "zen": "false", "show_project_folders": "false",
+		"preview_lines": "5", "language": "pt", "on_launch": "home", "default_editor": "internal",
+		"escape_sequences": "jj,kk", "web_origins": "a=http://a",
+	}
+	swap := func(text string, to map[string]string) string {
+		lines := strings.Split(text, "\n")
+		n := 0
+		for i, s := range lines {
+			if k, _, _ := strings.Cut(s, ":"); to[k] != "" {
+				lines[i] = k + ": " + to[k]
+				n++
+			}
+		}
+		if n != len(to) {
+			t.Fatalf("%d of %d lines in\n%s", n, len(to), text)
+		}
+		return strings.Join(lines, "\n")
+	}
+	same := func(when string, c *Config) {
+		t.Helper()
+		for _, b := range bindings {
+			if v, ok := good[b.id]; ok && !settings.Equal(b.get(c), v) {
+				t.Errorf("%s: %s is %v", when, b.id, b.get(c))
+			}
+		}
+	}
+	for _, way := range []string{"start", "older file", "save", "unreadable", "failed save before"} {
+		d := cfgDir(t)
+		p, legacy := filepath.Join(d, "settings.yaml"), filepath.Join(d, "config.yaml")
+		store(t, p, good)
+		c := Load()
+		mustSave(t, c)
+		text := readFile(t, p)
+		if way == "failed save before" { // what waits in the list stays too
+			store(t, p, map[string]any{"general.on-launch": "last"})
+			other := readFile(t, p)
+			c = Load()
+			mend := breakStore(t, p)
+			for _, b := range bindings {
+				if v, ok := good[b.id]; ok {
+					b.set(c, v)
+				}
+			}
+			if err := c.Save(); !errors.Is(err, ErrUnreadable) {
+				t.Fatal(err)
+			}
+			mend(other)
+		}
+		if way == "older file" {
+			older(t, d, c, time.Now())
+		}
+		write(t, legacy, swap(readFile(t, legacy), typos), time.Now().Add(time.Minute))
+		switch way {
+		case "save":
+			c.ShowHidden = true
+			mustSave(t, c)
+			same(way, c)
+		case "unreadable":
+			mend := breakStore(t, p)
+			same(way, Load())
+			mend(text)
+		}
+		for range 2 {
+			c = Load()
+			if c.LoadError() != nil {
+				t.Error(c.LoadError())
+			}
+			same(way, c)
+		}
+		write(t, legacy, swap(readFile(t, legacy), corrected), time.Now().Add(2*time.Minute))
+		for range 2 {
+			c = Load()
+			if c.AutosaveMs != 3000 || c.EscapeTimeoutMs != 460 || !c.Mouse || c.Zen || c.ShowProjectFolders || c.PreviewLines != 5 ||
+				c.Language != LanguagePtBR || c.OnLaunch != OnLaunchHome || c.DefaultEditor != "internal" ||
+				!slices.Equal(c.EscapeSequences, []string{"jj", "kk"}) || c.webOrigins() != "a=http://a" {
+				t.Errorf("%s: the correction does not count: %+v", way, c)
+			}
+		}
+	}
+}
+
+// A correction to the default counts too in a file that had the typo
+// before it was a copy.
+func TestTypoOfAnOlderFileCorrectedToTheDefault(t *testing.T) {
+	d := cfgDir(t)
+	p, legacy := filepath.Join(d, "settings.yaml"), filepath.Join(d, "config.yaml")
+	store(t, p, map[string]any{"editor.autosave-ms": 2000.0})
+	write(t, legacy, "autosave_ms: 20000\n", time.Now())
+	for range 2 {
+		if c := Load(); c.AutosaveMs != 2000 {
+			t.Fatal(c.AutosaveMs)
+		}
+	}
+	write(t, legacy, strings.Replace(readFile(t, legacy), "20000", "1000", 1), time.Now().Add(time.Minute))
+	for range 2 {
+		if c := Load(); c.AutosaveMs != 1000 {
+			t.Error(c.AutosaveMs)
+		}
+	}
+}
+
+// The spellings the parser always took are values, also after the file
+// became a copy.
+func TestLanguageAliasIsMoved(t *testing.T) {
+	d := cfgDir(t)
+	store(t, filepath.Join(d, "settings.yaml"), map[string]any{"general.mouse": false})
+	write(t, filepath.Join(d, "config.yaml"), "language: pt\n", time.Now())
+	for i := range 2 {
+		if c := Load(); c.Language != LanguagePtBR {
+			t.Errorf("start %d: %s", i+1, c.Language)
+		}
+	}
+}
+
+// E2: each setting is compared on its own, whatever else changed in
+// settings.yaml since; the times only decide when both sides changed.
+func TestEachSettingIsComparedWithTheCopy(t *testing.T) {
+	for _, save := range []bool{false, true} {
+		for _, newer := range []bool{false, true} {
+			d := cfgDir(t)
+			p, legacy := filepath.Join(d, "settings.yaml"), filepath.Join(d, "config.yaml")
+			store(t, p, map[string]any{"editor.autosave-ms": 2000.0, "editor.escape-timeout": 450.0, "general.mouse": false})
+			c := Load()
+			mustSave(t, c)
+			edit := strings.NewReplacer("\nautosave_ms: 2000", "\nautosave_ms: 3000", "\npreview_lines: 10", "\npreview_lines: 20",
+				"\nescape_timeout_ms: 450", "\nescape_timeout_ms: 460", "\nmouse: false", "\nmouse: true").Replace(readFile(t, legacy))
+			at := time.Now().Add(time.Hour)
+			write(t, legacy, edit, at)
+			// the Mac: one setting it did not touch, one it changed, one
+			// reset, and one only it changed
+			store(t, p, map[string]any{"editor.autosave-ms": 2000.0, "editor.escape-timeout": 900.0, "appearance.zen": true})
+			_ = os.Chtimes(p, at.Add(time.Minute), at.Add(time.Minute))
+			if newer {
+				_ = os.Chtimes(p, at.Add(-time.Minute), at.Add(-time.Minute))
+			}
+			if save {
+				c.ShowHidden = true
+				mustSave(t, c)
+			}
+			escape := 900
+			if newer {
+				escape = 460
+			}
+			for range 2 {
+				if c = Load(); c.AutosaveMs != 3000 || c.PreviewLines != 20 || c.EscapeTimeoutMs != escape || !c.Mouse || !c.Zen {
+					t.Errorf("save %v, config.yaml newer %v: autosave %d, preview %d, escape %d, mouse %v, zen %v", save, newer,
+						c.AutosaveMs, c.PreviewLines, c.EscapeTimeoutMs, c.Mouse, c.Zen)
+				}
+			}
+		}
+	}
+}
+
+// E3: a file that is not a copy yet keeps its time when a save fails, or
+// its old values would win over newer rows at the next start.
+func TestFailedSaveKeepsTheTimeOfAnOlderFile(t *testing.T) {
+	d := cfgDir(t)
+	p, legacy := filepath.Join(d, "settings.yaml"), filepath.Join(d, "config.yaml")
+	old := time.Now().Add(-2 * time.Hour).Truncate(time.Second)
+	text := storeHead + "  editor.escape-timeout: 900\n"
+	write(t, p, text, old.Add(time.Hour))
+	write(t, legacy, "escape_timeout_ms: 450\n", old)
+	mend := breakStore(t, p)
+	c := Load()
+	c.Zen = true
+	if err := c.Save(); !errors.Is(err, ErrUnreadable) {
+		t.Fatal(err)
+	}
+	if st, err := os.Stat(legacy); err != nil || !st.ModTime().Equal(old) {
+		t.Errorf("a new time: %v %v", st.ModTime(), err)
+	}
+	mend(text)
+	_ = os.Chtimes(p, old.Add(time.Hour), old.Add(time.Hour))
+	if c = Load(); c.EscapeTimeoutMs != 900 || !c.Zen {
+		t.Errorf("escape %d, zen %v", c.EscapeTimeoutMs, c.Zen)
+	}
+}
+
+// E4: a config.yaml that cannot be read is told and stays as it is.
+func TestUnreadableConfigYamlIsNotWrittenOver(t *testing.T) {
+	d := cfgDir(t)
+	p, legacy := filepath.Join(d, "settings.yaml"), filepath.Join(d, "config.yaml")
+	text := "escape_timeout_ms: 450\n"
+	write(t, legacy, text, time.Now().Add(-time.Hour))
+	t.Cleanup(func() { readFileLegacy = os.ReadFile })
+	readFileLegacy = func(string) ([]byte, error) { return nil, os.ErrPermission } // also as root
+	c := Load()
+	if !errors.Is(c.LoadError(), os.ErrPermission) {
+		t.Errorf("not told: %v", c.LoadError())
+	}
+	c.Zen = true
+	if err := c.Save(); !errors.Is(err, os.ErrPermission) {
+		t.Errorf("not told by Save: %v", err)
+	}
+	if readFile(t, legacy) != text {
+		t.Error("written over")
+	}
+	// neither file: the change stays in memory for the next Save
+	good := readFile(t, p)
+	mend := breakStore(t, p)
+	c.Mouse = false
+	if err := c.Save(); !errors.Is(err, os.ErrPermission) || errors.Is(err, ErrUnreadable) {
+		t.Errorf("%v", err)
+	}
+	mend(good)
+	readFileLegacy = os.ReadFile
+	mustSave(t, c)
+	if c = Load(); !c.Zen || c.Mouse || c.EscapeTimeoutMs != 450 {
+		t.Errorf("zen %v, mouse %v, escape %d", c.Zen, c.Mouse, c.EscapeTimeoutMs)
+	}
+}
+
+// E4: Save replaces config.yaml like the start does: links and mode stay,
+// and what an editor saved in between is taken in, not lost.
+func TestSaveReplacesConfigYamlSafely(t *testing.T) {
+	d := cfgDir(t)
+	legacy, dots := filepath.Join(d, "config.yaml"), filepath.Join(t.TempDir(), "dots.yaml")
+	c := Load()
+	mustSave(t, c)
+	write(t, dots, readFile(t, legacy), time.Now())
+	_ = os.Remove(legacy)
+	if err := os.Symlink(dots, legacy); err != nil {
+		t.Skip(err)
+	}
+	_ = os.Chmod(dots, 0o640)
+	n := 0
+	t.Cleanup(func() { betweenFiles = func() {} })
+	betweenFiles = func() {
+		if n++; n == 1 {
+			write(t, dots, strings.Replace(readFile(t, dots), "\nautosave_ms: 1000", "\nautosave_ms: 2000", 1), time.Now().Add(time.Minute))
+		}
+	}
+	c.Zen = true
+	mustSave(t, c)
+	st, err := os.Lstat(legacy)
+	if err != nil || st.Mode()&os.ModeSymlink == 0 {
+		t.Error("the link is gone")
+	}
+	if st, _ := os.Stat(dots); st.Mode().Perm() != 0o640 && runtime.GOOS != "windows" {
+		t.Errorf("mode %v", st.Mode())
+	}
+	if s := readFile(t, dots); n != 2 || !strings.Contains(s, "\nzen: true") || !strings.Contains(s, "\nautosave_ms: 2000") {
+		t.Errorf("%d tries:\n%s", n, s)
+	}
+	if c = Load(); c.AutosaveMs != 2000 || !c.Zen {
+		t.Errorf("autosave %d, zen %v", c.AutosaveMs, c.Zen)
+	}
+	if l, _ := filepath.Glob(filepath.Join(filepath.Dir(dots), ".config-*")); len(l) != 0 {
+		t.Error("left behind", l)
+	}
+}
+
+// Limit 2: a config.yaml from an older lumi that cannot be written keeps
+// bringing its values back. That is told once, and only when it can happen.
+func TestReadOnlyOlderFileIsToldOnce(t *testing.T) {
+	for text, told := range map[string]bool{"escape_timeout_ms: 450\n": true, "autosave_ms: 1000\n": false} {
+		d := cfgDir(t)
+		p, legacy := filepath.Join(d, "settings.yaml"), filepath.Join(d, "config.yaml")
+		store(t, p, map[string]any{"editor.escape-timeout": 450.0})
+		write(t, legacy, text, time.Now())
+		if err := os.Chmod(legacy, 0o444); err != nil {
+			t.Fatal(err)
+		}
+		c := Load()
+		if errors.Is(c.LoadError(), ErrCopyNotWritten) != told {
+			t.Errorf("%q at the start: %v", text, c.LoadError())
+		}
+		for _, zen := range []bool{true, false} {
+			c.Zen = zen
+			if err := c.Save(); told && err != nil {
+				t.Errorf("%q told again: %v", text, err)
+			}
+			if f, _, _ := readStore(p); f.Settings["appearance.zen"] == true != zen {
+				t.Errorf("not saved in settings.yaml: %v", f.Settings)
+			}
+		}
+		if readFile(t, legacy) != text {
+			t.Error("a read-only file was written")
+		}
+		_ = os.Chmod(legacy, 0o644)
 	}
 }

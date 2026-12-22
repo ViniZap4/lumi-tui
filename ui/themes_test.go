@@ -479,6 +479,45 @@ func TestSettingsProblemAtStartIsShown(t *testing.T) {
 	}
 }
 
+// A config.yaml of an older lumi that cannot be written is told at the
+// start, in the interface language, and not again with every change.
+func TestReadOnlyConfigYamlIsToldOnce(t *testing.T) {
+	settingsAt(t, 100, 30) // its own home
+	if err := os.WriteFile(config.Path(), []byte("escape_timeout_ms: 450\nlanguage: pt-BR\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(config.Path(), 0o444); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(config.Path(), 0o644) })
+	root := newYaziVault(t)
+	forgetLastNote(t, root)
+	m := NewModelWithInitialNote(root, "")
+	m.width, m.height = 140, 30
+	told := 0
+	for _, msg := range drainFast(m.Init()) {
+		if p, ok := msg.(settingsProblemMsg); ok {
+			nx, _ := m.Update(p)
+			m = nx.(Model)
+			told++
+		}
+	}
+	if told != 1 || !strings.Contains(m.toastMsg, "voltar ao padrão no Mac") {
+		t.Fatalf("told %d times: %q", told, m.toastMsg)
+	}
+	m = keys(t, m, ",")
+	m = focusKey(t, m, "zen")
+	for range 2 {
+		if m = keys(t, m, "l"); m.set.flashErr {
+			t.Errorf("told again: %q", m.set.flash)
+		}
+	}
+	withLang(t, i18n.En)
+	if s := loadProblemText(config.ErrCopyNotWritten); !strings.Contains(s, "back to its default on the Mac") {
+		t.Error(s)
+	}
+}
+
 func TestThemeListGoldens(t *testing.T) {
 	settingsAt(t, 100, 30) // its own home
 	putTheme(t, "pitanga.yaml", pitanga)

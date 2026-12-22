@@ -831,7 +831,7 @@ func settingsProblem(cfg *config.Config) tea.Cmd {
 }
 
 func loadProblemText(err error) string {
-	if errors.Is(err, config.ErrUnreadable) {
+	if errors.Is(err, config.ErrUnreadable) || errors.Is(err, config.ErrCopyNotWritten) {
 		return saveError(err).Error()
 	}
 	return i18n.T(i18n.SetErrNotWritten) + err.Error()
@@ -842,6 +842,9 @@ func loadProblemText(err error) string {
 func saveError(err error) error {
 	if errors.Is(err, config.ErrUnreadable) {
 		return errors.New(i18n.T(i18n.SetErrUnreadable))
+	}
+	if errors.Is(err, config.ErrCopyNotWritten) {
+		return errors.New(i18n.T(i18n.SetErrCopyNotWritten))
 	}
 	var r *config.RejectedError
 	if !errors.As(err, &r) {

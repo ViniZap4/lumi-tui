@@ -2,6 +2,7 @@ package config
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -305,10 +306,16 @@ func load(home string, mode loadMode) (cfg *Config, pending bool) {
 	cfg = Defaults()
 	dir := filepath.Join(home, ".config", "lumi")
 	path, legacyPath := filepath.Join(dir, "settings.yaml"), filepath.Join(dir, "config.yaml")
-	l, _ := readLegacy(legacyPath)
+	l, readErr := readLegacy(legacyPath)
+	cfg.loadErr = readErr
 	var raw map[string]string // nil without a config.yaml
 	if l != nil {
 		raw = parseLegacy(cfg, l.text)
+		for _, b := range bindings {
+			if v, ok := l.copied[lineKey(b.id)]; ok && l.typo(b) && !isThemeRow(b.id) {
+				b.set(cfg, v) // the row, in case it cannot be read
+			}
+		}
 		for _, b := range bindings { // some have no other line there
 			if v, ok := l.hold[b.id]; ok && v != nil {
 				b.set(cfg, v)
@@ -322,7 +329,9 @@ func load(home string, mode loadMode) (cfg *Config, pending bool) {
 		// written, not the rows this process never saw
 		cfg.sanitize()
 		cfg.store = &storeState{file: emptyFile(), base: cfg.snapshot()}
-		cfg.loadErr = ErrUnreadable
+		if readErr == nil {
+			cfg.loadErr = ErrUnreadable
+		}
 		return cfg, false
 	}
 	merged := l.merge(existing, exists, newerFile(legacyPath, path))
@@ -359,10 +368,10 @@ func load(home string, mode loadMode) (cfg *Config, pending bool) {
 		}
 	}
 	if mode == migrate && l != nil && text != l.text {
-		// what is not done now is tried again at the next start. A file
-		// lumi may not write is no problem as long as it has nothing to go
-		if err := replaceLegacy(legacyPath, l.text, text); len(drop) > 0 && !errors.Is(err, errChanged) {
-			cfg.loadErr = err
+		// what is not done now is tried again at the next start
+		if err := replaceLegacy(legacyPath, l.text, text, true); err != nil && !errors.Is(err, errChanged) && l.stale(merged) {
+			cfg.loadErr = fmt.Errorf("%w: %w", ErrCopyNotWritten, err)
+			cfg.copyTold = true
 		}
 	}
 	cfg.adoptThemes(merged)
@@ -392,32 +401,38 @@ func (c *Config) keepUnsaved(existing, merged settings.File) {
 	c.store.unsaved = true
 }
 
-var errChanged = errors.New("config.yaml changed")
+var errChanged = errors.New("config.yaml keeps changing")
 
-// replaceLegacy writes text over a config.yaml that still says old. The
-// file keeps its time: a newer one would win over settings.yaml.
-func replaceLegacy(path, old, text string) error {
-	path, err := filepath.EvalSymlinks(path) // dotfile managers link it
+// ErrCopyNotWritten: settings.yaml is up to date, but config.yaml has old
+// values and cannot be written, so a setting put back to its default on
+// the Mac may come back. A Config reports it once.
+var ErrCopyNotWritten = errors.New("config.yaml cannot be written")
+
+// createLegacy writes a config.yaml that was not there.
+func createLegacy(path, text string) error {
+	if _, err := os.Lstat(path); err == nil {
+		if _, err := os.Stat(path); err == nil {
+			return errChanged
+		}
+		return os.WriteFile(path, []byte(text), 0o600) // a link to no file yet
+	}
+	tmp, err := tempLegacy(path, text, 0o600)
 	if err != nil {
 		return err
 	}
-	st, err := os.Stat(path)
-	if err != nil {
-		return err
-	}
-	if data, err := os.ReadFile(path); err != nil {
-		return err
-	} else if string(data) != old {
-		return errChanged
-	}
+	defer os.Remove(tmp)
+	return os.Rename(tmp, path)
+}
+
+// tempLegacy writes text to a new file next to path.
+func tempLegacy(path, text string, mode fs.FileMode) (name string, err error) {
 	tmp, err := os.CreateTemp(filepath.Dir(path), ".config-*.tmp")
 	if err != nil {
-		return err
+		return "", err
 	}
-	defer os.Remove(tmp.Name())
 	_, err = tmp.WriteString(text)
 	if err == nil {
-		err = tmp.Chmod(st.Mode().Perm())
+		err = tmp.Chmod(mode)
 	}
 	if err == nil {
 		err = tmp.Sync()
@@ -426,16 +441,44 @@ func replaceLegacy(path, old, text string) error {
 		err = cerr
 	}
 	if err != nil {
+		_ = os.Remove(tmp.Name())
+		return "", err
+	}
+	return tmp.Name(), nil
+}
+
+// replaceLegacy writes text over a config.yaml that still says old. With
+// keepTime the file stays as old as it was: a newer one would win over
+// settings.yaml.
+func replaceLegacy(path, old, text string, keepTime bool) error {
+	path, err := filepath.EvalSymlinks(path) // dotfile managers link it
+	if err != nil {
 		return err
 	}
-	if err := os.Chtimes(tmp.Name(), st.ModTime(), st.ModTime()); err != nil {
+	st, err := os.Stat(path)
+	if err != nil {
 		return err
 	}
-	// an editor saved meanwhile: its version stays, for the next start
-	if now, err := os.Stat(path); err != nil || !now.ModTime().Equal(st.ModTime()) || now.Size() != st.Size() {
+	if st.Mode().Perm()&0o222 == 0 { // the rename would replace it all the same
+		return &fs.PathError{Op: "write", Path: path, Err: fs.ErrPermission}
+	}
+	tmp, err := tempLegacy(path, text, st.Mode().Perm())
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp)
+	if keepTime {
+		if err := os.Chtimes(tmp, st.ModTime(), st.ModTime()); err != nil {
+			return err
+		}
+	}
+	// an editor saved meanwhile: its version is not lost
+	if now, err := os.ReadFile(path); err != nil {
+		return err
+	} else if string(now) != old {
 		return errChanged
 	}
-	return os.Rename(tmp.Name(), path)
+	return os.Rename(tmp, path)
 }
 
 // renameStore is os.Rename (tests make it fail).
