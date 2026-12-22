@@ -423,9 +423,14 @@ func (m *Manager) handle(a account.Account, u Update) {
 	case *VaultRevoked:
 		if b := m.bookForLocked(a, p.VaultID); b != nil {
 			bi := m.infoLocked(*b)
-			bi.revoked, bi.reason = true, p.Reason
-			_ = notestate.WipeBook(b.ServerURL, b.Account, b.ID) // drafts, read markers (LGPD)
-			m.notices = append(m.notices, i18n.T(i18n.CliFeedLostAccess, b.Name))
+			bi.revoked, bi.reason, bi.lost = true, p.Reason, true
+			n, _ := notestate.Unsent(b.ServerURL, b.Account, b.ID)
+			_ = notestate.WipeBook(b.ServerURL, b.Account, b.ID) // drafts, read markers, recovered texts (LGPD)
+			if n > 0 {
+				m.notices = append(m.notices, i18n.N(i18n.CliFeedRevokedUnsent, n, b.Name, n))
+			} else {
+				m.notices = append(m.notices, i18n.T(i18n.CliFeedLostAccess, b.Name))
+			}
 		}
 	case *VaultUpdated:
 		if b := m.bookForLocked(a, p.VaultID); b != nil {

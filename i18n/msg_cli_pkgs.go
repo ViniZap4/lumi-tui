@@ -21,6 +21,7 @@ const (
 	CliDestInsideBook      Key = "cli.dest.inside_book"
 	CliFeedLostAccess      Key = "cli.feed.lost_access"
 	CliFeedLostUnsent      Key = "cli.feed.lost_unsent"
+	CliFeedRevokedUnsent   Key = "cli.feed.revoked_unsent"
 	CliFeedSevered         Key = "cli.feed.severed"
 	CliFeedConflictLineage Key = "cli.feed.conflict_lineage"
 	CliFeedConflict        Key = "cli.feed.conflict"
@@ -65,6 +66,8 @@ func init() {
 	defN(map[Key][2][2]string{
 		CliFeedLostUnsent: {{"Você não tem mais acesso a %q; %d texto não enviado continua em %s", "Você não tem mais acesso a %q; %d textos não enviados continuam em %s"},
 			{"You no longer have access to %q; %d unsent text is still in %s", "You no longer have access to %q; %d unsent texts are still in %s"}},
+		CliFeedRevokedUnsent: {{"Você não tem mais acesso a %q; %d texto não enviado foi apagado", "Você não tem mais acesso a %q; %d textos não enviados foram apagados"},
+			{"You no longer have access to %q; %d unsent text was deleted", "You no longer have access to %q; %d unsent texts were deleted"}},
 		CliFeedBooksAdded: {{"%d livro adicionado de %s", "%d livros adicionados de %s"}, {"%d book added from %s", "%d books added from %s"}},
 	})
 }

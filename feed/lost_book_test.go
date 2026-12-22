@@ -185,3 +185,29 @@ func TestALostBooksUnsentTextsStay(t *testing.T) {
 		l.kept(t)
 	}
 }
+
+// A live revoke acts at once, and its one notice has the number, no titles.
+func TestARevokeSaysHowManyUnsentTextsWent(t *testing.T) {
+	l := startWithBook(t, "u1")
+	t.Cleanup(func() { _ = notestate.WipeAccount(l.a.Server, l.a.Username) })
+	for n, want := range []string{
+		`Você não tem mais acesso a "Livro"`,
+		`Você não tem mais acesso a "Livro"; 1 texto não enviado foi apagado`,
+		`Você não tem mais acesso a "Livro"; 2 textos não enviados foram apagados`,
+	} {
+		for i := range n {
+			k := l.key
+			k.Note = strings.Repeat("Segredo", i+1) + ".md"
+			if err := notestate.SaveDraft(k, notestate.Draft{Body: "x"}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		l.handle(l.a, Update{State: books.FeedOpen, Payload: &VaultRevoked{VaultID: vid, Reason: "removed"}})
+		if got := l.PopNotices(); len(got) != 1 || got[0] != want {
+			t.Fatalf("%d unsent: %q", n, got)
+		}
+		if left, _ := notestate.Unsent(l.a.Server, l.a.Username, "b"); left != 0 {
+			t.Fatalf("%d left", left)
+		}
+	}
+}
