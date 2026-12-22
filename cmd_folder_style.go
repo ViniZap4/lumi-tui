@@ -3,12 +3,13 @@ package main
 // `lumi book folder-style <livro>/<pasta> [--tone t] [--icon i] [--inherit=false]
 // | --clear` (alias `lumi folder style`) (docs/SPEC-CORES-TIPOS.md §7): sets or clears a folder's
 // style in the book settings (explorer.folders). A local book edits its
-// .lumi/book.yaml (only the explorer.folders node); a bound book writes
+// .lumi/book.yaml (only the lines of the entry); a bound book writes
 // through the server (PATCH /api/vaults/:vault/settings, vault.manage)
 // and refreshes the explorer's cache. Validation is the shared
 // ValidateFolderStyles: the whole list is refused with the first error.
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,6 +20,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/vinizap/lumi/tui-client/bookyaml"
 	"github.com/vinizap/lumi/tui-client/folderstyle"
 	"github.com/vinizap/lumi/tui-client/i18n"
 )
@@ -79,16 +81,17 @@ func runFolderStyleCmd(args []string, stdout, stderr io.Writer) int {
 			}
 		}
 	}
-	var list []folderstyle.Folder
+	var raw []any
 	if t.remote() {
-		list, cerr = remoteFolderStyle(t, rel, ch)
+		raw, cerr = remoteFolderStyle(t, rel, ch)
 	} else {
-		list, cerr = localFolderStyle(t.root, rel, ch)
+		raw, cerr = localFolderStyle(t.root, rel, ch)
 	}
 	if cerr != nil {
 		return emit(stdout, stderr, f.json, nil, cerr, nil)
 	}
-	entry, styled := folderstyle.Find(list, rel)
+	list := folderstyle.FromRaw(raw)
+	entry, styled := folderstyle.FindRaw(raw, rel)
 	data := map[string]any{"book": t.bookName(), "folder": rel, "style": nil, "folders": folderstyle.Maps(list)}
 	if styled {
 		data["style"] = folderstyle.Maps([]folderstyle.Folder{entry})[0]
@@ -154,20 +157,20 @@ func invalidStyle(err error) *cliErr {
 	return newCliErrK("invalid_args", i18n.FsInvalid, nil, msg)
 }
 
-func localFolderStyle(root, rel string, ch folderstyle.Change) ([]folderstyle.Folder, *cliErr) {
-	list, err := folderstyle.Apply(folderstyle.ReadLocal(root), rel, ch)
-	if err != nil {
+func localFolderStyle(root, rel string, ch folderstyle.Change) ([]any, *cliErr) {
+	raw, err := folderstyle.ChangeLocal(root, rel, ch)
+	if errors.Is(err, folderstyle.ErrInvalid) {
 		return nil, invalidStyle(err)
 	}
-	if err := folderstyle.WriteLocal(root, list); err != nil {
-		return nil, newCliErrK("internal", i18n.FsInvalid, nil, err.Error())
+	if err != nil {
+		return nil, newCliErrK("internal", i18n.FsInvalid, nil, bookyaml.Message(err))
 	}
-	return list, nil
+	return raw, nil
 }
 
-// remoteFolderStyle reads the server's list, applies the change and
-// writes the whole list back (vault.manage).
-func remoteFolderStyle(t *opTarget, rel string, ch folderstyle.Change) ([]folderstyle.Folder, *cliErr) {
+// remoteFolderStyle reads the server's list, changes the one entry and
+// writes the list back, the others as they came (vault.manage).
+func remoteFolderStyle(t *opTarget, rel string, ch folderstyle.Change) ([]any, *cliErr) {
 	s, cerr := bookSession(t.book, "", nil)
 	if cerr != nil {
 		return nil, cerr
@@ -175,7 +178,7 @@ func remoteFolderStyle(t *opTarget, rel string, ch folderstyle.Change) ([]folder
 	path := "/api/vaults/" + url.PathEscape(t.book.VaultID) + "/settings"
 	type wire struct {
 		Explorer struct {
-			Folders []map[string]any `json:"folders"`
+			Folders []any `json:"folders"`
 		} `json:"explorer"`
 	}
 	status, h, data, cerr := s.do(http.MethodGet, path, nil)
@@ -187,14 +190,16 @@ func remoteFolderStyle(t *opTarget, rel string, ch folderstyle.Change) ([]folder
 		return nil, ce
 	}
 	var cur wire
-	if err := json.Unmarshal(data, &cur); err != nil {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.UseNumber() // numbers go back as they came
+	if err := dec.Decode(&cur); err != nil {
 		return nil, newCliErr("internal", err.Error(), nil)
 	}
-	list, err := folderstyle.Apply(foldersOf(cur.Explorer.Folders), rel, ch)
+	list, err := folderstyle.ChangeRaw(cur.Explorer.Folders, rel, ch)
 	if err != nil {
 		return nil, invalidStyle(err)
 	}
-	status, h, data, cerr = s.do(http.MethodPatch, path, map[string]any{"explorer": map[string]any{"folders": folderstyle.Maps(list)}})
+	status, h, data, cerr = s.do(http.MethodPatch, path, map[string]any{"explorer": map[string]any{"folders": list}})
 	if cerr != nil {
 		return nil, cerr
 	}
@@ -209,22 +214,6 @@ func remoteFolderStyle(t *opTarget, rel string, ch folderstyle.Change) ([]folder
 	if err := json.Unmarshal(data, &got); err != nil {
 		return nil, newCliErr("internal", err.Error(), nil)
 	}
-	out := foldersOf(got.Explorer.Folders)
-	_ = folderstyle.SaveCache(t.book.ID, out)
-	return out, nil
-}
-
-func foldersOf(raw []map[string]any) []folderstyle.Folder {
-	var out []folderstyle.Folder
-	for _, e := range raw {
-		f := folderstyle.Folder{}
-		f.Path, _ = e["path"].(string)
-		f.Tone, _ = e["tone"].(string)
-		f.Icon, _ = e["icon"].(string)
-		if v, ok := e["inherit"].(bool); ok && !v {
-			f.Inherit = &v
-		}
-		out = append(out, f)
-	}
-	return out
+	_ = folderstyle.SaveCache(t.book.ID, folderstyle.FromRaw(got.Explorer.Folders))
+	return got.Explorer.Folders, nil
 }

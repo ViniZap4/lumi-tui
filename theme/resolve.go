@@ -1,6 +1,7 @@
 package theme
 
 import (
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -144,6 +145,12 @@ func Export(id string) (text string, ok bool) {
 			f.Legacy = false
 			if r, _, _ := themes.Resolve(e.file); r != nil {
 				f.Logo, f.Appearance = r.Logo, r.Appearance
+				// an export has to load, and the format refuses text
+				// that this one only corrects (SPEC-THEMES §7)
+				if _, errs, _ := themes.Resolve(&f); len(errs) > 0 {
+					f.Slots = maps.Clone(f.Slots)
+					f.Slots["text"] = r.Slots["text"]
+				}
 			}
 		}
 		return themes.Write(&f), true

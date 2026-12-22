@@ -19,19 +19,20 @@ package main
 // choose between the v1 and the v2 verbs.
 
 import (
-	"bytes"
 	"encoding/json"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
-	"strconv"
 	"strings"
 	"sync"
 
 	"github.com/ViniZap4/lumi-spec/go/ops"
 	"gopkg.in/yaml.v3"
+
+	"github.com/vinizap/lumi/tui-client/bookyaml"
+	"github.com/vinizap/lumi/tui-client/i18n"
 )
 
 type yamlIssueStatus struct {
@@ -356,89 +357,27 @@ func remoteProjectsSettings(t *opTarget) *projectsSettings {
 	return out
 }
 
-// writeBookYAML applies fn to the book.yaml mapping and writes it back
-// (keeping every other key) through a temp file and a rename.
-func writeBookYAML(root string, fn func(m *yaml.Node)) error {
-	p := bookYAMLPath(root)
-	var doc yaml.Node
-	if b, err := os.ReadFile(p); err == nil {
-		if err := yaml.Unmarshal(b, &doc); err != nil {
-			return err
-		}
-	}
-	if doc.Kind == 0 || len(doc.Content) == 0 {
-		doc = yaml.Node{Kind: yaml.DocumentNode, Content: []*yaml.Node{{Kind: yaml.MappingNode, Tag: "!!map"}}}
-	}
-	fn(doc.Content[0])
-	var buf bytes.Buffer
-	enc := yaml.NewEncoder(&buf)
-	enc.SetIndent(2)
-	if err := enc.Encode(&doc); err != nil {
-		return err
-	}
-	_ = enc.Close()
-	out := buf.Bytes()
-	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-		return err
-	}
-	tmp := p + ".tmp"
-	if err := os.WriteFile(tmp, out, 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, p)
-}
-
-// yamlMap finds (or adds) the mapping under key in m.
-func yamlMap(m *yaml.Node, key string) *yaml.Node {
-	for i := 0; i+1 < len(m.Content); i += 2 {
-		if m.Content[i].Value == key {
-			if m.Content[i+1].Kind != yaml.MappingNode {
-				m.Content[i+1] = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
-			}
-			return m.Content[i+1]
-		}
-	}
-	v := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
-	m.Content = append(m.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: key}, v)
-	return v
-}
-
-func yamlSetString(m *yaml.Node, key, v string) {
-	val := &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: v}
-	for i := 0; i+1 < len(m.Content); i += 2 {
-		if m.Content[i].Value == key {
-			m.Content[i+1] = val
-			return
-		}
-	}
-	m.Content = append(m.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: key}, val)
-}
-
-func yamlSetInt(m *yaml.Node, key string, n int) {
-	val := &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!int", Value: strconv.Itoa(n)}
-	for i := 0; i+1 < len(m.Content); i += 2 {
-		if m.Content[i].Value == key {
-			m.Content[i+1] = val
-			return
-		}
-	}
-	m.Content = append(m.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: key}, val)
-}
-
 // setLocalProjectsModel writes projects.model (the finish and revert
 // phases of the migration, §9).
 func setLocalProjectsModel(root string, model int) error {
-	return writeBookYAML(root, func(m *yaml.Node) { yamlSetInt(yamlMap(m, "projects"), "model", model) })
+	return bookyaml.SetScalar(root, "projects", "model", func(any) any { return model })
 }
 
 // raiseLocalIssuesSeq stores issues.seq after an issue.create so a
 // deleted newest issue never gets its key back (§13). Never lowers it.
-func raiseLocalIssuesSeq(root string, seq int) {
-	if seq <= localProjectsSettings(root).Cfg.Seq {
-		return
-	}
-	_ = writeBookYAML(root, func(m *yaml.Node) { yamlSetInt(yamlMap(m, "issues"), "seq", seq) })
+func raiseLocalIssuesSeq(root string, seq int) error {
+	return bookyaml.SetScalar(root, "issues", "seq", func(old any) any {
+		if n, ok := old.(int); ok && seq <= n {
+			return nil
+		}
+		return seq
+	})
 }
+
+// localWarn tells the person about a side effect that failed after the op
+// itself was written. The CLI prints it on stderr (main.go); the
+// full-screen TUI cannot.
+var localWarn = func(string) {}
 
 // sortedKeys is the keys of a string map, sorted.
 func sortedKeys[V any](m map[string]V) []string {
@@ -452,29 +391,37 @@ func sortedKeys[V any](m map[string]V) []string {
 
 // afterLocalProjectsOp is the executor's side effects on a local book once
 // a plan is written: issues.seq after issue.create, projects.model: 2 after
-// the finish phase of project.migrate (SPEC-PROJECTS-V2 §9, §13).
-func afterLocalProjectsOp(op, root string, result any) {
+// the finish phase of project.migrate (SPEC-PROJECTS-V2 §9, §13). An error
+// means that the model could not be stored: the migration is not finished.
+func afterLocalProjectsOp(op, root string, result any) error {
 	switch op {
 	case "issue.create":
 		var r struct {
 			Seq int `json:"seq"`
 		}
 		if reJSON(result, &r) == nil && r.Seq > 0 {
-			raiseLocalIssuesSeq(root, r.Seq)
+			warnSeq(raiseLocalIssuesSeq(root, r.Seq))
 		}
 	case "project.migrate":
 		var s struct {
 			Seq int `json:"seq"`
 		}
 		if reJSON(result, &s) == nil && s.Seq > 0 {
-			raiseLocalIssuesSeq(root, s.Seq)
+			warnSeq(raiseLocalIssuesSeq(root, s.Seq))
 		}
 		var r struct {
 			DryRun bool `json:"dry_run"`
 			Model  int  `json:"model"`
 		}
 		if reJSON(result, &r) == nil && !r.DryRun && r.Model == 2 {
-			_ = setLocalProjectsModel(root, 2)
+			return setLocalProjectsModel(root, 2)
 		}
+	}
+	return nil
+}
+
+func warnSeq(err error) {
+	if err != nil {
+		localWarn(i18n.T(i18n.BookYamlSeq, bookyaml.Message(err)))
 	}
 }

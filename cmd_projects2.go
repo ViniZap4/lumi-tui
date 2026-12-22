@@ -33,9 +33,9 @@ import (
 	"unicode/utf8"
 
 	"github.com/ViniZap4/lumi-spec/go/ops"
+	"github.com/vinizap/lumi/tui-client/bookyaml"
 	"github.com/vinizap/lumi/tui-client/i18n"
 	"golang.org/x/text/unicode/norm"
-	"gopkg.in/yaml.v3"
 )
 
 // unionIssueFlags is every valued flag of the v1 and v2 issue verbs, so the
@@ -1213,7 +1213,7 @@ func runMigrateRevert(t *opTarget, jsonOut bool, stdout, stderr io.Writer) int {
 		return emit(stdout, stderr, jsonOut, nil, usageErrK(i18n.CliLocalNoFolder), nil)
 	}
 	if err := setLocalProjectsModel(t.root, 1); err != nil {
-		return emit(stdout, stderr, jsonOut, nil, newCliErr("internal", err.Error(), nil), nil)
+		return emit(stdout, stderr, jsonOut, nil, newCliErr("internal", bookyaml.Message(err), nil), nil)
 	}
 	var mine []*localChangeset
 	for _, cs := range listChangesets() {
@@ -1280,8 +1280,8 @@ func ensureLocalPrefix(t *opTarget, flag string) *cliErr {
 	if prefix == "" || prefix == cur {
 		return nil
 	}
-	if err := writeBookYAML(t.root, func(m *yaml.Node) { yamlSetString(yamlMap(m, "issues"), "prefix", prefix) }); err != nil {
-		return newCliErr("internal", err.Error(), nil)
+	if err := bookyaml.SetScalar(t.root, "issues", "prefix", func(any) any { return prefix }); err != nil {
+		return newCliErr("internal", bookyaml.Message(err), nil)
 	}
 	return nil
 }

@@ -3,12 +3,11 @@ package folderstyle
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/vinizap/lumi/tui-client/account"
 )
 
 func sp(s string) *string { return &s }
@@ -48,54 +47,101 @@ func TestApply(t *testing.T) {
 	}
 }
 
+func putBook(t *testing.T, text string) (root string) {
+	t.Helper()
+	root = t.TempDir()
+	os.MkdirAll(filepath.Join(root, ".lumi"), 0o755)
+	os.WriteFile(filepath.Join(root, ".lumi", "book.yaml"), []byte(text), 0o644)
+	return root
+}
+
+func bookText(root string) string {
+	b, _ := os.ReadFile(filepath.Join(root, ".lumi", "book.yaml"))
+	return string(b)
+}
+
 func TestFollow(t *testing.T) {
-	list := []Folder{{Path: "Projetos", Tone: "primary"}, {Path: "Projetos/Web", Icon: "folder.code"}, {Path: "ProjetosX", Tone: "muted"}, {Path: "Trabalho", Tone: "accent"}}
-	out, ch := Follow(list, "Projetos", sp("Trabalho"))
-	if !ch || js(out) != `[{"path":"Trabalho/Web","icon":"folder.code"},{"path":"ProjetosX","tone":"muted"},{"path":"Trabalho","tone":"accent"}]` {
-		t.Fatalf("move: %v %s", ch, js(out))
+	in := "explorer:\n  folders:\n    - {path: Projetos, tone: primary}\n    - {path: Projetos/Web, icon: folder.code}\n    - {path: ProjetosX, tone: muted}\n    - {path: Trabalho, tone: accent}\n"
+	root := putBook(t, in)
+	if err := FollowLocal(root, "Nada", sp("X")); err != nil || bookText(root) != in {
+		t.Fatalf("untouched list changed: %v", err)
 	}
-	out, ch = Follow(list, "Projetos", nil)
-	if !ch || len(out) != 2 {
-		t.Fatalf("delete: %s", js(out))
+	if err := FollowLocal(root, "Projetos", sp("Trabalho")); err != nil || js(ReadLocal(root)) != `[{"path":"Trabalho/Web","icon":"folder.code"},{"path":"ProjetosX","tone":"muted"},{"path":"Trabalho","tone":"accent"}]` {
+		t.Fatalf("move: %v %s", err, js(ReadLocal(root)))
 	}
-	if _, ch = Follow(list, "Nada", sp("X")); ch {
-		t.Fatal("untouched list changed")
+	if err := FollowLocal(root, "Trabalho", nil); err != nil || js(ReadLocal(root)) != `[{"path":"ProjetosX","tone":"muted"}]` {
+		t.Fatalf("delete: %v %s", err, js(ReadLocal(root)))
 	}
 }
 
-// Only explorer.folders changes in book.yaml: other keys and comments stay.
-func TestWriteLocalKeepsTheRest(t *testing.T) {
-	root := t.TempDir()
-	os.MkdirAll(filepath.Join(root, ".lumi"), 0o755)
-	orig := "# configurações do livro\ntimezone: America/Sao_Paulo # fuso\nexplorer:\n  outra: 1\n"
-	os.WriteFile(filepath.Join(root, ".lumi", "book.yaml"), []byte(orig), 0o644)
-	list := []Folder{{Path: "Projetos", Tone: "primary", Icon: "folder.star"}, {Path: "true", Tone: "info", Inherit: bp(false)}}
-	if err := WriteLocal(root, list); err != nil {
+// What a newer lumi or a person wrote and this version does not know:
+// not shown, and never lost by a change of another entry or a rename.
+const newer = `# configurações do livro
+timezone: America/Sao_Paulo # fuso
+explorer:
+  outra: 1
+  folders:
+    - {path: Projetos, tone: aurora, icon: folder.star} # tom novo
+    - {path: Projetos/Web, tone: info, badge: "3"}
+    - path: Diário
+      icon: folder.rocket
+      since: 2026-01-02
+    - {path: Arquivo, tone: muted}
+`
+
+func TestUnknownEntriesSurviveChangesAndMoves(t *testing.T) {
+	root := putBook(t, newer)
+	if js(ReadLocal(root)) != `[{"path":"Arquivo","tone":"muted"}]` {
+		t.Fatalf("shown: %s", js(ReadLocal(root)))
+	}
+	if _, err := ChangeLocal(root, "Arquivo", Change{Tone: sp("success")}); err != nil {
 		t.Fatal(err)
 	}
-	b, _ := os.ReadFile(filepath.Join(root, ".lumi", "book.yaml"))
-	got := string(b)
-	for _, want := range []string{"# configurações do livro", "timezone: America/Sao_Paulo # fuso", "outra: 1",
-		"- {path: Projetos, tone: primary, icon: folder.star}", `- {path: "true", tone: info, inherit: false}`} {
-		if !strings.Contains(got, want) {
-			t.Errorf("missing %q in\n%s", want, got)
+	if _, err := ChangeLocal(root, "Notas", Change{Tone: sp("info"), Inherit: bp(false)}); err != nil {
+		t.Fatal(err)
+	}
+	want := strings.Replace(newer, "tone: muted}\n", "tone: success}\n    - {path: Notas, tone: info, inherit: false}\n", 1)
+	if bookText(root) != want {
+		t.Fatalf("after two changes:\n%s", bookText(root))
+	}
+	if err := FollowLocal(root, "Projetos", sp("Trabalho")); err != nil {
+		t.Fatal(err)
+	}
+	if err := FollowLocal(root, "Diário", sp("Diário velho")); err != nil {
+		t.Fatal(err)
+	}
+	want = strings.NewReplacer("path: Projetos", "path: Trabalho", "path: Diário\n", "path: Diário velho\n").Replace(want)
+	if bookText(root) != want {
+		t.Fatalf("after two renames:\n%s", bookText(root))
+	}
+	// a change of the entry itself: only the key it names
+	if _, err := ChangeLocal(root, "Trabalho", Change{Icon: sp("folder")}); err != nil {
+		t.Fatal(err)
+	}
+	want = strings.Replace(want, "tone: aurora, icon: folder.star}", "tone: aurora}", 1)
+	if bookText(root) != want {
+		t.Fatalf("after the icon:\n%s", bookText(root))
+	}
+	if _, err := ChangeLocal(root, "Trabalho", Change{Clear: true}); err != nil || strings.Contains(bookText(root), "aurora") {
+		t.Fatalf("clear: %v\n%s", err, bookText(root))
+	}
+}
+
+func TestChangeLocalChecksWhatItBrings(t *testing.T) {
+	root := putBook(t, newer)
+	for _, bad := range []Change{{Tone: sp("#ff0000")}, {Icon: sp("star")}} {
+		if _, err := ChangeLocal(root, "Projetos", bad); !errors.Is(err, ErrInvalid) {
+			t.Errorf("%v: %v", js(bad), err)
 		}
 	}
-	if js(ReadLocal(root)) != js(list) {
-		t.Fatalf("read back %s", js(ReadLocal(root)))
+	if _, err := ChangeLocal(root, "../fora", Change{Tone: sp("info")}); !errors.Is(err, ErrInvalid) {
+		t.Error(err)
 	}
-	if err := FollowLocal(root, "Projetos", sp("Arquivo")); err != nil {
-		t.Fatal(err)
+	if _, err := ChangeLocal(root, "Notas", Change{Inherit: bp(false)}); err != nil { // nothing to store
+		t.Error(err)
 	}
-	if r := ReadLocal(root); len(r) != 2 || r[0].Path != "Arquivo" {
-		t.Fatalf("after follow %s", js(r))
-	}
-	if err := WriteLocal(root, nil); err != nil {
-		t.Fatal(err)
-	}
-	b, _ = os.ReadFile(filepath.Join(root, ".lumi", "book.yaml"))
-	if strings.Contains(string(b), "folders") || !strings.Contains(string(b), "outra: 1") {
-		t.Fatalf("cleared:\n%s", b)
+	if bookText(root) != newer {
+		t.Errorf("changed:\n%s", bookText(root))
 	}
 }
 
@@ -116,33 +162,46 @@ func TestReadLocalDropsInvalid(t *testing.T) {
 	}
 }
 
-type fakeClient struct {
-	stored []account.FolderStyleEntry
+// fakeClient is the server: the list as JSON, as somebody wrote it.
+type fakeClient struct{ stored string }
+
+func (f *fakeClient) list() (out []json.RawMessage, err error) {
+	return out, json.Unmarshal([]byte(f.stored), &out)
 }
 
-func (f *fakeClient) GetFolderStyles(context.Context, string) ([]account.FolderStyleEntry, error) {
-	return f.stored, nil
+func (f *fakeClient) GetFolderStyles(context.Context, string) ([]json.RawMessage, error) {
+	return f.list()
 }
 
-func (f *fakeClient) SetFolderStyles(_ context.Context, _ string, l []account.FolderStyleEntry) ([]account.FolderStyleEntry, error) {
-	f.stored = l
-	return l, nil
+func (f *fakeClient) SetFolderStyles(_ context.Context, _ string, l []any) ([]json.RawMessage, error) {
+	f.stored = js(l)
+	return f.list()
 }
 
-func TestBoundPutAndCache(t *testing.T) {
+// A bound book: the change is applied to what the server has now, not to
+// the list this lumi saw before, and what it does not know goes back as it
+// came.
+func TestBoundChangeStartsFromTheServersList(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
-	c := &fakeClient{}
-	list := []Folder{{Path: "Projetos", Tone: "primary"}}
-	if _, err := Put(context.Background(), c, "b1", "v1", list); err != nil {
+	ctx := context.Background()
+	c := &fakeClient{stored: `[]`}
+	if _, err := ChangeBound(ctx, c, "b1", "v1", "Projetos", Change{Tone: sp("primary")}); err != nil {
 		t.Fatal(err)
 	}
-	if got, ok := Cached("b1"); !ok || js(got) != js(list) {
+	if got, ok := Cached("b1"); !ok || js(got) != `[{"path":"Projetos","tone":"primary"}]` {
 		t.Fatalf("cache %s %v", js(got), ok)
 	}
-	c.stored = append(c.stored, account.FolderStyleEntry{Path: "X", Tone: "nope"})
-	got, err := Refresh(context.Background(), c, "b1", "v1")
-	if err != nil || js(got) != js(list) {
-		t.Fatalf("refresh %s %v", js(got), err)
+	// others wrote meanwhile
+	c.stored = `[{"path":"Projetos","tone":"primary"},{"path":"X","rank":12345678901234567890,"tone":"nova"},{"path":"Y","tone":"info"}]`
+	got, err := ChangeBound(ctx, c, "b1", "v1", "Projetos", Change{Icon: sp("folder.star")})
+	if err != nil || c.stored != `[{"icon":"folder.star","path":"Projetos","tone":"primary"},{"path":"X","rank":12345678901234567890,"tone":"nova"},{"path":"Y","tone":"info"}]` {
+		t.Fatalf("%v %s", err, c.stored)
+	}
+	if js(got) != `[{"path":"Projetos","tone":"primary","icon":"folder.star"},{"path":"Y","tone":"info"}]` {
+		t.Fatalf("shown %s", js(got))
+	}
+	if list, err := Refresh(ctx, c, "b1", "v1"); err != nil || js(list) != js(got) {
+		t.Fatalf("refresh %s %v", js(list), err)
 	}
 }

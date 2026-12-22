@@ -237,6 +237,51 @@ func TestCaptureVectors(t *testing.T) {
 	}
 }
 
+// issues.seq, issues.prefix and projects.model: a book.yaml they cannot
+// edit stays as it is, and the person is told.
+func TestLocalSettingsWritersNeverEraseASection(t *testing.T) {
+	old := localWarn
+	t.Cleanup(func() { localWarn = old })
+	for _, in := range []string{
+		"issues: {prefix: ZZ, seq: 2}\nprojects: {model: 1, overview: true}\n",
+		"base: &b\n  model: 1\nissues: *b\nprojects: *b\n",
+		"issues: [\n",
+	} {
+		root := t.TempDir()
+		writeFiles(t, root, map[string]string{".lumi/book.yaml": in})
+		told := ""
+		localWarn = func(s string) { told += s }
+		if err := afterLocalProjectsOp("issue.create", root, map[string]any{"seq": 9}); err != nil || !strings.Contains(told, "issues.seq") {
+			t.Errorf("seq: %v, told %q", err, told)
+		}
+		if err := afterLocalProjectsOp("project.migrate", root, map[string]any{"model": 2}); err == nil {
+			t.Error("a model that was not stored is not reported")
+		}
+		if cerr := ensureLocalPrefix(&opTarget{root: root}, "NEW"); cerr == nil {
+			t.Error("a prefix that was not stored is not reported")
+		}
+		if b, _ := os.ReadFile(bookYAMLPath(root)); string(b) != in {
+			t.Errorf("%q became %q", in, b)
+		}
+	}
+	root := t.TempDir()
+	in := "# livro\r\nissues:\r\n  prefix: ZZ # chave\r\n  nova: {a: 1}\r\n\r\nprojects:\r\n  model: 1\r\n"
+	writeFiles(t, root, map[string]string{".lumi/book.yaml": in})
+	if err := afterLocalProjectsOp("issue.create", root, map[string]any{"seq": 9}); err != nil {
+		t.Fatal(err)
+	}
+	if err := afterLocalProjectsOp("project.migrate", root, map[string]any{"model": 2}); err != nil {
+		t.Fatal(err)
+	}
+	if cerr := ensureLocalPrefix(&opTarget{root: root}, "NEW"); cerr != nil {
+		t.Fatal(cerr)
+	}
+	want := strings.NewReplacer("prefix: ZZ", "prefix: NEW", "issues:\r\n", "issues:\r\n  seq: 9\r\n", "model: 1", "model: 2").Replace(in)
+	if b, _ := os.ReadFile(bookYAMLPath(root)); string(b) != want {
+		t.Errorf("%q\nwant\n%q", b, want)
+	}
+}
+
 func TestLocalProjectsSettings(t *testing.T) {
 	root := t.TempDir()
 	if s := localProjectsSettings(root); s.Cfg.Model != 0 {

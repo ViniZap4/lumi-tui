@@ -17,6 +17,7 @@ import (
 	"github.com/ViniZap4/lumi-spec/go/ops"
 
 	"github.com/vinizap/lumi/tui-client/booktpl"
+	"github.com/vinizap/lumi/tui-client/bookyaml"
 	"github.com/vinizap/lumi/tui-client/i18n"
 )
 
@@ -254,7 +255,12 @@ func execLocalMulti(inv *opInvocation, t *opTarget, raw json.RawMessage, ctx ops
 			}
 			cs.Steps = append(cs.Steps, localStep{Note: rel, Create: s.Create, Edits: s.Edits, Inverse: s.Inverse})
 		}
-		afterLocalProjectsOp(inv.op.Name, t.root, out.Result)
+		if err := afterLocalProjectsOp(inv.op.Name, t.root, out.Result); err != nil {
+			if cs != nil && saveChangeset(cs) == nil { // written: keep the undo
+				resp.ChangesetID = cs.ID
+			}
+			return newCliErr("internal", bookyaml.Message(err), nil)
+		}
 		resp.Results = append(resp.Results, r)
 	}
 	if cs != nil && saveChangeset(cs) == nil {

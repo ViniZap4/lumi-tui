@@ -329,6 +329,34 @@ func TestExportRoundTrips(t *testing.T) {
 	}
 }
 
+// An export has to load: text the new format would refuse comes out
+// corrected, while the terminal goes on drawing it as written.
+func TestExportCorrectsUnreadableText(t *testing.T) {
+	home(t)
+	files := map[string]struct{ text, bg, dark string }{
+		"White":  {"#ffffff", "#fefefe", "false"},
+		"Same":   {"#777777", "#777777", "true"},
+		"Nearly": {"#111111", "#000000", "true"},
+	}
+	for name, c := range files {
+		put(t, name+".yaml", "name: "+name+"\nis_dark: "+c.dark+"\nbackground: \""+c.bg+"\"\ntext: \""+c.text+"\"\nprimary: \"#3050d0\"\n")
+	}
+	for name, c := range files {
+		out, ok := Export(name)
+		e := newEntry("x.yaml", "", []byte(out), nil)
+		got := e.load()
+		if !ok || got == nil {
+			t.Fatalf("%s does not load: %v\n%s", name, e.errs, out)
+		}
+		if x := themes.Contrast(string(got.Text), c.bg); x < 4.5 {
+			t.Errorf("%s: %s on %s is %.2f", name, got.Text, c.bg, x)
+		}
+		if th, from := choose(true, name); from != "file" || string(th.Text) != c.text {
+			t.Errorf("%s is drawn with %s", name, th.Text)
+		}
+	}
+}
+
 // A folder on a mount that stopped answering stalls the reload only: the
 // interface keeps drawing and listing themes.
 func TestStalledFolderDoesNotFreezeTheInterface(t *testing.T) {

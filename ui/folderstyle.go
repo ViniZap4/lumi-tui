@@ -23,6 +23,7 @@ import (
 
 	"github.com/vinizap/lumi/tui-client/account"
 	"github.com/vinizap/lumi/tui-client/books"
+	"github.com/vinizap/lumi/tui-client/bookyaml"
 	"github.com/vinizap/lumi/tui-client/folderstyle"
 	"github.com/vinizap/lumi/tui-client/i18n"
 	"github.com/vinizap/lumi/tui-client/kindstyle"
@@ -50,6 +51,7 @@ type folderPick struct {
 	tone    int    // index in pickTones
 	icon    int    // index in kindstyle.FolderIcons
 	inherit bool
+	was     [3]any               // tone, icon and inherit when it opened
 	orig    []folderstyle.Folder // the list when the picker opened
 	bound   *books.Book          // nil: a local book
 }
@@ -57,8 +59,28 @@ type folderPick struct {
 func (p *folderPick) toneID() string { return pickTones[p.tone] }
 func (p *folderPick) iconID() string { return kindstyle.FolderIcons[p.icon].ID }
 
-// list is the book's list with the picker's choice applied (the preview
-// and what Enter writes).
+func (p *folderPick) now() [3]any { return [3]any{p.toneID(), p.iconID(), p.inherit} }
+
+// change is what the person changed since the picker opened. The entry may
+// have changed elsewhere meanwhile, or hold a tone this version does not
+// know: what they did not touch stays.
+func (p *folderPick) change() folderstyle.Change {
+	var ch folderstyle.Change
+	tone, icon, inh := p.toneID(), p.iconID(), p.inherit
+	if p.was[0] != tone {
+		ch.Tone = &tone
+	}
+	if p.was[1] != icon {
+		ch.Icon = &icon
+	}
+	if p.was[2] != inh {
+		ch.Inherit = &inh
+	}
+	return ch
+}
+
+// list is the book's list with the picker's choice applied, for the
+// preview; it is never written.
 func (p *folderPick) list() ([]folderstyle.Folder, error) {
 	tone, icon, inh := p.toneID(), p.iconID(), p.inherit
 	return folderstyle.Apply(p.orig, p.rel, folderstyle.Change{Tone: &tone, Icon: &icon, Inherit: &inh})
@@ -176,6 +198,7 @@ func (m Model) openFolderStyle() (Model, tea.Cmd) {
 		}
 		p.inherit = f.Inherit == nil || *f.Inherit
 	}
+	p.was = p.now()
 	m.fsPick = p
 	return m, m.refreshFolderStylesCmd()
 }
@@ -204,9 +227,9 @@ func (m Model) updateFolderPick(key string) (tea.Model, tea.Cmd) {
 		p.inherit = !p.inherit
 	case "x":
 		p.tone, p.icon, p.inherit = 0, 0, true
-		return m.applyFolderPick()
+		return m.applyFolderPick(folderstyle.Change{Clear: true})
 	case "enter":
-		return m.applyFolderPick()
+		return m.applyFolderPick(p.change())
 	case "esc", "q", "ctrl+c":
 		m.closeFolderPick()
 	}
@@ -229,7 +252,7 @@ type folderStylesMsg struct {
 	prev []folderstyle.Folder
 }
 
-func (m Model) applyFolderPick() (tea.Model, tea.Cmd) {
+func (m Model) applyFolderPick(ch folderstyle.Change) (tea.Model, tea.Cmd) {
 	p := m.fsPick
 	m.closeFolderPick()
 	list, err := p.list()
@@ -237,8 +260,8 @@ func (m Model) applyFolderPick() (tea.Model, tea.Cmd) {
 		return m, m.showToast(i18n.T(i18n.FsInvalid, err.Error()), ToastError, 4*time.Second)
 	}
 	if p.bound == nil {
-		if err := folderstyle.WriteLocal(m.rootDir, list); err != nil {
-			return m, m.showToast(i18n.T(i18n.FsInvalid, err.Error()), ToastError, 4*time.Second)
+		if _, err := folderstyle.ChangeLocal(m.rootDir, p.rel, ch); err != nil {
+			return m, m.showToast(i18n.T(i18n.FsInvalid, bookyaml.Message(err)), ToastError, 6*time.Second)
 		}
 		bookKindCache.Delete(m.rootDir)
 		return m, nil
@@ -254,7 +277,7 @@ func (m Model) applyFolderPick() (tea.Model, tea.Cmd) {
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		got, err := folderstyle.Put(ctx, c, book.ID, book.VaultID, list)
+		got, err := folderstyle.ChangeBound(ctx, c, book.ID, book.VaultID, p.rel, ch)
 		return folderStylesMsg{bookID: book.ID, list: got, err: err, put: true, prev: prev}
 	}
 }
@@ -297,7 +320,12 @@ func (m Model) refreshFolderStylesCmd() tea.Cmd {
 
 func (m Model) onFolderStyles(msg folderStylesMsg) (tea.Model, tea.Cmd) {
 	if msg.err != nil {
-		boundFolders.Store(msg.bookID, msg.prev)
+		// back to the last list the server gave
+		list, ok := folderstyle.Cached(msg.bookID)
+		if !ok {
+			list = msg.prev
+		}
+		boundFolders.Store(msg.bookID, list)
 		if folderstyle.Forbidden(msg.err) {
 			return m, m.showToast(i18n.T(i18n.FsNeedManage), ToastError, 4*time.Second)
 		}
@@ -308,19 +336,22 @@ func (m Model) onFolderStyles(msg folderStylesMsg) (tea.Model, tea.Cmd) {
 }
 
 // followFolderLocal rewrites a local book's entries after the explorer
-// renamed (to != nil) or deleted a folder. Bound books: the server.
-func (m Model) followFolderLocal(fromAbs string, toAbs *string) {
+// renamed (to != nil) or deleted a folder, and says so when they could not
+// follow. Bound books: the server.
+func (m *Model) followFolderLocal(fromAbs string, toAbs *string) tea.Cmd {
 	if b := m.activeBook(); b != nil && b.IsBound() {
-		return
+		return nil
 	}
 	var to *string
 	if toAbs != nil {
 		r := filepath.ToSlash(m.relOf(*toAbs))
 		to = &r
 	}
-	if err := folderstyle.FollowLocal(m.rootDir, filepath.ToSlash(m.relOf(fromAbs)), to); err == nil {
-		bookKindCache.Delete(m.rootDir)
+	if err := folderstyle.FollowLocal(m.rootDir, filepath.ToSlash(m.relOf(fromAbs)), to); err != nil {
+		return m.showToast(i18n.T(i18n.FsNotFollowed, bookyaml.Message(err)), ToastError, 6*time.Second)
 	}
+	bookKindCache.Delete(m.rootDir)
+	return nil
 }
 
 // ---- rendering -----------------------------------------------------------------

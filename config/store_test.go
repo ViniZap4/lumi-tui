@@ -552,6 +552,121 @@ func TestSettingsFileThatCannotBeReadIsNeverReplaced(t *testing.T) {
 	}
 }
 
+// breakStore makes settings.yaml unreadable; the result puts back
+// the text given (rows the Mac app changed meanwhile) and the time it had.
+func breakStore(t *testing.T, p string) (mend func(text string)) {
+	t.Helper()
+	st, err := os.Stat(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, p, "version: 9\n", st.ModTime())
+	return func(text string) { t.Helper(); write(t, p, text, st.ModTime()) }
+}
+
+// A theme picked, or reset, while settings.yaml cannot be read goes there
+// with the next Save that works.
+func TestThemeActIsRetriedOnceSettingsCanBeRead(t *testing.T) {
+	d := cfgDir(t)
+	p := filepath.Join(d, "settings.yaml")
+	text := storeHead + "  appearance.theme-dark: dracula\n  appearance.theme-light: gruvbox-light\n"
+	write(t, p, text, time.Now().Add(-time.Hour))
+	c := Load()
+	mend := breakStore(t, p)
+	if err := c.PickTheme(true, "nord"); err != nil {
+		t.Fatal(err)
+	}
+	c.ResetTheme(false)
+	if err := c.Save(); !errors.Is(err, ErrUnreadable) {
+		t.Fatal(err)
+	}
+	mend(text)
+	mustSave(t, c)
+	if s := readFile(t, p); !strings.Contains(s, "theme-dark: nord") || strings.Contains(s, "theme-light") {
+		t.Errorf("settings.yaml:\n%s", s)
+	}
+}
+
+// After a Save that only reached config.yaml, the next start takes from it
+// what was changed here and nothing else: the Mac's rows stay, although
+// config.yaml is the newer file. The same for a Save by another process.
+func TestOnlyWhatChangedHereWinsAfterAnUnreadableFile(t *testing.T) {
+	text := storeHead + "  appearance.theme-dark: dracula\n  appearance.theme-light: gruvbox-light\n  editor.escape-timeout: 300\n  general.mouse: true\n"
+	mac := strings.NewReplacer("300", "700", "mouse: true", "mouse: false").Replace(text)
+	for _, way := range []string{"start", "older file", "second save", "other process"} {
+		t.Run(way, func(t *testing.T) {
+			d := cfgDir(t)
+			p, legacy := filepath.Join(d, "settings.yaml"), filepath.Join(d, "config.yaml")
+			write(t, p, text, time.Now().Add(-time.Hour))
+			mustSave(t, Load()) // config.yaml spells out 300 and true
+			other := Load()
+			c := Load()
+			mend := breakStore(t, p)
+			c.Zen = true
+			if err := c.PickTheme(true, "nord"); err != nil {
+				t.Fatal(err)
+			}
+			c.ResetTheme(false)
+			if err := c.Save(); !errors.Is(err, ErrUnreadable) {
+				t.Fatal(err)
+			}
+			if way == "second save" { // a new start, still unreadable
+				c = Load()
+				if !c.Zen || c.DarkTheme != "nord" {
+					t.Fatalf("%v %s", c.Zen, c.DarkTheme)
+				}
+				c.PreviewLines = 20
+				if err := c.Save(); !errors.Is(err, ErrUnreadable) {
+					t.Fatal(err)
+				}
+			}
+			mend(mac)
+			if way == "older file" {
+				at := time.Now().Add(-2 * time.Hour)
+				_ = os.Chtimes(legacy, at, at)
+			}
+			if way == "other process" {
+				mustSave(t, other)
+			}
+			for range 2 {
+				c = Load()
+				if c.LoadError() != nil || !c.Zen || c.DarkTheme != "nord" || c.ThemeChosen(false) || c.EscapeTimeoutMs != 700 || c.Mouse {
+					t.Errorf("%v zen %v, %s, light chosen %v, escape %d, mouse %v", c.LoadError(), c.Zen, c.DarkTheme, c.ThemeChosen(false), c.EscapeTimeoutMs, c.Mouse)
+				}
+				if way == "second save" && c.PreviewLines != 20 {
+					t.Error("the second change is lost")
+				}
+			}
+			if s := readFile(t, p); !strings.Contains(s, "appearance.zen: true") || !strings.Contains(s, "theme-dark: nord") || strings.Contains(s, "theme-light") {
+				t.Errorf("settings.yaml:\n%s", s)
+			}
+			if s := readFile(t, legacy); strings.Contains(s, unsavedKey) {
+				t.Error("still listed as unsaved")
+			}
+		})
+	}
+}
+
+// Going back to the old value before the file can be read is a change too.
+func TestChangeTakenBackWhileUnreadable(t *testing.T) {
+	d := cfgDir(t)
+	p := filepath.Join(d, "settings.yaml")
+	text := storeHead + "  appearance.zen: false\n"
+	write(t, p, text, time.Now().Add(-time.Hour))
+	c := Load()
+	mend := breakStore(t, p)
+	for _, v := range []bool{true, false} {
+		c.Zen = v
+		if err := c.Save(); !errors.Is(err, ErrUnreadable) {
+			t.Fatal(err)
+		}
+	}
+	mend(text)
+	if c := Load(); c.Zen {
+		t.Error("the change taken back is there again")
+	}
+}
+
 // S2: removing the old theme line at start waits for the same lock.
 func TestDroppingAThemeLineTakesTheLock(t *testing.T) {
 	if runtime.GOOS == "windows" {

@@ -86,15 +86,15 @@ func (m Model) finishFolderMove(fromAbs, toAbs string) (tea.Model, tea.Cmd) {
 			return m.inputErr(err.Error())
 		}
 	}
-	m.followFolderLocal(fromAbs, &toAbs)
+	told := m.followFolderLocal(fromAbs, &toAbs)
 	if dir := filepath.Dir(toAbs); dir != m.currentDir {
 		m.clearFilter()
 		cmd := m.navigateTo(dir, 0)
 		m.pendingSelect = toAbs
-		return m, cmd
+		return m, tea.Batch(told, cmd)
 	}
 	m.pendingSelect = toAbs
-	return m, m.loadItems
+	return m, tea.Batch(told, m.loadItems)
 }
 
 // folderMoveErrors are the rename route's refusals with their own copy.

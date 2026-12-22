@@ -177,24 +177,16 @@ func (c *Client) GetBookSettings(ctx context.Context, vaultID string) (string, [
 	return v.Templates.Folder, v.Rules, nil
 }
 
-// FolderStyleEntry is one `explorer.folders` entry of the book settings
-// (docs/SPEC-CORES-TIPOS.md §7.1). Inherit nil means true.
-type FolderStyleEntry struct {
-	Path    string `json:"path"`
-	Tone    string `json:"tone,omitempty"`
-	Icon    string `json:"icon,omitempty"`
-	Inherit *bool  `json:"inherit,omitempty"`
-}
-
 // GetFolderStyles calls `GET /api/vaults/:vault/settings` and returns
-// `explorer.folders` (needs note.read).
-func (c *Client) GetFolderStyles(ctx context.Context, vaultID string) ([]FolderStyleEntry, error) {
+// `explorer.folders` (docs/SPEC-CORES-TIPOS.md §7.1; needs note.read), each
+// entry as the server wrote it.
+func (c *Client) GetFolderStyles(ctx context.Context, vaultID string) ([]json.RawMessage, error) {
 	if vaultID == "" {
 		return nil, fmt.Errorf("GetFolderStyles: vaultID is required")
 	}
 	var v struct {
 		Explorer struct {
-			Folders []FolderStyleEntry `json:"folders"`
+			Folders []json.RawMessage `json:"folders"`
 		} `json:"explorer"`
 	}
 	if err := c.do(ctx, "GET", "/api/vaults/"+url.PathEscape(vaultID)+"/settings", nil, true, &v); err != nil {
@@ -206,17 +198,17 @@ func (c *Client) GetFolderStyles(ctx context.Context, vaultID string) ([]FolderS
 // SetFolderStyles calls `PATCH /api/vaults/:vault/settings` with the whole
 // `explorer.folders` list (needs vault.manage; 403 otherwise) and returns
 // the list the server stored.
-func (c *Client) SetFolderStyles(ctx context.Context, vaultID string, folders []FolderStyleEntry) ([]FolderStyleEntry, error) {
+func (c *Client) SetFolderStyles(ctx context.Context, vaultID string, folders []any) ([]json.RawMessage, error) {
 	if vaultID == "" {
 		return nil, fmt.Errorf("SetFolderStyles: vaultID is required")
 	}
 	if folders == nil {
-		folders = []FolderStyleEntry{}
+		folders = []any{}
 	}
 	body := map[string]any{"explorer": map[string]any{"folders": folders}}
 	var v struct {
 		Explorer struct {
-			Folders []FolderStyleEntry `json:"folders"`
+			Folders []json.RawMessage `json:"folders"`
 		} `json:"explorer"`
 	}
 	if err := c.do(ctx, "PATCH", "/api/vaults/"+url.PathEscape(vaultID)+"/settings", body, true, &v); err != nil {

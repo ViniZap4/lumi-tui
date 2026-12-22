@@ -338,13 +338,25 @@ func load(home string, mode loadMode) (cfg *Config, pending bool) {
 			}
 		}
 		in := legacyInput(raw)
+		unsaved := readUnsaved(raw)
 		for _, r := range themeRows {
-			// starting never adds a theme row to the shared file
-			if _, has := existing.Settings[r.id]; !has || cfg.themeLines[r.id] == "" {
+			// starting never adds a theme row to the shared file, unless
+			// the person picked it and it could not be written then
+			_, has := existing.Settings[r.id]
+			if !has && !slices.Contains(unsaved, r.key) || cfg.themeLines[r.id] == "" {
 				delete(in, r.key)
 			}
 		}
+		var reset []string
+		if len(unsaved) > 0 && exists {
+			reset = preferUnsaved(in, existing, unsaved, raw)
+			legacyNewer = true
+		}
 		merged, _ = settings.Migrate(settings.Default(), "tui-config", in, ex, legacyNewer)
+		for _, id := range reset {
+			delete(merged.Settings, id)
+			delete(merged.Unknown, id)
+		}
 	}
 	for _, b := range bindings {
 		if v, ok := merged.Settings[b.id]; ok {
@@ -355,6 +367,9 @@ func load(home string, mode loadMode) (cfg *Config, pending bool) {
 	cfg.store = &storeState{file: merged, base: cfg.snapshot()}
 	write := (raw != nil && !exists) || (exists && !sameSettings(existing, merged))
 	stale := staleThemeKeys(raw, merged)
+	if _, ok := raw[unsavedKey]; ok {
+		stale = append(stale, unsavedKey) // written now
+	}
 	if mode == lookOnly && (write || len(stale) > 0) {
 		return cfg, true
 	}
@@ -543,12 +558,11 @@ func (c *Config) saveStore(home string) error {
 	f, exists, readable := readStore(path)
 	if !readable {
 		c.themesToLines()
-		for id, a := range c.themeActs {
+		for id, a := range c.themeActs { // the acts stay for the next Save
 			if a == themeReset {
 				c.setThemeLine(id, "")
 			}
 		}
-		c.themeActs = nil
 		return ErrUnreadable // config.yaml still gets written
 	}
 	if !exists {
@@ -561,7 +575,7 @@ func (c *Config) saveStore(home string) error {
 		if isThemeRow(b.id) {
 			continue // only by an explicit act (themes.go)
 		}
-		if c.store != nil && settings.Equal(cur, c.store.base[b.id]) {
+		if c.store != nil && settings.Equal(cur, c.store.base[b.id]) && !slices.Contains(c.unsaved, legacyKey(b.id)) {
 			continue // unchanged here: keep whatever is on disk (maybe from the Mac app)
 		}
 		if !present && settings.Equal(cur, reg.ByID[b.id].Default) {

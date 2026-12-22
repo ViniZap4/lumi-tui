@@ -112,3 +112,49 @@ func TestFolderStylePickerEnglish(t *testing.T) {
 	m = keys(t, m, "s", "l", "l", "l", "l", "l", "i")
 	golden(t, "folder-style-picker-en-100x24", headerless(m.View()))
 }
+
+// The picker writes what the person changed in it, on the list the file
+// has when they press Enter: another client's change made while it was open
+// stays, and so does a tone this version does not know.
+func TestFolderPickKeepsChangesMadeMeanwhile(t *testing.T) {
+	root := folderStyleBook(t)
+	p := filepath.Join(root, ".lumi", "book.yaml")
+	mustWrite(t, p, "explorer:\n  folders:\n    - {path: Projetos, tone: info}\n")
+	m := NewModelWithInitialNote(root, "")
+	m = drive(m)
+	m.width, m.height = 100, 24
+	m = cursorTo(t, m, "Projetos")
+	m = keys(t, m, "s", "j", "l")
+	mustWrite(t, p, "explorer:\r\n  folders:\r\n    - {path: Projetos, tone: aurora}\r\n    - {path: Diário, tone: danger}\r\n")
+	keys(t, m, "enter")
+	b, _ := os.ReadFile(p)
+	if string(b) != "explorer:\r\n  folders:\r\n    - {path: Projetos, tone: aurora, icon: folder.star}\r\n    - {path: Diário, tone: danger}\r\n" {
+		t.Errorf("%q", b)
+	}
+}
+
+// Styles that cannot follow a rename are told, and the file stays.
+func TestFolderRenameSaysWhenStylesCannotFollow(t *testing.T) {
+	root := folderStyleBook(t)
+	p := filepath.Join(root, ".lumi", "book.yaml")
+	in := "explorer: {folders: [{path: Projetos, tone: info}]}\n"
+	mustWrite(t, p, in)
+	m := NewModelWithInitialNote(root, "")
+	m = drive(m)
+	m.width, m.height = 100, 24
+	m = cursorTo(t, m, "Projetos")
+	next, cmd := m.Update(keyMsg("r"))
+	m = settle(next.(Model), cmd)
+	m.inputValue = "Trabalho"
+	next, _ = m.Update(keyMsg("enter"))
+	m = next.(Model)
+	if !strings.Contains(m.toastMsg, "O estilo da pasta não acompanhou") || !strings.Contains(m.toastMsg, "explorer") {
+		t.Errorf("toast %q", m.toastMsg)
+	}
+	if _, err := os.Stat(filepath.Join(root, "Trabalho")); err != nil {
+		t.Error("the rename itself did not happen")
+	}
+	if b, _ := os.ReadFile(p); string(b) != in {
+		t.Errorf("%q", b)
+	}
+}

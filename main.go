@@ -40,6 +40,7 @@ func main() {
 		// its protocol) and the full-screen TUI never does either: the
 		// prompt is removed again below before the TUI starts.
 		enableCLIStepUp(os.Args[1])
+		localWarn = func(msg string) { fmt.Fprintln(os.Stderr, msg) }
 		switch os.Args[1] {
 		case "login":
 			os.Exit(runLoginCmd(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
@@ -129,6 +130,7 @@ func main() {
 	// Past this point the full-screen TUI runs (`lumi`, `lumi <dir>`,
 	// `lumi open` falling through): it must never prompt on the terminal.
 	disableStepUpForTUI()
+	localWarn = func(string) {}
 
 	rootDir, initialNote, splash, exitCode, ok := parseArgs(takeReduceMotion(os.Args[1:]))
 	if !ok {

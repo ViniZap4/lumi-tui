@@ -58,6 +58,7 @@ type Config struct {
 	// `lumi open --web` (default: lumi-api.<host> → lumi.<host>).
 	WebOrigins map[string]string
 	store      *storeState         // settings.yaml bookkeeping (store.go); nil for Defaults()
+	unsaved    []string            // config.yaml keys settings.yaml lacks (unsaved.go)
 	loadErr    error               // LoadError
 	themeActs  map[string]themeAct // picked or reset since the last save (themes.go)
 	themeLines map[string]string   // theme rows that live in config.yaml, by id
@@ -384,6 +385,9 @@ func parseLegacy(cfg *Config, data string) map[string]string {
 	return raw
 }
 
+// betweenFiles lets a test look between the two writes of Save.
+var betweenFiles = func() {}
+
 // Save writes the config back to ~/.config/lumi/config.yaml.
 func (c *Config) Save() error {
 	home, err := os.UserHomeDir()
@@ -403,16 +407,28 @@ func (c *Config) Save() error {
 	// One lock for both files: config.yaml, written last, is the newer one
 	// and would win at the next start over a change made in between.
 	unlock, storeErr := lockStore(home)
+	if storeErr == nil {
+		defer unlock()
+	}
+	c.takeUnsaved(configDir)
 	if storeErr != nil {
 		c.themesToLines()
 	} else {
-		defer unlock()
 		storeErr = c.saveStore(home)
 	}
+	if storeErr != nil {
+		c.unsaved = c.unsavedKeys()
+	} else {
+		c.unsaved = nil
+	}
+	betweenFiles()
 	if err := c.saveLegacy(configDir); err != nil {
 		return err
 	}
 	if storeErr != nil {
+		if c.store != nil { // from here on, what differs from config.yaml
+			c.store.base = c.snapshot()
+		}
 		return storeErr
 	}
 	return rejected
@@ -507,6 +523,9 @@ project_display: %s
 	}
 	if c.CommentsAuthor != "" {
 		content += "\n# The name comments are signed with on local books (empty = the login name)\ncomments.author: " + c.CommentsAuthor + "\n"
+	}
+	if len(c.unsaved) > 0 {
+		content += "\n" + unsavedKey + ": " + strings.Join(c.unsaved, " ") + "\n"
 	}
 	return os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte(content), 0644)
 }

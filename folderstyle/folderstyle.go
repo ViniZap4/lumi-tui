@@ -1,7 +1,7 @@
 // Package folderstyle reads and writes a book's folder styles
 // (docs/SPEC-CORES-TIPOS.md §7): `explorer.folders` of the book settings.
-// Local books keep them in <book>/.lumi/book.yaml (edited in place: only
-// the explorer.folders node changes); bound books on the server (PATCH
+// Local books keep them in <book>/.lumi/book.yaml (package bookyaml: only
+// the lines of the entry change); bound books on the server (PATCH
 // /api/vaults/:vault/settings, vault.manage), cached per book in the user
 // cache dir so the explorer paints them offline. Validation and the
 // inheritance rule are the kindstyle port held to the spec vectors.
@@ -14,11 +14,14 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
+	"sync"
 
 	"gopkg.in/yaml.v3"
 
 	"github.com/vinizap/lumi/tui-client/account"
+	"github.com/vinizap/lumi/tui-client/bookyaml"
 	"github.com/vinizap/lumi/tui-client/kindstyle"
 )
 
@@ -115,197 +118,224 @@ func Apply(list []Folder, path string, ch Change) ([]Folder, error) {
 	return out, nil
 }
 
-// Follow is the §7.4 rewrite of a folder move (to != nil) or delete: the
-// entries at from or below it get the new prefix or go. A moved entry
-// whose new path already has an entry that did not move is dropped.
-// changed is false when no entry was touched.
-func Follow(list []Folder, from string, to *string) (out []Folder, changed bool) {
-	after := kindstyle.RewriteFolders(list, from, to)
-	if to == nil {
-		return after, len(after) != len(list)
-	}
-	stay := map[string]bool{}
-	for i := range after {
-		if after[i].Path == list[i].Path {
-			stay[after[i].Path] = true
-		} else {
-			changed = true
-		}
-	}
-	if !changed {
-		return list, false
-	}
-	out = make([]Folder, 0, len(after))
-	for i, f := range after {
-		if f.Path != list[i].Path && stay[f.Path] {
-			continue
-		}
-		out = append(out, f)
-	}
-	return out, true
-}
-
 // ---- local books: <root>/.lumi/book.yaml ----------------------------------
-
-func bookYAML(root string) string { return filepath.Join(root, ".lumi", "book.yaml") }
 
 // ReadLocal is a local book's list with the read rule (§7.1): invalid
 // entries are dropped one by one, never an error.
 func ReadLocal(root string) []Folder {
-	b, err := os.ReadFile(bookYAML(root))
+	b, err := os.ReadFile(bookyaml.Path(root))
 	if err != nil {
 		return nil
 	}
 	var y struct {
 		Explorer struct {
-			Folders []map[string]any `yaml:"folders"`
+			Folders []any `yaml:"folders"`
 		} `yaml:"explorer"`
 	}
 	if yaml.Unmarshal(b, &y) != nil {
 		return nil
 	}
-	return fromMaps(y.Explorer.Folders)
+	return FromRaw(y.Explorer.Folders)
 }
 
-func fromMaps(raw []map[string]any) []Folder {
+func valid(e any) bool {
+	m, ok := e.(map[string]any)
+	return ok && kindstyle.ValidateFolderStyles([]map[string]any{m}) == ""
+}
+
+func folderOf(e any) Folder {
+	m, _ := e.(map[string]any)
+	f := Folder{}
+	f.Path, _ = m["path"].(string)
+	f.Tone, _ = m["tone"].(string)
+	f.Icon, _ = m["icon"].(string)
+	if v, ok := m["inherit"].(bool); ok && !v {
+		f.Inherit = &v
+	}
+	return f
+}
+
+// FromRaw is the list as shown (§7.1): entries this version does not
+// understand are left out here, and only here. What is stored keeps them.
+func FromRaw(raw []any) []Folder {
 	var out []Folder
 	seen := map[string]bool{}
 	for _, e := range raw {
-		if kindstyle.ValidateFolderStyles([]map[string]any{e}) != "" {
-			continue
-		}
-		f := Folder{}
-		f.Path, _ = e["path"].(string)
-		if seen[f.Path] {
+		f := folderOf(e)
+		if !valid(e) || seen[f.Path] {
 			continue
 		}
 		seen[f.Path] = true
-		f.Tone, _ = e["tone"].(string)
-		f.Icon, _ = e["icon"].(string)
-		if v, ok := e["inherit"].(bool); ok && !v {
-			f.Inherit = &v
-		}
 		out = append(out, f)
 	}
 	return out
 }
 
-// WriteLocal stores the list in <root>/.lumi/book.yaml. Only the
-// explorer.folders node changes (every other key and its comments stay);
-// an empty list removes it, and `explorer` when nothing else is left.
-func WriteLocal(root string, list []Folder) error {
-	if msg := Validate(list); msg != "" {
-		return errors.Join(ErrInvalid, errors.New(msg))
+func pathOf(e any) string { return folderOf(e).Path }
+
+// FindRaw is path's entry in the list as stored, also when it holds
+// something this version does not know.
+func FindRaw(raw []any, path string) (Folder, bool) {
+	if i := indexOf(raw, path); i >= 0 {
+		return folderOf(raw[i]), true
 	}
-	p := bookYAML(root)
-	var doc yaml.Node
-	if b, err := os.ReadFile(p); err == nil {
-		if err := yaml.Unmarshal(b, &doc); err != nil {
-			return err
-		}
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	if doc.Kind == 0 || len(doc.Content) == 0 {
-		if len(list) == 0 {
-			return nil
-		}
-		doc = yaml.Node{Kind: yaml.DocumentNode, Content: []*yaml.Node{{Kind: yaml.MappingNode, Tag: "!!map"}}}
-	}
-	top := doc.Content[0]
-	if top.Kind != yaml.MappingNode {
-		return errors.New(".lumi/book.yaml is not a mapping")
-	}
-	exp := mapValue(top, "explorer")
-	if len(list) == 0 {
-		if exp == nil {
-			return nil
-		}
-		delKey(exp, "folders")
-		if len(exp.Content) == 0 {
-			delKey(top, "explorer")
-		}
-	} else {
-		if exp == nil {
-			exp = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
-			top.Content = append(top.Content, str("explorer"), exp)
-		}
-		seq := &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}
-		for _, f := range list {
-			m := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map", Style: yaml.FlowStyle}
-			m.Content = append(m.Content, str("path"), str(f.Path))
-			if f.Tone != "" {
-				m.Content = append(m.Content, str("tone"), str(f.Tone))
-			}
-			if f.Icon != "" {
-				m.Content = append(m.Content, str("icon"), str(f.Icon))
-			}
-			if f.Inherit != nil && !*f.Inherit {
-				m.Content = append(m.Content, str("inherit"), &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!bool", Value: "false"})
-			}
-			seq.Content = append(seq.Content, m)
-		}
-		setKey(exp, "folders", seq)
-	}
-	var buf bytes.Buffer
-	enc := yaml.NewEncoder(&buf)
-	enc.SetIndent(2)
-	if err := enc.Encode(&doc); err != nil {
-		return err
-	}
-	_ = enc.Close()
-	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-		return err
-	}
-	tmp := p + ".tmp"
-	if err := os.WriteFile(tmp, buf.Bytes(), 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, p)
+	return Folder{}, false
 }
 
-// FollowLocal applies Follow to a local book (folder renamed or deleted
-// in the explorer). Best effort for the caller: the move already happened.
+// indexOf is the entry that counts for path: the first valid one, else
+// the first.
+func indexOf(raw []any, path string) int {
+	first := -1
+	for i, e := range raw {
+		if path == "" || pathOf(e) != path {
+			continue
+		}
+		if valid(e) {
+			return i
+		}
+		if first < 0 {
+			first = i
+		}
+	}
+	return first
+}
+
+func invalid(msg string) error { return errors.Join(ErrInvalid, errors.New(msg)) }
+
+// changeEdits is what ch does to the stored list: one entry changes, is
+// added or goes, and only in the keys ch names.
+func changeEdits(raw []any, path string, ch Change) (edits []bookyaml.Edit, add [][]bookyaml.KV, err error) {
+	path = strings.Trim(path, "/")
+	if ch.Clear {
+		for i, e := range raw {
+			if path != "" && pathOf(e) == path {
+				edits = append(edits, bookyaml.Edit{Index: i, Remove: true})
+			}
+		}
+		return edits, nil, nil
+	}
+	// only what ch brings is checked: the rest may be from a newer version
+	probe := Folder{Path: path, Tone: "ink"}
+	if ch.Tone != nil && *ch.Tone != "" {
+		probe.Tone = *ch.Tone
+	}
+	if ch.Icon != nil {
+		probe.Icon = *ch.Icon
+	}
+	if msg := Validate([]Folder{probe}); msg != "" {
+		return nil, nil, invalid(msg)
+	}
+	at := indexOf(raw, path)
+	cur := map[string]any{}
+	if at >= 0 {
+		cur = raw[at].(map[string]any)
+	}
+	var set []bookyaml.KV
+	put := func(k string, v any) {
+		if old, has := cur[k]; v == nil && has || v != nil && !reflect.DeepEqual(old, v) {
+			set = append(set, bookyaml.KV{K: k, V: v})
+		}
+	}
+	text := func(k string, v *string, none string) {
+		switch {
+		case v == nil:
+		case *v == "" || *v == none:
+			put(k, nil)
+		default:
+			put(k, *v)
+		}
+	}
+	text("tone", ch.Tone, "")
+	text("icon", ch.Icon, "folder")
+	if ch.Inherit != nil {
+		if *ch.Inherit {
+			put("inherit", nil)
+		} else {
+			put("inherit", false)
+		}
+	}
+	if len(set) == 0 {
+		return nil, nil, nil
+	}
+	if at >= 0 {
+		one := []bookyaml.Edit{{Index: at, Set: set}}
+		for k := range bookyaml.Apply(raw, one, nil)[at].(map[string]any) {
+			if k != "path" && k != "inherit" { // a tone, an icon or something unknown
+				return one, nil, nil
+			}
+		}
+		return []bookyaml.Edit{{Index: at, Remove: true}}, nil, nil
+	}
+	if set[0].K == "inherit" {
+		return nil, nil, nil // no tone and no icon: nothing to store
+	}
+	size := len(path) + 32
+	for _, e := range raw {
+		size += len(pathOf(e)) + 32
+	}
+	switch { // the limits of ValidateFolderStyles
+	case len(raw) >= 500:
+		return nil, nil, invalid("too many entries")
+	case size > 64<<10:
+		return nil, nil, invalid("too large")
+	}
+	return nil, [][]bookyaml.KV{append([]bookyaml.KV{{K: "path", V: path}}, set...)}, nil
+}
+
+// ChangeRaw is the stored list with path's entry changed; every other
+// entry is the one that was there.
+func ChangeRaw(raw []any, path string, ch Change) ([]any, error) {
+	edits, add, err := changeEdits(raw, path, ch)
+	if err != nil {
+		return nil, err
+	}
+	return bookyaml.Apply(raw, edits, add), nil
+}
+
+// ChangeLocal changes path's entry in the list <root>/.lumi/book.yaml
+// holds now, and returns the list stored.
+func ChangeLocal(root, path string, ch Change) ([]any, error) {
+	return bookyaml.EditList(root, "explorer", "folders", func(raw []any) ([]bookyaml.Edit, [][]bookyaml.KV, error) {
+		return changeEdits(raw, path, ch)
+	})
+}
+
+// followEdits is the §7.4 rewrite of a folder move (to != nil) or delete:
+// the entries at from or below it get the new prefix or go, also those
+// this version does not understand. A moved entry whose new path already
+// has an entry that did not move is dropped.
+func followEdits(raw []any, from string, to *string) (edits []bookyaml.Edit) {
+	stay := map[string]bool{}
+	hit := map[int]string{}
+	for i, e := range raw {
+		p := pathOf(e)
+		if rest, ok := strings.CutPrefix(p, from); ok && (rest == "" || rest[0] == '/') && from != "" {
+			hit[i] = rest
+		} else {
+			stay[p] = true
+		}
+	}
+	for i := range raw {
+		rest, ok := hit[i]
+		switch {
+		case !ok || to != nil && *to == from:
+		case to == nil || stay[*to+rest]:
+			edits = append(edits, bookyaml.Edit{Index: i, Remove: true})
+		default:
+			edits = append(edits, bookyaml.Edit{Index: i, Set: []bookyaml.KV{{K: "path", V: *to + rest}}})
+		}
+	}
+	return edits
+}
+
+// FollowLocal rewrites a local book's entries after its folder from was
+// renamed or deleted. The move already happened: an error only means that
+// the styles did not follow.
 func FollowLocal(root, from string, to *string) error {
-	list := ReadLocal(root)
-	out, changed := Follow(list, from, to)
-	if !changed {
-		return nil
-	}
-	return WriteLocal(root, out)
-}
-
-func str(v string) *yaml.Node { return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: v} }
-
-func mapValue(m *yaml.Node, key string) *yaml.Node {
-	for i := 0; i+1 < len(m.Content); i += 2 {
-		if m.Content[i].Value == key {
-			if m.Content[i+1].Kind != yaml.MappingNode {
-				m.Content[i+1] = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
-			}
-			return m.Content[i+1]
-		}
-	}
-	return nil
-}
-
-func setKey(m *yaml.Node, key string, v *yaml.Node) {
-	for i := 0; i+1 < len(m.Content); i += 2 {
-		if m.Content[i].Value == key {
-			m.Content[i+1] = v
-			return
-		}
-	}
-	m.Content = append(m.Content, str(key), v)
-}
-
-func delKey(m *yaml.Node, key string) {
-	for i := 0; i+1 < len(m.Content); i += 2 {
-		if m.Content[i].Value == key {
-			m.Content = append(m.Content[:i], m.Content[i+2:]...)
-			return
-		}
-	}
+	_, err := bookyaml.EditList(root, "explorer", "folders", func(raw []any) ([]bookyaml.Edit, [][]bookyaml.KV, error) {
+		return followEdits(raw, from, to), nil, nil
+	})
+	return err
 }
 
 // ---- bound books: the server, cached --------------------------------------
@@ -331,11 +361,11 @@ func Cached(bookID string) ([]Folder, bool) {
 	if err != nil {
 		return nil, false
 	}
-	var raw []map[string]any
+	var raw []any
 	if json.Unmarshal(b, &raw) != nil {
 		return nil, false
 	}
-	return fromMaps(raw), true
+	return FromRaw(raw), true
 }
 
 // SaveCache stores a bound book's list (0600: folder names are private).
@@ -358,26 +388,23 @@ func SaveCache(bookID string, list []Folder) error {
 	return os.Rename(tmp, p)
 }
 
-// Client is the server side (account.Client).
+// Client is the server side (account.Client). Entries travel as the server
+// wrote them, so that a change here does not lose what is new to lumi.
 type Client interface {
-	GetFolderStyles(ctx context.Context, vaultID string) ([]account.FolderStyleEntry, error)
-	SetFolderStyles(ctx context.Context, vaultID string, folders []account.FolderStyleEntry) ([]account.FolderStyleEntry, error)
+	GetFolderStyles(ctx context.Context, vaultID string) ([]json.RawMessage, error)
+	SetFolderStyles(ctx context.Context, vaultID string, folders []any) ([]json.RawMessage, error)
 }
 
-func toWire(list []Folder) []account.FolderStyleEntry {
-	out := make([]account.FolderStyleEntry, len(list))
-	for i, f := range list {
-		out[i] = account.FolderStyleEntry{Path: f.Path, Tone: f.Tone, Icon: f.Icon, Inherit: f.Inherit}
+func decode(list []json.RawMessage) ([]any, error) {
+	out := make([]any, len(list))
+	for i, e := range list {
+		dec := json.NewDecoder(bytes.NewReader(e))
+		dec.UseNumber()
+		if err := dec.Decode(&out[i]); err != nil {
+			return nil, err
+		}
 	}
-	return out
-}
-
-func fromWire(list []account.FolderStyleEntry) []Folder {
-	raw := make([]map[string]any, len(list))
-	for i, f := range list {
-		raw[i] = Maps([]Folder{{Path: f.Path, Tone: f.Tone, Icon: f.Icon, Inherit: f.Inherit}})[0]
-	}
-	return fromMaps(raw)
+	return out, nil
 }
 
 // Refresh fetches a bound book's list and caches it.
@@ -386,21 +413,42 @@ func Refresh(ctx context.Context, c Client, bookID, vaultID string) ([]Folder, e
 	if err != nil {
 		return nil, err
 	}
-	list := fromWire(got)
+	return keep(bookID, got)
+}
+
+func keep(bookID string, got []json.RawMessage) ([]Folder, error) {
+	raw, err := decode(got)
+	if err != nil {
+		return nil, err
+	}
+	list := FromRaw(raw)
 	_ = SaveCache(bookID, list)
 	return list, nil
 }
 
-// Put stores a bound book's whole list on the server (vault.manage) and
-// caches what the server kept.
-func Put(ctx context.Context, c Client, bookID, vaultID string, list []Folder) ([]Folder, error) {
-	got, err := c.SetFolderStyles(ctx, vaultID, toWire(list))
+var boundMu sync.Mutex // two changes here never read the same list
+
+// ChangeBound changes path's entry in the list the server has now
+// (vault.manage) and caches what it kept. The server only takes whole
+// lists, so it is read right before.
+func ChangeBound(ctx context.Context, c Client, bookID, vaultID, path string, ch Change) ([]Folder, error) {
+	boundMu.Lock()
+	defer boundMu.Unlock()
+	got, err := c.GetFolderStyles(ctx, vaultID)
 	if err != nil {
 		return nil, err
 	}
-	out := fromWire(got)
-	_ = SaveCache(bookID, out)
-	return out, nil
+	raw, err := decode(got)
+	if err != nil {
+		return nil, err
+	}
+	if raw, err = ChangeRaw(raw, path, ch); err != nil {
+		return nil, err
+	}
+	if got, err = c.SetFolderStyles(ctx, vaultID, raw); err != nil {
+		return nil, err
+	}
+	return keep(bookID, got)
 }
 
 // Forbidden reports a server refusal for lack of vault.manage.

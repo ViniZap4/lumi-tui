@@ -111,6 +111,13 @@ func TestFolderStyleBound(t *testing.T) {
 	if l, ok := folderstyle.Cached("22222222-2222-4222-8222-222222222222"); !ok || len(l) != 2 {
 		t.Fatalf("cache %+v %v", l, ok)
 	}
+	// what this version does not know goes back as the server gave it
+	mu.Lock()
+	stored = `{"explorer":{"folders":[{"path":"Arquivo","rank":7,"tone":"aurora"}]}}`
+	mu.Unlock()
+	if code, _, errOut = runFolder(t, "style", "Work/Projetos", "--tone", "info"); code != 0 || patched != `{"explorer":{"folders":[{"path":"Arquivo","rank":7,"tone":"aurora"},{"path":"Projetos","tone":"info"}]}}` {
+		t.Fatalf("%d %q patch body %s", code, errOut, patched)
+	}
 	forbid = true
 	code, _, errOut = runFolder(t, "style", "Work/Projetos", "--clear")
 	if code != 8 || !strings.Contains(errOut, "Só quem administra o livro") {
