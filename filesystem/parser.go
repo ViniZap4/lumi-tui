@@ -79,11 +79,16 @@ func ParseNote(path string, data []byte) (*domain.Note, error) {
 		note.HadFrontmatter = true
 		note.RawFrontmatter = append([]byte(nil), bytes.TrimRight(yamlBytes, "\n")...)
 		note.Content = string(bytes.TrimSpace(body))
-		// valid YAML with a value of another type (`tags: a`): the title
-		// still counts, and renaming works on it
+		// valid YAML with a value of another type (`tags: a`): the id and
+		// the title still count. Sync knows the note by that id, never by
+		// one made from the file name.
 		if r, err := headerRoot(string(yamlBytes)); err == nil {
 			if i := find(r, "title"); i >= 0 && r.Content[i+1].Kind == yaml.ScalarNode && r.Content[i+1].Value != "" {
 				note.Title = r.Content[i+1].Value
+			}
+			note.ID = ""
+			if i := find(r, "id"); i >= 0 && r.Content[i+1].Kind == yaml.ScalarNode && r.Content[i+1].ShortTag() != "!!null" {
+				note.ID = r.Content[i+1].Value
 			}
 		}
 		// Return the note plus a soft error so callers (e.g. a future
@@ -238,15 +243,17 @@ func fillAutoMetadata(note *domain.Note, path string, data []byte) {
 //     only the lines of id, title, tags and dates that differ from what was
 //     read change. One lumi cannot parse is not touched at all.
 //   - Neither: a new note, with a whole header from the struct.
-func WriteNote(note *domain.Note) error { return writeNote(note, true) }
+func WriteNote(note *domain.Note) error { return writeNote(note, true, "") }
 
 // ReplaceBody writes note.Content under the header the file has now (else
 // note.Head), whatever the other fields say.
-func ReplaceBody(note *domain.Note) error { return writeNote(note, false) }
+func ReplaceBody(note *domain.Note) error { return writeNote(note, false, "") }
 
-func writeNote(note *domain.Note, fields bool) error {
+// writeNote is WriteNote (fields) or ReplaceBody. A new file gets the mode
+// of the file like, when there is one.
+func writeNote(note *domain.Note, fields bool, like string) error {
 	if !note.HadFrontmatter {
-		return writeHeadBody(note.Path, "", note.Content)
+		return writeHeadBody(note.Path, like, "", note.Content)
 	}
 	head := ""
 	data, err := os.ReadFile(note.Path)
@@ -267,7 +274,7 @@ func writeNote(note *domain.Note, fields bool) error {
 			return fmt.Errorf("encode frontmatter: %w", err)
 		}
 		_ = enc.Close()
-		return writeHeadBody(note.Path, "---\n"+fm.String()+"---\n\n", note.Content)
+		return writeHeadBody(note.Path, like, "---\n"+fm.String()+"---\n\n", note.Content)
 	}
 	if fields && len(note.RawFrontmatter) == 0 {
 		read := note.Head
@@ -282,7 +289,7 @@ func writeNote(note *domain.Note, fields bool) error {
 			return err
 		}
 	}
-	return writeHeadBody(note.Path, head, note.Content)
+	return writeHeadBody(note.Path, like, head, note.Content)
 }
 
 // fieldChanges are the header changes that make was into now.
@@ -311,11 +318,24 @@ func fieldChanges(was, now *domain.Note) (out []headerChange) {
 	return out
 }
 
+// RealPath is the file a symlink leads to, else path itself. A write through
+// a temp file and a rename goes there, or the link would become a file.
+func RealPath(path string) string {
+	if info, err := os.Lstat(path); err != nil || info.Mode()&os.ModeSymlink == 0 {
+		return path
+	}
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		return real
+	}
+	return path
+}
+
 // atomicWriteFile writes data to path via temp + rename, so readers
 // never see a partially-written file. The temp file lives in the same
 // directory as the target so the rename is on the same filesystem and
 // therefore atomic on POSIX.
 func atomicWriteFile(path string, data []byte, perm os.FileMode) error {
+	path = RealPath(path)
 	dir := filepath.Dir(path)
 	tmp, err := os.CreateTemp(dir, ".lumi-tmp-*")
 	if err != nil {
@@ -490,7 +510,7 @@ func WriteBody(path, body string, bump bool, now time.Time) error {
 	if head != "" && bump {
 		head, _ = editHead(head, setTime("updated_at", now).ifPresent())
 	}
-	return writeHeadBody(path, head, body)
+	return writeHeadBody(path, "", head, body)
 }
 
 // joinBody is the note file of head and body. The blank lines after the
@@ -510,11 +530,14 @@ func joinBody(head, body string) string {
 	return head + body + "\n"
 }
 
-// writeHeadBody writes a note file, keeping the mode of one that is there.
-func writeHeadBody(path, head, body string) error {
+// writeHeadBody writes a note file with the mode it has, else the mode of
+// the file like.
+func writeHeadBody(path, like, head, body string) error {
 	out := joinBody(head, body)
 	perm := os.FileMode(0o644)
 	if info, err := os.Stat(path); err == nil {
+		perm = info.Mode().Perm()
+	} else if info, err := os.Stat(like); err == nil {
 		perm = info.Mode().Perm()
 	}
 	return atomicWriteFile(path, []byte(out), perm)

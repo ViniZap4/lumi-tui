@@ -705,3 +705,27 @@ func TestRenameUpdatesLinks(t *testing.T) {
 		t.Fatalf("s rewrote %q", got)
 	}
 }
+
+// A conflict copy has the key and properties of its note: the project views
+// and the note picker do not take it for a second one.
+func TestProjectViewsSkipConflictCopies(t *testing.T) {
+	m, root := explorer(t)
+	mustWrite(t, filepath.Join(root, "one.conflict-20261122-150405.md"), "---\nkey: LUMI-7\n---\n\nx\n")
+	in, err := m.projectNotes(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(in.Notes) == 0 {
+		t.Fatal("no notes read")
+	}
+	for p := range in.Notes {
+		if strings.Contains(p, ".conflict-") {
+			t.Errorf("planner note %s", p)
+		}
+	}
+	for _, p := range bookNotePaths(root) {
+		if strings.Contains(p, ".conflict-") {
+			t.Errorf("picker note %s", p)
+		}
+	}
+}

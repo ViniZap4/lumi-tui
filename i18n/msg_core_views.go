@@ -53,7 +53,6 @@ const (
 	CoreConflictErr         Key = "core.conflict_err"
 	CoreConflictCopy        Key = "core.conflict_copy"
 	CoreCanvasBadJSON       Key = "core.canvas_bad_j_s_o_n"
-	CoreTooManyConflicts    Key = "core.too_many_conflicts"
 	CoreEditorErr           Key = "core.editor_err"
 	CorePreviewSuffix       Key = "core.preview_suffix"
 	CorePaneCalMonth        Key = "core.pane_cal_month"
@@ -193,7 +192,6 @@ func init() {
 		CoreConflictErr:         {"conflito: %s", "conflict: %s"},
 		CoreConflictCopy:        {"conflito: sua versão ficou em %s", "conflict: your version is in %s"},
 		CoreCanvasBadJSON:       {"canvas com JSON inválido (salvo assim mesmo)", "canvas with invalid JSON (saved anyway)"},
-		CoreTooManyConflicts:    {"cópias de conflito demais", "too many conflict copies"},
 		CoreEditorErr:           {"editor: %s", "editor: %s"},
 		CorePreviewSuffix:       {" (prévia)", " (preview)"},
 		CorePaneCalMonth:        {"calendário", "calendar"},

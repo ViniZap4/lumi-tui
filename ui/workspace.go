@@ -4,8 +4,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -559,6 +557,7 @@ func (m *Model) saveCanvas(b *noteBuffer, text string) tea.Cmd {
 }
 
 func atomicWrite(path string, data []byte) error {
+	path = filesystem.RealPath(path)
 	tmp, err := os.CreateTemp(filepath.Dir(path), ".lumi-*")
 	if err != nil {
 		return err
@@ -575,19 +574,15 @@ func atomicWrite(path string, data []byte) error {
 	return os.Rename(tmp.Name(), path)
 }
 
+// writeConflictCopy keeps body, the version that lost, next to the note:
+// with its header, under the name sync never sends.
 func writeConflictCopy(path, body string) (string, error) {
-	dir, base := filepath.Dir(path), strings.TrimSuffix(filepath.Base(path), ".md")
-	for i := 1; i < 100; i++ {
-		name := fmt.Sprintf("%s (conflito %d).md", base, i)
-		if i == 1 {
-			name = base + " (conflito).md"
-		}
-		p := filepath.Join(dir, name)
-		if _, err := os.Stat(p); os.IsNotExist(err) {
-			return p, atomicWrite(p, []byte(strings.TrimRight(body, "\n")+"\n"))
-		}
+	n, err := filesystem.ReadNote(path)
+	if n == nil {
+		return "", err
 	}
-	return "", errors.New(i18n.T(i18n.CoreTooManyConflicts))
+	n.Content = body
+	return filesystem.KeepConflict(n, "", saveNow())
 }
 
 // merge3 merges ours and theirs (both edited from base) when their

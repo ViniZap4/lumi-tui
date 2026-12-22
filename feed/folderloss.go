@@ -214,6 +214,7 @@ func (s *Syncer) Rekey(oldID, newID, absPath string) (*Conflict, error) {
 // the file's YAML frontmatter when it is oldID, touching nothing else
 // (a minimal one-line edit). ok is false when there is no such line.
 func rewriteFrontmatterID(path, oldID, newID string) (bool, error) {
+	path = filesystem.RealPath(path)
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return false, err
@@ -410,6 +411,9 @@ func (s *Syncer) onGone(ctx context.Context, local *domain.Note, res PushResult,
 		return res, err
 	}
 	if cur != nil {
+		if cp != "" {
+			res.OtherCopy = s.rel(cp)
+		}
 		if cp, err = s.writeConflictCopyAs(cur, " (conflito offline)"); err != nil {
 			return res, err
 		}

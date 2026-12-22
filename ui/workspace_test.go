@@ -472,11 +472,15 @@ func TestSaveMergesExternalChange(t *testing.T) {
 	m = keys(t, m, "G", "0", "c", "w")
 	m = typeText(t, m, "SECOND")
 	m = keys(t, m, "esc")
-	mustWrite(t, path, "---\nid: two\ntitle: Two\n---\n\n# two (local)\n\n2nd note body, from the server\n")
+	mustWrite(t, path, "---\nid: two\ndue: 2026-03-01 # prazo\ntitle: Two\n---\n\n# two (local)\n\n2nd note body, from the server\n")
 	m = keys(t, m, ":", "w", "enter")
-	cp, err := os.ReadFile(filepath.Join(dir, "two (conflito).md"))
-	if err != nil || !strings.Contains(string(cp), "SECOND note body") {
-		t.Fatalf("conflict copy: %v %s", err, cp)
+	copies, _ := filepath.Glob(filepath.Join(dir, "two.conflict-*.md"))
+	if len(copies) != 1 { // the name vault sync leaves on this device
+		t.Fatalf("conflict copies: %v", copies)
+	}
+	cp, _ := os.ReadFile(copies[0])
+	if s := string(cp); !strings.Contains(s, "SECOND note body") || !strings.HasPrefix(s, "---\ndue: 2026-03-01 # prazo\ntitle: Two (conflito ") || strings.Contains(s, "id: two") {
+		t.Fatalf("conflict copy:\n%s", cp)
 	}
 	if !strings.Contains(m.ws.focus.buf.eng.Text(), "2nd note") {
 		t.Fatal("buffer reloads the disk version")
@@ -626,5 +630,20 @@ func TestExpandImagesReplacesPlaceholders(t *testing.T) {
 	out := expandImages(palette(), []string{"before", "  \x1b[1mLUMIIMG0X\x1b[0m", "after"}, []mediaBlock{{path: "/x/cat.png"}}, 40)
 	if strings.Join(out, "|") != "before|  IMG-ROW-1|  IMG-ROW-2|after" {
 		t.Fatalf("%q", out)
+	}
+}
+
+func TestAtomicWriteKeepsASymlink(t *testing.T) {
+	real, link := filepath.Join(t.TempDir(), "real.canvas"), filepath.Join(t.TempDir(), "a.canvas")
+	mustWrite(t, real, "{}")
+	if err := os.Symlink(real, link); err != nil {
+		t.Skip(err)
+	}
+	if err := atomicWrite(link, []byte("[]")); err != nil {
+		t.Fatal(err)
+	}
+	info, _ := os.Lstat(link)
+	if got, _ := os.ReadFile(real); string(got) != "[]" || info.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("real %q, mode %v", got, info.Mode())
 	}
 }

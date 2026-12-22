@@ -3,6 +3,7 @@ package filesystem
 import (
 	"bytes"
 	"fmt"
+	"maps"
 	"os"
 	"sort"
 	"strconv"
@@ -69,6 +70,14 @@ func MissingFromRow(fm map[string]any, title, createdAt, updatedAt string) map[s
 		}
 	}
 	return out
+}
+
+// WithRow is RenderFrontmatter of fm with the title and dates it lacks taken
+// from the note's list row.
+func WithRow(fm map[string]any, id, title, createdAt, updatedAt string) ([]byte, error) {
+	full := MissingFromRow(fm, title, createdAt, updatedAt)
+	maps.Copy(full, fm)
+	return RenderFrontmatter(full, id)
 }
 
 func mappingNode(m map[string]any, top bool) *yaml.Node {

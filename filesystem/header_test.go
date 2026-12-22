@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -344,6 +345,85 @@ func TestCopyOfABrokenHeaderDropsItsID(t *testing.T) {
 	} {
 		if got := copyHead("---\n"+in+"---\n\n", "", "T"); got != "---\n"+want+"---\n\n" {
 			t.Errorf("%q: %q", in, got)
+		}
+	}
+}
+
+// Valid YAML with a value of another type still has its own id, the one sync
+// knows the note by; without one there is none.
+func TestIDSurvivesAValueOfAnotherType(t *testing.T) {
+	for head, id := range map[string]string{
+		"id: abc\ntags: a, b\n":           "abc",
+		"id: 007\ncreated_at: ontem\n":    "007",
+		"id: \"x y\" # c\ntags: {a: 1}\n": "x y",
+		"title: T\ntags: a\n":             "",
+		"id:\ntags: a\n":                  "",
+	} {
+		_, n := headerFile(t, "---\n"+head+"---\n\nc\n")
+		if n.ID != id || n.RawFrontmatter == nil {
+			t.Errorf("%q: id %q, want %q", head, n.ID, id)
+		}
+	}
+}
+
+func TestCopiesKeepTheModeOfTheSource(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no POSIX modes")
+	}
+	for _, text := range []string{"---\nid: a\n---\n\nc\n", "c\n"} {
+		p, n := headerFile(t, text) // 0600
+		cp, err := CopyNote(n, filepath.Dir(p), "Outra")
+		if err != nil {
+			t.Fatal(err)
+		}
+		kept, err := KeepConflict(n, "", time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range []string{cp.Path, kept} {
+			info, err := os.Stat(f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if info.Mode().Perm() != 0o600 {
+				t.Errorf("%s: %v", filepath.Base(f), info.Mode())
+			}
+		}
+	}
+}
+
+func TestWritesGoThroughASymlink(t *testing.T) {
+	real, _ := headerFile(t, "---\nid: a\ntitle: A\n---\n\nc\n")
+	link := filepath.Join(t.TempDir(), "nota.md")
+	if err := os.Symlink(real, link); err != nil {
+		t.Skip(err)
+	}
+	n, err := ReadNote(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n.Content = "um"
+	for _, w := range []struct {
+		name  string
+		write func() error
+		want  string
+	}{
+		{"RenameNote", func() error { return RenameNote(n, "B") }, "title: B\n---\n\nc\n"},
+		{"ReplaceBody", func() error { return ReplaceBody(n) }, "\num\n"},
+		{"WriteBody", func() error { return WriteBody(link, "dois", true, time.Now()) }, "\ndois\n"},
+		{"MirrorNote", func() error {
+			_, err := MirrorNote(link, []byte("id: a\ntitle: C"), nil, "tres")
+			return err
+		}, "title: C\n---\n\ntres\n"},
+	} {
+		if err := w.write(); err != nil {
+			t.Fatal(w.name, err)
+		}
+		if info, err := os.Lstat(link); err != nil || info.Mode()&os.ModeSymlink == 0 {
+			t.Fatalf("%s replaced the link", w.name)
+		}
+		if got, _ := os.ReadFile(real); !strings.HasSuffix(string(got), w.want) {
+			t.Fatalf("%s, real file:\n%s", w.name, got)
 		}
 	}
 }

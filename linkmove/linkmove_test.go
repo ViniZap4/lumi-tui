@@ -42,3 +42,20 @@ func TestPlanAndApply(t *testing.T) {
 		t.Fatal("conflict not refused")
 	}
 }
+
+func TestWriteAtomicKeepsASymlink(t *testing.T) {
+	real, link := filepath.Join(t.TempDir(), "real.md"), filepath.Join(t.TempDir(), "a.md")
+	if err := os.WriteFile(real, []byte("um"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(real, link); err != nil {
+		t.Skip(err)
+	}
+	if err := writeAtomic(link, "um", "dois"); err != nil {
+		t.Fatal(err)
+	}
+	info, _ := os.Lstat(link)
+	if got, _ := os.ReadFile(real); string(got) != "dois" || info.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("real %q, mode %v", got, info.Mode())
+	}
+}

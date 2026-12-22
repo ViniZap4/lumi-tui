@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -15,6 +16,8 @@ import (
 	"time"
 
 	"github.com/ViniZap4/lumi-spec/go/ops"
+	"github.com/vinizap/lumi/tui-client/attachments"
+	"github.com/vinizap/lumi/tui-client/filesystem"
 
 	"github.com/vinizap/lumi/tui-client/booktpl"
 	"github.com/vinizap/lumi/tui-client/bookyaml"
@@ -192,6 +195,7 @@ func execLocalMulti(inv *opInvocation, t *opTarget, raw json.RawMessage, ctx ops
 		if err != nil {
 			return newCliErrK("internal", i18n.CliLocalReadBook, nil, err.Error())
 		}
+		skipConflictCopies(&in, string(call))
 		if k > 0 {
 			ctx.Seed = strings.TrimSuffix(seed, "#0") + "#" + strconv.Itoa(k)
 		}
@@ -363,6 +367,7 @@ func loadBookNotes(root string) (ops.MultiIn, error) {
 		}
 		info, ierr := d.Info()
 		if ierr == nil && info.Size() > maxLocalNote {
+
 			in.Paths = append(in.Paths, rel)
 			return nil
 		}
@@ -379,6 +384,19 @@ func loadBookNotes(root string) (ops.MultiIn, error) {
 		return nil
 	})
 	return in, err
+}
+
+// skipConflictCopies leaves the local conflict copies out of the notes a
+// planner sees: one has the key and properties of its note, so it would be a
+// second issue. They stay as paths, and as notes when the call names them.
+func skipConflictCopies(in *ops.MultiIn, args string) {
+	for p := range in.Notes {
+		if attachments.IsConflictCopy(p) && !strings.Contains(args, path.Base(p)) {
+			delete(in.Notes, p)
+			in.Paths = append(in.Paths, p)
+		}
+	}
+	sort.Strings(in.Paths)
 }
 
 // writeNoteAtomic replaces abs with next when it still holds prev (or,
@@ -404,6 +422,7 @@ func writeNoteAtomic(abs, prev, next string, create bool) *cliErr {
 			return newCliErrK("conflict", i18n.CliLocalChangedDuring, nil)
 		}
 	}
+	abs = filesystem.RealPath(abs) // a symlinked note keeps its link
 	tmp, err := os.CreateTemp(filepath.Dir(abs), "."+filepath.Base(abs)+".lumi-op-*")
 	if err != nil {
 		return newCliErr("internal", err.Error(), nil)

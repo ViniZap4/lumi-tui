@@ -3,6 +3,8 @@ package feed
 import (
 	"context"
 	"errors"
+	"maps"
+	"slices"
 
 	"github.com/vinizap/lumi/tui-client/account"
 	"github.com/vinizap/lumi/tui-client/filesystem"
@@ -76,26 +78,38 @@ func (s *Syncer) CatchUp(ctx context.Context, api ChangesAPI) (CatchUpResult, er
 	// frontmatter) from the first pass: nothing to heal.
 	fresh := cache.Cursor == 0 && len(cache.Notes) == 0
 	apply := func(n account.RemoteNote) error {
+		was, stuck := cache.Stuck[n.ID]
+		delete(cache.Stuck, n.ID) // a push in ApplyNote may put it back
 		err := m.ApplyNote(ctx, n, &res.Stats)
 		if err == nil {
-			delete(cache.Stuck, n.ID)
 			return nil
 		}
-		if !noteRefused(err) {
+		path := n.Path
+		var unreadable *unreadableError
+		if errors.As(err, &unreadable) {
+			path = unreadable.Path
+		} else if !noteRefused(err) {
+			if stuck {
+				cache.Stuck[n.ID] = was
+			}
 			return err
 		}
-		// The server refused this one note: record it, retry it on the
-		// next pass, and keep mirroring the rest (LUMI-254).
+		// The server refused this one note, or its file cannot be read:
+		// record it, retry it on the next pass, and keep mirroring the
+		// rest (LUMI-254).
 		if cache.Stuck == nil {
 			cache.Stuck = map[string]StuckNote{}
 		}
-		cache.Stuck[n.ID] = StuckNote{Path: n.Path, Title: n.Title, Kind: n.Kind, Err: err.Error()}
-		res.Stats.Refused = append(res.Stats.Refused, n.Path+": "+err.Error())
+		cache.Stuck[n.ID] = StuckNote{Path: n.Path, Title: n.Title, Kind: n.Kind, Err: err.Error(), CreatedAt: n.CreatedAt, UpdatedAt: n.UpdatedAt}
+		// (the retry and the page may both bring the note)
+		if line := path + ": " + err.Error(); !slices.Contains(res.Stats.Refused, line) {
+			res.Stats.Refused = append(res.Stats.Refused, line)
+		}
 		return nil
 	}
 	if m != nil {
-		for id, sn := range cache.Stuck {
-			if err := apply(account.RemoteNote{ID: id, Path: sn.Path, Title: sn.Title, Kind: sn.Kind}); err != nil {
+		for id, sn := range maps.Clone(cache.Stuck) {
+			if err := apply(account.RemoteNote{ID: id, Path: sn.Path, Title: sn.Title, Kind: sn.Kind, CreatedAt: sn.CreatedAt, UpdatedAt: sn.UpdatedAt}); err != nil {
 				return res, err
 			}
 		}
@@ -257,7 +271,11 @@ func (m *Mirror) heal(ctx context.Context, api ChangesAPI, st *MirrorStats) {
 		if local == nil || !m.IsClean(n.ID, local) {
 			continue
 		}
-		if err := m.ApplyNote(ctx, n, st); err != nil {
+		err := m.ApplyNote(ctx, n, st)
+		if errors.As(err, new(*unreadableError)) {
+			continue
+		}
+		if err != nil {
 			return
 		}
 	}

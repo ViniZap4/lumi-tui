@@ -171,6 +171,26 @@ func (m Model) modalBox(title, body string, width int) string {
 		lipgloss.WithWhitespaceBackground(overlaySurface))
 }
 
+// firstPaths is up to three paths and how many more there are.
+func firstPaths(paths []string) (out []string) {
+	for i, p := range paths {
+		if i == 3 {
+			return append(out, i18n.T(i18n.BookAndMore, len(paths)-3))
+		}
+		out = append(out, truncate(p, 48))
+	}
+	return out
+}
+
+// unsentRows are the notes the mirror left alone: why, then which.
+func unsentRows(v feed.BookView) []string {
+	why := i18n.T(i18n.BookUnsentLeft, len(v.Dirty))
+	if v.AccessKnown && !v.CanEdit {
+		why = i18n.T(i18n.BookUnsentReadOnly, len(v.Dirty))
+	}
+	return append([]string{why}, firstPaths(v.Dirty)...)
+}
+
 func (m Model) renderBookDetails() string {
 	dim := lipgloss.NewStyle().Foreground(theme.Current.TextDim)
 	text := lipgloss.NewStyle().Foreground(theme.Current.Text)
@@ -223,16 +243,18 @@ func (m Model) renderBookDetails() string {
 			hint = i18n.T(i18n.BookPendingSending)
 		}
 		s.WriteString(row(i18n.T(i18n.BookRowPending), fmt.Sprintf("%s — %s", pendingLabel(n), hint)))
-		for i, p := range v.Pending {
-			if i == 3 {
-				s.WriteString(row("", i18n.T(i18n.BookAndMore, n-3)))
-				break
-			}
-			s.WriteString(row("", truncate(p, 48)))
+		for _, p := range firstPaths(v.Pending) {
+			s.WriteString(row("", p))
 		}
 	}
 	if len(v.Dirty) > 0 {
-		s.WriteString(row(i18n.T(i18n.BookRowUnsent), i18n.T(i18n.BookUnsentReadOnly, len(v.Dirty))))
+		for i, l := range unsentRows(v) {
+			label := ""
+			if i == 0 {
+				label = i18n.T(i18n.BookRowUnsent)
+			}
+			s.WriteString(row(label, l))
+		}
 	}
 	for i, c := range v.Conflicts {
 		label := ""

@@ -22,6 +22,7 @@ import (
 
 	"github.com/ViniZap4/lumi-spec/go/ops"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/vinizap/lumi/tui-client/attachments"
 	"github.com/vinizap/lumi/tui-client/filesystem"
 	"github.com/vinizap/lumi/tui-client/i18n"
 	"github.com/vinizap/lumi/tui-client/kanban"
@@ -81,7 +82,7 @@ func (m Model) projectNotes(proj string) (ops.MultiIn, error) {
 			return nil
 		}
 		rel := filepath.ToSlash(r)
-		if strings.HasSuffix(rel, ".md") && (prefix == "" || strings.HasPrefix(rel, prefix)) {
+		if strings.HasSuffix(rel, ".md") && !attachments.IsConflictCopy(rel) && (prefix == "" || strings.HasPrefix(rel, prefix)) {
 			data, rerr := os.ReadFile(p)
 			if rerr != nil {
 				return rerr

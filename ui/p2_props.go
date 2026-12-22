@@ -27,6 +27,7 @@ import (
 	"github.com/ViniZap4/lumi-spec/go/notaline"
 	"github.com/ViniZap4/lumi-spec/go/ops"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/vinizap/lumi/tui-client/attachments"
 
 	"github.com/vinizap/lumi/tui-client/i18n"
 )
@@ -71,7 +72,7 @@ func bookNotePaths(root string) []string {
 		if len(out) >= propMaxNotes {
 			return filepath.SkipAll
 		}
-		if strings.EqualFold(filepath.Ext(p), ".md") {
+		if strings.EqualFold(filepath.Ext(p), ".md") && !attachments.IsConflictCopy(d.Name()) {
 			if rel, err := filepath.Rel(root, p); err == nil {
 				out = append(out, filepath.ToSlash(rel))
 			}

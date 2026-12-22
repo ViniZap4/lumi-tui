@@ -25,6 +25,7 @@ const (
 	CliFeedConflict        Key = "cli.feed.conflict"
 	CliFeedPushErr         Key = "cli.feed.push_err"
 	CliFeedPullErr         Key = "cli.feed.pull_err"
+	CliFeedUnreadable      Key = "cli.feed.unreadable"
 
 	CliFeedBooksAdded Key = "cli.feed.books_added"
 )
@@ -52,6 +53,7 @@ func init() {
 		CliFeedConflict:        {"Conflito em %s: a versão do servidor ficou na nota; a sua foi salva em %s", "Conflict in %s: the server version stayed in the note; yours was saved to %s"},
 		CliFeedPushErr:         {"%s envio %s", "%s push %s"},
 		CliFeedPullErr:         {"%s recebimento %s", "%s pull %s"},
+		CliFeedUnreadable:      {"o arquivo não pôde ser lido como esta nota; confira o cabeçalho", "the file could not be read as this note; check its header"},
 	})
 	defN(map[Key][2][2]string{
 		CliFeedBooksAdded: {{"%d livro adicionado de %s", "%d livros adicionados de %s"}, {"%d book added from %s", "%d books added from %s"}},

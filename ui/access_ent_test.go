@@ -1,10 +1,12 @@
 package ui
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/vinizap/lumi/tui-client/books"
 	"github.com/vinizap/lumi/tui-client/feed"
+	"github.com/vinizap/lumi/tui-client/i18n"
 )
 
 // SPEC-ENTERPRISE §6.6: the server's level wins over the role-name table
@@ -38,5 +40,23 @@ func TestAccessFromEnterpriseLevel(t *testing.T) {
 	plain := books.Access{Kind: "standard", Level: "edit", Via: []string{"direct"}}
 	if got := entDetail(feed.BookView{Book: bound, Ent: &plain}); got != "" {
 		t.Fatalf("plain access says %q", got)
+	}
+}
+
+// The notes the mirror left alone are named, and only a read-only book is
+// called read-only.
+func TestUnsentRowsNameTheNotes(t *testing.T) {
+	dirty := []string{"a.md", "b.md", "c.md", "d.md"}
+	for _, c := range []struct {
+		v    feed.BookView
+		want string
+	}{
+		{feed.BookView{AccessKnown: true, CanEdit: true, Dirty: dirty[:1]}, "1 nota(s) — ficaram como estão neste aparelho|a.md"},
+		{feed.BookView{Dirty: dirty[:1]}, "1 nota(s) — ficaram como estão neste aparelho|a.md"},
+		{feed.BookView{AccessKnown: true, Dirty: dirty}, "4 nota(s) — livro somente leitura|a.md|b.md|c.md|" + i18n.T(i18n.BookAndMore, 1)},
+	} {
+		if got := strings.Join(unsentRows(c.v), "|"); got != c.want {
+			t.Errorf("got %q, want %q", got, c.want)
+		}
 	}
 }

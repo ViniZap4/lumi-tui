@@ -1059,6 +1059,7 @@ func localV1Projects(root string) []string {
 	if err != nil {
 		return nil
 	}
+	skipConflictCopies(&in, "")
 	folder := "Projetos"
 	if f := localProjectsSettings(root).Cfg.Folders; f != nil && f.Projects != "" {
 		folder = strings.Trim(f.Projects, "/")

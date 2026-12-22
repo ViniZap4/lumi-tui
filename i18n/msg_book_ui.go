@@ -26,6 +26,7 @@ const (
 	BookRowUnsent      Key = "book.row.unsent"
 	BookUnsentReadOnly Key = "book.unsent_read_only"
 	BookRowConflicts   Key = "book.row.conflicts"
+	BookUnsentLeft     Key = "book.unsent_left"
 	BookConflictCopy   Key = "book.conflict_copy"
 	BookRowErrors      Key = "book.row.errors"
 	BookSignInHint     Key = "book.sign_in_hint"
@@ -68,6 +69,7 @@ func init() {
 		BookRowUnsent:      {"não enviadas", "unsent"},
 		BookUnsentReadOnly: {"%d nota(s) — livro somente leitura", "%d note(s) — read-only book"},
 		BookRowConflicts:   {"conflitos", "conflicts"},
+		BookUnsentLeft:     {"%d nota(s) — ficaram como estão neste aparelho", "%d note(s) — left as they are on this device"},
 		BookConflictCopy:   {"%s → sua versão em %s", "%s → your version in %s"},
 		BookRowErrors:      {"erros", "errors"},
 		BookSignInHint:     {"Entre em %s para sincronizar: lumi login %s", "Sign in to %s to sync: lumi login %s"},

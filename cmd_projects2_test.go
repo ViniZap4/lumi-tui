@@ -537,3 +537,44 @@ func TestProjectsV2LayoutVerbsLocal(t *testing.T) {
 		t.Fatalf("relocate again: %d %s", code, out)
 	}
 }
+
+// A conflict copy carries its issue's key: a book with one still knows which
+// note the key means. And a symlinked issue is written where it really is.
+func TestIssueVerbsIgnoreConflictCopiesAndKeepSymlinks(t *testing.T) {
+	root := projects2Env(t)
+	b := []string{"--book", root}
+	for _, a := range [][]string{{"migrate"}, {"migrate", "--finish"}} {
+		if code, out, errOut := runDates(t, runProjectCmd, append(a, b...)...); code != 0 {
+			t.Fatalf("%v: %d %s %s", a, code, out, errOut)
+		}
+	}
+	code, out, errOut := runDates(t, runIssueCmd, append([]string{"create", "Primeira +\"Lumi App\""}, b...)...)
+	if code != 0 {
+		t.Fatalf("create: %d %s %s", code, out, errOut)
+	}
+	key := regexp.MustCompile(`[A-Z]+-\d+`).FindString(out)
+	rel := issueRel(t, root, key)
+	text := pmRead(t, root, rel)
+	cp := strings.TrimSuffix(rel, ".md") + ".conflict-20261122-150405.md"
+	writeFiles(t, root, map[string]string{cp: text})
+	abs, real := filepath.Join(root, filepath.FromSlash(rel)), filepath.Join(t.TempDir(), "real.md")
+	if err := os.Rename(abs, real); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(real, abs); err != nil {
+		t.Skip(err)
+	}
+	if code, out, errOut = runDates(t, runIssueCmd, append([]string{"tag", key, "+z"}, b...)...); code != 0 {
+		t.Fatalf("tag: %d %s %s", code, out, errOut)
+	}
+	if got := pmRead(t, root, cp); got != text {
+		t.Fatalf("the copy changed:\n%s", got)
+	}
+	got, _ := os.ReadFile(real)
+	if info, _ := os.Lstat(abs); info.Mode()&os.ModeSymlink == 0 || !strings.Contains(string(got), "- z") {
+		t.Fatalf("mode %v, real file:\n%s", info.Mode(), got)
+	}
+	if code, out, _ = runDates(t, runIssueCmd, append([]string{"list"}, b...)...); code != 0 || strings.Count(out, key+" ") != 1 {
+		t.Fatalf("list: %d %s", code, out)
+	}
+}

@@ -398,3 +398,32 @@ func TestVaultSyncFirstPullWritesServerHeader(t *testing.T) {
 		t.Fatalf("sent back as new: %v", got)
 	}
 }
+
+// A synced note whose header has a value of another type (`tags: a`) is
+// still the server's note, not a new one named after its file.
+func TestVaultSyncKnowsANoteWithAnOddHeaderByItsID(t *testing.T) {
+	withLang(t, i18n.En)
+	tmp := t.TempDir()
+	t.Setenv("HOME", tmp)
+	srv := fakeserver.New("v1", "work")
+	defer srv.Close()
+	seedAccount(t, srv.URL)
+	srv.AddNote("n1", "outro-nome.md", "corpo")
+	dir := filepath.Join(tmp, "work")
+	var out, errOut bytes.Buffer
+	if code := runVaultCloneCmd([]string{srv.URL + "/work", dir}, &out, &errOut); code != 0 {
+		t.Fatal(errOut.String())
+	}
+	file := filepath.Join(dir, "outro-nome.md")
+	text := "---\nid: n1\ntitle: T\ntags: a, b\n---\n\ncorpo editado\n"
+	if err := os.WriteFile(file, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code := runVaultSyncCmd([]string{srv.URL + "/work", dir}, &out, &errOut); code != 0 {
+		t.Fatal(errOut.String())
+	}
+	raw, _ := os.ReadFile(file)
+	if len(srv.ImportedPaths()) != 0 || srv.Text("n1") != "corpo editado" || string(raw) != text {
+		t.Fatalf("imported %v, server %q, file\n%s", srv.ImportedPaths(), srv.Text("n1"), raw)
+	}
+}

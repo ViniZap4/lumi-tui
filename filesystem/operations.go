@@ -155,21 +155,48 @@ func CopyNote(src *domain.Note, dir, title string) (*domain.Note, error) {
 	n := &domain.Note{ID: id, Title: title, Tags: append([]string{}, src.Tags...), CreatedAt: now, UpdatedAt: now,
 		Path: path, Content: src.Content, HadFrontmatter: true}
 	if src.Head == "" {
-		return n, WriteNote(n)
+		return n, writeNote(n, true, src.Path)
 	}
 	n.Head = copyHead(src.Head, id, title, setTime("created_at", now).ifPresent(), setTime("updated_at", now).ifPresent())
-	return n, ReplaceBody(n)
+	return n, writeNote(n, false, src.Path)
 }
 
-// ConflictCopy writes src to path as a note without an id (it stays on this
-// device) and with the title given. The rest of its header is unchanged.
-func ConflictCopy(src *domain.Note, path, title string) error {
-	n := *src
-	n.Path, n.ID, n.Title = path, "", title
-	if n.Head != "" {
-		n.Head = copyHead(n.Head, "", title)
+// ConflictSuffix marks conflict copies: `<stem>.conflict-<ts>.md`.
+const ConflictSuffix = ".conflict-"
+
+// KeepConflict saves n next to itself as `<stem>.conflict-<ts>.md`: a note
+// that stays on this device, with n's body and header, no id, and its title
+// plus suffix ("" = " (conflito <date>)"). A note without a title gets one
+// from its file name, so the suffix is always visible.
+func KeepConflict(n *domain.Note, suffix string, now time.Time) (string, error) {
+	ts := now.Format("20060102-150405")
+	stem := strings.TrimSuffix(n.Path, filepath.Ext(n.Path))
+	ext := ".md"
+	if IsCanvas(n.Path) {
+		ext = ".canvas" // a canvas copy stays raw JSON, never frontmatter
 	}
-	return ReplaceBody(&n)
+	dest := stem + ConflictSuffix + ts + ext
+	for i := 2; ; i++ {
+		if _, err := os.Lstat(dest); err != nil {
+			break
+		}
+		dest = fmt.Sprintf("%s%s%s-%d%s", stem, ConflictSuffix, ts, i, ext)
+	}
+	if suffix == "" {
+		suffix = " (conflito " + now.Format("2006-01-02 15:04") + ")"
+	}
+	cp := *n
+	cp.Path, cp.ID, cp.Title = dest, "", n.Title+suffix
+	if n.Title == "" {
+		cp.Title = filepath.Base(stem) + suffix
+	}
+	if cp.Head != "" {
+		cp.Head = copyHead(cp.Head, "", cp.Title)
+	}
+	if err := writeNote(&cp, false, n.Path); err != nil {
+		return "", fmt.Errorf("save conflict copy: %w", err)
+	}
+	return dest, nil
 }
 
 // MoveFolder moves a directory tree to a new parent. Refuses

@@ -491,7 +491,7 @@ func copyHead(head, id, title string, dates ...headerChange) string {
 // body. A header that is there keeps its bytes but for the lines of the keys
 // that differ; one that is not valid YAML is left alone, and one that cannot
 // be edited line by line is replaced. A file without a header gets fm, and
-// row with it when fm says nothing but the id.
+// row with it when fm has no title.
 func MirrorNote(path string, fm, row []byte, body string) (bool, error) {
 	data, err := os.ReadFile(path)
 	if err != nil && !os.IsNotExist(err) {
@@ -507,7 +507,7 @@ func MirrorNote(path string, fm, row []byte, body string) (bool, error) {
 			return WriteIfChanged(path, []byte(joinBody(merged, body)))
 		}
 	}
-	if r, err := headerRoot(string(fm)); err == nil && r != nil && len(r.Content) == 2 && find(r, "id") == 0 && len(row) > 0 {
+	if r, err := headerRoot(string(fm)); err == nil && r != nil && find(r, "title") < 0 && len(row) > 0 {
 		fm = slices.Concat(fm, []byte("\n"), row)
 	}
 	return WriteIfChanged(path, MarkdownBytes(fm, body))

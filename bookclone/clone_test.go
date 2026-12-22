@@ -257,3 +257,21 @@ func TestLinkFolder(t *testing.T) {
 		t.Fatal("a local book cannot be linked to a server")
 	}
 }
+
+// A server header without a title or dates gets them from the note list.
+func TestDownloadNoteFillsTitleAndDatesFromTheList(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"a","path":"a.md","body":"corpo","frontmatter":{"id":"a","key":"LUMI-7"}}`))
+	}))
+	defer srv.Close()
+	row := account.RemoteNote{ID: "a", Path: "a.md", Title: "A", CreatedAt: "2026-11-01T10:00:00Z", UpdatedAt: "2026-11-02T10:00:00Z"}
+	dest, _, err := DownloadNote(context.Background(), client(t, srv.URL, "tok"), "v1", row, t.TempDir(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _ := os.ReadFile(dest)
+	if want := "---\nid: a\ntitle: A\ncreated_at: 2026-11-01T10:00:00Z\nupdated_at: 2026-11-02T10:00:00Z\nkey: LUMI-7\n---\n\ncorpo\n"; string(got) != want {
+		t.Fatalf("file:\n%s", got)
+	}
+}

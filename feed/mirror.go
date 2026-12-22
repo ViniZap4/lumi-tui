@@ -2,6 +2,7 @@ package feed
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"github.com/vinizap/lumi/tui-client/account"
 	"github.com/vinizap/lumi/tui-client/domain"
 	"github.com/vinizap/lumi/tui-client/filesystem"
+	"github.com/vinizap/lumi/tui-client/i18n"
 )
 
 // Mirror applies server changes to a book's local folder (SPEC-LIVROS §6
@@ -40,7 +42,7 @@ type MirrorStats struct {
 	Dirty                   []string // relative paths left alone
 	Conflicts               []Conflict
 	Errors                  []string // per-note push failures (note left dirty)
-	Refused                 []string // notes the server refused to serve (kept in BookCache.Stuck)
+	Refused                 []string // notes the server refused to serve or whose file is unreadable (kept in BookCache.Stuck)
 	// Unsynced lists local files that stopped syncing because the server
 	// no longer shows their note to this account (SPEC-ENTERPRISE §8.8).
 	Unsynced []string
@@ -72,9 +74,27 @@ func (m *Mirror) buildIndex() {
 	})
 }
 
+// refreshIndex reads the folder again. A renamed folder costs this one walk:
+// its other notes are then found, and removed ones are no longer in the
+// index.
+func (m *Mirror) refreshIndex() {
+	old := m.index
+	m.index = nil
+	m.buildIndex()
+	for id, p := range m.index {
+		if old[id] == p {
+			continue
+		}
+		if n, _ := filesystem.ReadNote(p); n != nil && headerID(n) {
+			m.follow(id, p)
+		}
+	}
+}
+
 // walkNotes calls fn for every note with an id in the book folder until it
 // returns false.
 func (s *Syncer) walkNotes(fn func(p string, n *domain.Note) bool) {
+	s.walks++
 	_ = filepath.WalkDir(s.Root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil
@@ -119,6 +139,13 @@ func noteIDFor(root, absPath string, n *domain.Note) string {
 	return n.ID
 }
 
+// unreadableError: the file at Path is there but cannot be read as the note
+// it should hold. The catch-up keeps the note in BookCache.Stuck and tries
+// again on every pass, so it is not out of date in silence.
+type unreadableError struct{ Path string }
+
+func (e *unreadableError) Error() string { return i18n.T(i18n.CliFeedUnreadable) }
+
 // ApplyNote brings one changed note into the folder.
 func (m *Mirror) ApplyNote(ctx context.Context, rn account.RemoteNote, st *MirrorStats) error {
 	m.buildIndex()
@@ -133,8 +160,11 @@ func (m *Mirror) ApplyNote(ctx context.Context, rn account.RemoteNote, st *Mirro
 	if exists {
 		if local, _ = filesystem.ReadNote(localPath); local == nil {
 			// renamed or removed since the index was made
-			if local = m.locate(rn.ID); local != nil {
-				localPath = local.Path
+			m.refreshIndex()
+			if localPath, exists = m.index[rn.ID]; exists {
+				if local, _ = filesystem.ReadNote(localPath); local != nil && !headerID(local) {
+					local = nil
+				}
 			}
 		}
 		exists = local != nil
@@ -175,9 +205,16 @@ func (m *Mirror) ApplyNote(ctx context.Context, rn account.RemoteNote, st *Mirro
 			st.Merged++
 		case PushConflict:
 			st.Written++
-			st.Conflicts = append(st.Conflicts, Conflict{Path: res.Path, Copy: res.ConflictPath, Lineage: res.Lineage})
+			st.Conflicts = append(st.Conflicts, Conflict{Path: res.Path, Copy: res.Copies(), Lineage: res.Lineage})
 		}
 		return nil
+	}
+	if !exists {
+		// Another file, or this note with a header lumi cannot read, sits at
+		// the path: never clobber (checked again before writing).
+		if _, err := os.Stat(dest); err == nil {
+			return &unreadableError{filepath.ToSlash(rel)}
+		}
 	}
 	snap, err := m.fetch(ctx, rn.ID)
 	if err != nil {
@@ -187,8 +224,9 @@ func (m *Mirror) ApplyNote(ctx context.Context, rn account.RemoteNote, st *Mirro
 	canvas := filesystem.IsCanvas(dest)
 	var fm, row []byte
 	fmKnown := false
+	var fmErr error
 	if !canvas {
-		fm, row, fmKnown = m.serverFrontmatter(ctx, rn)
+		fm, row, fmKnown, fmErr = m.serverFrontmatter(ctx, rn)
 	}
 	if exists {
 		// the background pass may not write over a save made while the
@@ -204,13 +242,15 @@ func (m *Mirror) ApplyNote(ctx context.Context, rn account.RemoteNote, st *Mirro
 			if _, err := os.Lstat(localPath); err == nil {
 				// There, but unreadable as this note (half written, a slip
 				// in its header): not ours to replace or to duplicate.
-				st.Dirty = append(st.Dirty, relOrSelf(m.Root, localPath))
-				return nil
+				return &unreadableError{relOrSelf(m.Root, localPath)}
 			}
 		}
 		if exists = cur != nil; exists {
 			local, localPath = cur, cur.Path
 		}
+	}
+	if !exists && fmErr != nil {
+		return fmErr // no file with half a header: the next pass retries
 	}
 	wrote := true
 	if exists {
@@ -259,9 +299,7 @@ func (m *Mirror) ApplyNote(ctx context.Context, rn account.RemoteNote, st *Mirro
 		}
 	} else {
 		if _, err := os.Stat(dest); err == nil {
-			// An unrelated local file sits at the path: never clobber.
-			st.Dirty = append(st.Dirty, rel)
-			return nil
+			return &unreadableError{filepath.ToSlash(rel)}
 		}
 		if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 			return err
@@ -298,28 +336,31 @@ type ContentAPI interface {
 }
 
 // serverFrontmatter is the YAML of the note's frontmatter on the server,
-// with its id; row is the title and dates only the note
-// list has. ok is false when it is unknown (no ContentAPI, the request
-// failed) or the server file has none: the caller then keeps the local head.
-func (m *Mirror) serverFrontmatter(ctx context.Context, rn account.RemoteNote) (fm, row []byte, ok bool) {
+// with its id; row is the title and dates only the note list has. ok is
+// false when it is unknown (no ContentAPI, or err: the request failed) or
+// the server file has none: the caller then keeps the local head.
+func (m *Mirror) serverFrontmatter(ctx context.Context, rn account.RemoteNote) (fm, row []byte, ok bool, err error) {
 	api, ok := m.API.(ContentAPI)
 	if !ok {
-		return nil, nil, false
+		return nil, nil, false, nil
 	}
 	c, err := api.GetNoteContent(ctx, m.VaultID, rn.ID)
+	if ae := (*account.APIError)(nil); errors.As(err, &ae) && ae.Status == 404 {
+		return nil, nil, false, nil // a server without the route: the text just came
+	}
 	if err != nil || c == nil || len(c.Frontmatter) == 0 {
-		return nil, nil, false
+		return nil, nil, false, err
 	}
 	fm, err = filesystem.RenderFrontmatter(c.Frontmatter, rn.ID)
 	if err != nil {
-		return nil, nil, false
+		return nil, nil, false, err
 	}
 	if missing := filesystem.MissingFromRow(c.Frontmatter, rn.Title, rn.CreatedAt, rn.UpdatedAt); len(missing) > 0 {
 		if row, err = filesystem.RenderFrontmatter(missing, ""); err != nil {
-			return nil, nil, false
+			return nil, nil, false, err
 		}
 	}
-	return fm, row, true
+	return fm, row, true, nil
 }
 
 // ApplyDelete removes a tombstoned note when it is clean.

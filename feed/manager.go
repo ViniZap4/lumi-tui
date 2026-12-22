@@ -612,7 +612,7 @@ func flushPending(ctx context.Context, s *Syncer) flushResult {
 			fr.pushed++
 		case PushConflict:
 			fr.pushed++
-			fr.conflicts = append(fr.conflicts, Conflict{Path: res.Path, Copy: res.ConflictPath, Lineage: res.Lineage})
+			fr.conflicts = append(fr.conflicts, Conflict{Path: res.Path, Copy: res.Copies(), Lineage: res.Lineage})
 		}
 	}
 	return fr

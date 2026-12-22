@@ -2,7 +2,6 @@ package feed
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -13,6 +12,7 @@ import (
 	"github.com/vinizap/lumi/tui-client/account"
 	"github.com/vinizap/lumi/tui-client/domain"
 	"github.com/vinizap/lumi/tui-client/filesystem"
+	"github.com/vinizap/lumi/tui-client/i18n"
 )
 
 // NoteAPI is the REST surface a safe push needs (satisfied by
@@ -47,6 +47,7 @@ type Syncer struct {
 	FolderResync bool
 
 	retried bool // onGone already followed one re-key for this push
+	walks   int  // reads of the whole folder (tests count them)
 }
 
 // PushOutcome is what a Push did.
@@ -76,10 +77,19 @@ type PushResult struct {
 	Outcome      PushOutcome
 	Path         string // the note, relative to Root
 	ConflictPath string // the saved local copy, relative to Root (PushConflict)
+	OtherCopy    string // a second one, when two local texts were saved
 	// Lineage is set when the conflict was a CRDT lineage change
 	// (§12.5): the note was recreated on the server, so the local text
 	// was saved as "<title> (conflito offline)" instead of merged.
 	Lineage bool
+}
+
+// Copies names the saved local copies, for people.
+func (r PushResult) Copies() string {
+	if r.OtherCopy == "" {
+		return r.ConflictPath
+	}
+	return r.OtherCopy + ", " + r.ConflictPath
 }
 
 func (s *Syncer) now() time.Time {
@@ -321,6 +331,10 @@ func (s *Syncer) reread(id string, was *domain.Note) (cur *domain.Note, changed 
 	return cur, !sameBody(cur.Content, was.Content)
 }
 
+// headerID reports whether n's id was read from a valid header, not made
+// from its file name.
+func headerID(n *domain.Note) bool { return n.HadFrontmatter && len(n.RawFrontmatter) == 0 }
+
 // locate finds the renamed file of note id by reading the book folder. Only
 // an id written in a header counts, never one made from a file name. The
 // cache entry follows the file and keeps its hash, so an edit in it is
@@ -331,18 +345,23 @@ func (s *Syncer) locate(id string) *domain.Note {
 	}
 	var found *domain.Note
 	s.walkNotes(func(p string, n *domain.Note) bool {
-		if n.HadFrontmatter && len(n.RawFrontmatter) == 0 && s.idOf(p, n) == id {
+		if headerID(n) && s.idOf(p, n) == id {
 			found = n
 		}
 		return found == nil
 	})
 	if found != nil {
-		if e, ok := s.Cache.Notes[id]; ok {
-			e.Path = s.rel(found.Path)
-			s.Cache.Notes[id] = e
-		}
+		s.follow(id, found.Path)
 	}
 	return found
+}
+
+// follow points the cache entry of id at the file's new path.
+func (s *Syncer) follow(id, path string) {
+	if e, ok := s.Cache.Notes[id]; ok {
+		e.Path = s.rel(path)
+		s.Cache.Notes[id] = e
+	}
 }
 
 // sendText re-attaches the base's surrounding whitespace to the edited
@@ -402,7 +421,7 @@ func (s *Syncer) pushOn(ctx context.Context, local *domain.Note, base *Base, res
 func (s *Syncer) writeBack(pushed *domain.Note, snap *account.NoteSnapshot, res PushResult) (PushResult, error) {
 	cur, changed := s.reread(pushed.ID, pushed)
 	if cur == nil {
-		return res, s.Forget(pushed.ID) // no file received snap
+		return res, s.missed(pushed)
 	}
 	res.Path = s.rel(cur.Path)
 	if changed {
@@ -454,12 +473,16 @@ func (s *Syncer) conflictAs(local *domain.Note, snap *account.NoteSnapshot, res 
 	}
 	if cp != "" {
 		res.Outcome, res.ConflictPath = PushConflict, s.rel(cp)
+		if cur != nil {
+			res.OtherCopy = res.ConflictPath
+		}
 	}
 	if cur == nil {
-		return res, s.Forget(local.ID) // no file received snap
+		return res, s.missed(local)
 	}
 	res.Path = s.rel(cur.Path)
 	if sameBody(cur.Content, snap.Text) { // it became the server's text meanwhile
+		res.OtherCopy = ""
 		res.Lineage = res.Lineage && cp != ""
 		return res, s.Record(local.ID, cur.Path, snap)
 	}
@@ -472,6 +495,20 @@ func (s *Syncer) conflictAs(local *domain.Note, snap *account.NoteSnapshot, res 
 		return res, err
 	}
 	return res, s.Record(local.ID, cur.Path, snap)
+}
+
+// missed is for a note whose file received nothing of the server's answer:
+// no base is kept, and the next catch-up brings the note again.
+func (s *Syncer) missed(n *domain.Note) error {
+	if s.Cache.Stuck == nil {
+		s.Cache.Stuck = map[string]StuckNote{}
+	}
+	sn := StuckNote{Path: s.rel(n.Path), Title: n.Title, Err: i18n.T(i18n.CliFeedUnreadable)}
+	if filesystem.IsCanvas(n.Path) {
+		sn.Kind = "canvas"
+	}
+	s.Cache.Stuck[n.ID] = sn
+	return s.Forget(n.ID)
 }
 
 // keepLocal reads the file of local again. When it is gone (cur nil), or a
@@ -493,7 +530,7 @@ func (s *Syncer) keepLocal(local *domain.Note, suffix string) (cur *domain.Note,
 }
 
 // ConflictSuffix marks conflict copies: `<stem>.conflict-<ts>.md`.
-const ConflictSuffix = ".conflict-"
+const ConflictSuffix = filesystem.ConflictSuffix
 
 // writeConflictCopy saves n next to itself as a local-only note: same
 // body and header, a "(conflito …)" title and no `id`, so neither sync nor
@@ -506,28 +543,5 @@ func (s *Syncer) writeConflictCopy(n *domain.Note) (string, error) {
 // " (conflito <date>)". A note without a title gets one from its file
 // name so the suffix is always visible.
 func (s *Syncer) writeConflictCopyAs(n *domain.Note, suffix string) (string, error) {
-	ts := s.now().Format("20060102-150405")
-	dir, stem := filepath.Dir(n.Path), strings.TrimSuffix(filepath.Base(n.Path), filepath.Ext(n.Path))
-	ext := ".md"
-	if filesystem.IsCanvas(n.Path) {
-		ext = ".canvas" // a canvas copy stays raw JSON, never frontmatter
-	}
-	dest := filepath.Join(dir, stem+ConflictSuffix+ts+ext)
-	for i := 2; ; i++ {
-		if _, err := os.Stat(dest); errors.Is(err, os.ErrNotExist) {
-			break
-		}
-		dest = filepath.Join(dir, fmt.Sprintf("%s%s%s-%d%s", stem, ConflictSuffix, ts, i, ext))
-	}
-	if suffix == "" {
-		suffix = " (conflito " + s.now().Format("2006-01-02 15:04") + ")"
-	}
-	title := n.Title
-	if title == "" {
-		title = stem
-	}
-	if err := filesystem.ConflictCopy(n, dest, title+suffix); err != nil {
-		return "", fmt.Errorf("save conflict copy: %w", err)
-	}
-	return dest, nil
+	return filesystem.KeepConflict(n, suffix, s.now())
 }

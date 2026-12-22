@@ -8,13 +8,14 @@ package linkmove
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/vinizap/lumi/tui-client/i18n"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/ViniZap4/lumi-spec/go/ops"
+	"github.com/vinizap/lumi/tui-client/filesystem"
+	"github.com/vinizap/lumi/tui-client/i18n"
 )
 
 // maxNote: larger files are listed (resolution) but never rewritten.
@@ -179,6 +180,7 @@ func writeAtomic(abs, prev, next string) error {
 	if string(cur) != prev {
 		return fmt.Errorf(i18n.T(i18n.CliLinkmoveChanged), filepath.Base(abs))
 	}
+	abs = filesystem.RealPath(abs) // a symlinked note keeps its link
 	tmp, err := os.CreateTemp(filepath.Dir(abs), "."+filepath.Base(abs)+".lumi-move-*")
 	if err != nil {
 		return err

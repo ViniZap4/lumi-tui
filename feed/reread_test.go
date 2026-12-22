@@ -2,6 +2,7 @@ package feed
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -289,7 +290,7 @@ func TestNoBaseForATextNoFileReceived(t *testing.T) {
 			"header slip": {
 				func(e *pushEnv) {
 					before = e.file("nota.md")
-					e.put("nota.md", strings.Replace(before, "tags:\n  - x\n", "tags: x\n", 1))
+					e.put("nota.md", strings.Replace(before, "tags:\n  - x\n", "tags: [x\n", 1))
 				},
 				func(e *pushEnv) { e.put("nota.md", before) },
 			},
@@ -381,8 +382,9 @@ func TestConflictKeepsBothTextsWhenAnotherFileIsFound(t *testing.T) {
 			e.srv.Fail409 = []string{"base_too_old"}
 			api.onSnapshot = swap
 		}
-		if res := e.push("a.md"); res.Outcome != PushConflict {
-			t.Fatalf("outcome %v", res.Outcome)
+		res := e.push("a.md")
+		if res.Outcome != PushConflict || res.OtherCopy == "" || res.Copies() != res.OtherCopy+", "+res.ConflictPath {
+			t.Fatalf("%+v", res)
 		}
 		var texts []string
 		m, _ := filepath.Glob(e.path("*.conflict-*.md"))
@@ -401,7 +403,7 @@ func TestDeletedNoteLeavesAFileItCannotRead(t *testing.T) {
 	e.srv.AddNote("a", "nota.md", "um")
 	e.pull("a", "nota.md")
 	e.editLocal("nota.md", "um, meu")
-	slip := strings.Replace(strings.Replace(e.file("nota.md"), "tags:\n  - x\n", "tags: x\n", 1), "meu", "meu e mais", 1)
+	slip := strings.Replace(strings.Replace(e.file("nota.md"), "tags:\n  - x\n", "tags: [x\n", 1), "meu", "meu e mais", 1)
 	e.s.API = &lateChanges{lateAPI: &lateAPI{Client: e.cl}, onChanges: func() { e.put("nota.md", slip) }}
 	e.srv.RemoveNote("a", "deleted", "")
 	res := e.push("nota.md")
@@ -417,12 +419,13 @@ func TestMirrorLeavesAFileItCannotRead(t *testing.T) {
 	e.s.API = api
 	e.srv.AddNote("a", "nota.md", "um")
 	e.pull("a", "nota.md")
-	slip := strings.Replace(e.file("nota.md"), "tags:\n  - x\n", "tags: x\n", 1)
+	slip := strings.Replace(e.file("nota.md"), "tags:\n  - x\n", "tags: [x\n", 1)
 	api.onSnapshot = func() { e.put("nota.md", slip) }
 	e.srv.RemoteEdit("a", "um, da Ana")
 	m := &Mirror{Syncer: e.s}
-	if err := m.ApplyNote(context.Background(), account.RemoteNote{ID: "a", Path: "pasta/nota.md"}, &MirrorStats{}); err != nil {
-		t.Fatal(err)
+	err := m.ApplyNote(context.Background(), account.RemoteNote{ID: "a", Path: "pasta/nota.md"}, &MirrorStats{})
+	if ue := (*unreadableError)(nil); !errors.As(err, &ue) || ue.Path != "nota.md" {
+		t.Fatalf("error %v", err)
 	}
 	if e.files() != "nota.md" || e.file("nota.md") != slip {
 		t.Fatalf("files %s\n%s", e.files(), e.file("nota.md"))
@@ -496,4 +499,212 @@ func TestDeletedNoteKeepsASaveMadeDuringTheRequest(t *testing.T) {
 		t.Fatalf("%+v, files %s", res, e.files())
 	}
 	e.want(res.ConflictPath, "hello brave new world")
+}
+
+// `tags: x` is valid YAML with a wrong type: the note keeps its id, so the
+// file receives the merged text, under the header as it is.
+func TestPushWritesUnderAHeaderWithAnOddValue(t *testing.T) {
+	var slip string
+	e := slipEnv(t, nil, func(e *pushEnv) {
+		slip = strings.Replace(e.file("nota.md"), "tags:\n  - x\n", "tags: x\n", 1)
+		e.put("nota.md", slip)
+	})
+	if got, want := e.file("nota.md"), strings.Replace(slip, "\num\n", "\num, da Ana\n", 1); got != want {
+		t.Fatalf("file:\n%s\nwant:\n%s", got, want)
+	}
+	if len(e.s.Pending()) != 0 || e.files() != "nota.md" {
+		t.Fatalf("pending %v, files %s", e.s.Pending(), e.files())
+	}
+}
+
+// failing is an API whose /content fails while err is set.
+type failing struct {
+	*account.Client
+	err error
+}
+
+func (a *failing) GetNoteContent(ctx context.Context, v, n string) (*account.NoteContent, error) {
+	if a.err != nil {
+		return nil, a.err
+	}
+	return a.Client.GetNoteContent(ctx, v, n)
+}
+
+// A new note whose header cannot be read is not written with half of it: it
+// arrives whole on the next pass.
+func TestMirrorWritesNoPartialHeader(t *testing.T) {
+	for _, status := range []int{422, 503} {
+		e := newPushEnv(t)
+		api := &failing{Client: e.cl, err: &account.APIError{Status: status}}
+		e.s.API = api
+		e.srv.AddNote("a", "a.md", "corpo")
+		e.srv.SetFrontmatter("a", map[string]any{"id": "a", "due": "2026-03-01T00:00:00Z"})
+		res, err := e.s.CatchUp(context.Background(), e.cl)
+		if e.files() != "" {
+			t.Fatalf("%d: wrote\n%s", status, e.file("a.md"))
+		}
+		// a refusal is recorded and the pass goes on; an outage stops it
+		if refused := status == 422; refused != (err == nil) || refused != (len(res.Stats.Refused) == 1) {
+			t.Fatalf("%d: %v, %+v", status, err, res.Stats)
+		}
+		api.err = nil
+		e.catchUp()
+		want := "---\nid: a\ndue: 2026-03-01\ntitle: A\ncreated_at: 2026-11-01T10:00:00Z\nupdated_at: 2026-11-01T10:00:00Z\n---\n\ncorpo\n"
+		if got := e.file("a.md"); got != want {
+			t.Fatalf("%d: file\n%s", status, got)
+		}
+	}
+}
+
+// The server writes id and updated_at after a body edit: still no title, so
+// the note list's is used.
+func TestMirrorTakesTheListTitleWheneverThereIsNone(t *testing.T) {
+	e := newPushEnv(t)
+	e.srv.AddNote("a", "a.md", "corpo")
+	e.srv.SetFrontmatter("a", map[string]any{"id": "a", "updated_at": "2026-12-01T10:00:00Z"})
+	e.catchUp()
+	want := "---\nid: a\nupdated_at: 2026-12-01T10:00:00Z\ntitle: A\ncreated_at: 2026-11-01T10:00:00Z\n---\n\ncorpo\n"
+	if got := e.file("a.md"); got != want {
+		t.Fatalf("file:\n%s", got)
+	}
+}
+
+func TestRekeyWritesThroughASymlink(t *testing.T) {
+	e, _ := lateEnv(t)
+	real := filepath.Join(t.TempDir(), "real.md")
+	if err := os.Rename(e.path("a.md"), real); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(real, e.path("a.md")); err != nil {
+		t.Skip(err)
+	}
+	if _, err := e.s.Rekey("a", "n0al", e.path("a.md")); err != nil {
+		t.Fatal(err)
+	}
+	if info, _ := os.Lstat(e.path("a.md")); info.Mode()&os.ModeSymlink == 0 || e.read("a.md").ID != "n0al" {
+		t.Fatalf("link %v, id %q", info.Mode(), e.read("a.md").ID)
+	}
+}
+
+// A folder renamed, or removed, after the index was made costs one more read
+// of the book, not one for each of its notes.
+func TestRenamedFolderCostsOneWalk(t *testing.T) {
+	for _, removed := range []bool{false, true} {
+		e := newPushEnv(t)
+		var rows []account.RemoteNote
+		for _, id := range []string{"n1", "n2", "n3", "n4", "n5"} {
+			rel := "pasta/nota " + id + ".md"
+			e.srv.AddNote(id, rel, "um")
+			e.pull(id, rel)
+			e.srv.RemoteEdit(id, "dois")
+			rows = append(rows, account.RemoteNote{ID: id, Path: rel, Title: id})
+		}
+		m := &Mirror{Syncer: e.s}
+		m.buildIndex()
+		if removed {
+			if err := os.RemoveAll(e.path("pasta")); err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			e.move("pasta", "outra")
+		}
+		before := e.s.walks
+		for _, r := range rows {
+			if err := m.ApplyNote(context.Background(), r, &MirrorStats{}); err != nil {
+				t.Fatal(err)
+			}
+			e.want(r.Path, "dois")
+		}
+		if got := e.s.walks - before; got != 1 {
+			t.Errorf("removed %v: %d walks", removed, got)
+		}
+		if left, _ := filepath.Glob(e.path("outra/*")); len(left) != 0 {
+			t.Errorf("duplicates %v", left)
+		}
+	}
+}
+
+// A slip in the header while the server answers: the note stays on the list
+// of the ones to try again, shown with its path, until the file can be read,
+// and then takes the server's change without a new edit there.
+func TestUnreadableNoteIsRetriedUntilItCatchesUp(t *testing.T) {
+	setup := func(t *testing.T) (e *pushEnv, api *lateAPI, good, slip string) {
+		e = newPushEnv(t)
+		api = &lateAPI{Client: e.cl}
+		e.s.API = api
+		e.srv.AddNote("a", "nota.md", "um\n\ndois\n\ntres")
+		e.pull("a", "nota.md")
+		e.s.Cache.Cursor, e.s.Cache.MirrorFormat = e.srv.Head(), MirrorFormat
+		good = e.file("nota.md")
+		return e, api, good, strings.Replace(good, "tags:\n  - x\n", "tags: [x\n", 1)
+	}
+	stuck := func(t *testing.T, e *pushEnv, res CatchUpResult) {
+		t.Helper()
+		if len(res.Stats.Refused) != 1 || !strings.HasPrefix(res.Stats.Refused[0], "nota.md: ") || len(e.s.Cache.Stuck) != 1 {
+			t.Fatalf("refused %v, stuck %v", res.Stats.Refused, e.s.Cache.Stuck)
+		}
+	}
+	t.Run("mirror", func(t *testing.T) {
+		e, api, good, slip := setup(t)
+		api.onContent = func() { e.put("nota.md", slip) }
+		e.srv.RemoteEdit("a", "um, da Ana\n\ndois\n\ntres")
+		stuck(t, e, e.catchUp())
+		stuck(t, e, e.catchUp())
+		if e.file("nota.md") != slip {
+			t.Fatalf("written while unreadable:\n%s", e.file("nota.md"))
+		}
+		e.put("nota.md", good)
+		if res := e.catchUp(); len(res.Stats.Refused) != 0 || len(e.s.Cache.Stuck) != 0 {
+			t.Fatalf("refused %v, stuck %v", res.Stats.Refused, e.s.Cache.Stuck)
+		}
+		e.want("nota.md", "um, da Ana\n\ndois\n\ntres")
+	})
+	for name, fail := range map[string][]string{"writeBack": nil, "conflictAs": {"base_too_old"}} {
+		t.Run(name, func(t *testing.T) {
+			e, _, _, _ := setup(t)
+			e.editLocal("nota.md", "um\n\ndois\n\ntres, meu")
+			good := e.file("nota.md")
+			e.srv.RemoteEdit("a", "um, da Ana\n\ndois\n\ntres")
+			e.srv.Fail409 = fail
+			e.srv.OnDiff = func(fakeserver.DiffRequest) {
+				e.srv.OnDiff = nil
+				e.put("nota.md", strings.Replace(good, "tags:\n  - x\n", "tags: [x\n", 1))
+			}
+			e.catchUp() // pushes the edit; the entry it leaves survives this pass
+			if len(e.s.Cache.Stuck) != 1 {
+				t.Fatalf("stuck %v", e.s.Cache.Stuck)
+			}
+			stuck(t, e, e.catchUp())
+			e.put("nota.md", good)
+			e.catchUp()
+			if got := e.read("nota.md").Content; !strings.Contains(got, "um, da Ana") || len(e.s.Cache.Stuck) != 0 {
+				t.Fatalf("file %q, stuck %v", got, e.s.Cache.Stuck)
+			}
+			if !strings.Contains(e.srv.Text("a"), "um, da Ana") {
+				t.Fatalf("server %q", e.srv.Text("a"))
+			}
+		})
+	}
+	t.Run("removed during a push", func(t *testing.T) { // it comes back
+		e, _, _, _ := setup(t)
+		e.editLocal("nota.md", "um\n\ndois\n\ntres, meu")
+		e.srv.OnDiff = func(fakeserver.DiffRequest) { e.remove("nota.md") }
+		e.push("nota.md")
+		e.catchUp()
+		e.want("nota.md", "um\n\ndois\n\ntres, meu")
+		if len(e.s.Cache.Stuck) != 0 {
+			t.Fatalf("stuck %v", e.s.Cache.Stuck)
+		}
+	})
+	t.Run("an outage keeps the entry", func(t *testing.T) {
+		e, _, _, slip := setup(t)
+		e.put("nota.md", slip)
+		e.srv.RemoteEdit("a", "x")
+		stuck(t, e, e.catchUp())
+		e.remove("nota.md")
+		e.s.API = &failing{Client: e.cl, err: &account.APIError{Status: 503}}
+		if _, err := e.s.CatchUp(context.Background(), e.cl); err == nil || len(e.s.Cache.Stuck) != 1 {
+			t.Fatalf("%v, stuck %v", err, e.s.Cache.Stuck)
+		}
+	})
 }

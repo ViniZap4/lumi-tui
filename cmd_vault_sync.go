@@ -4,9 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/vinizap/lumi/tui-client/attachments"
 	"github.com/vinizap/lumi/tui-client/i18n"
 	"io"
-	"maps"
 	"os"
 	"path/filepath"
 	"sort"
@@ -277,12 +277,12 @@ func runVaultSyncCmd(args []string, stdout, stderr io.Writer) int {
 			if res.Lineage {
 				fmt.Fprintf(stderr,
 					i18n.T(i18n.CliSyncConflictEpoch),
-					rel, res.ConflictPath)
+					rel, res.Copies())
 				continue
 			}
 			fmt.Fprintf(stderr,
 				i18n.T(i18n.CliSyncConflictBoth),
-				rel, rel, res.ConflictPath)
+				rel, rel, res.Copies())
 		}
 	}
 
@@ -291,7 +291,7 @@ func runVaultSyncCmd(args []string, stdout, stderr io.Writer) int {
 	// kept-both conflict: it stays on this device.
 	kept := fresh[:0]
 	for _, p := range fresh {
-		if !strings.Contains(filepath.Base(p), ".conflict-") {
+		if !attachments.IsConflictCopy(filepath.ToSlash(p)) {
 			kept = append(kept, p)
 		}
 	}
@@ -342,9 +342,7 @@ func runVaultSyncCmd(args []string, stdout, stderr io.Writer) int {
 			c, err := client.GetNoteContent(ctx, vault.ID, n.ID)
 			if err == nil {
 				// a header without title or dates gets the list's
-				front := filesystem.MissingFromRow(c.Frontmatter, n.Title, n.CreatedAt, n.UpdatedAt)
-				maps.Copy(front, c.Frontmatter)
-				fm, err = filesystem.RenderFrontmatter(front, n.ID)
+				fm, err = filesystem.WithRow(c.Frontmatter, n.ID, n.Title, n.CreatedAt, n.UpdatedAt)
 			}
 			if err != nil {
 				fmt.Fprintf(stderr, i18n.T(i18n.CliSyncErrPull), n.Path, err)
