@@ -405,15 +405,17 @@ func (s *Syncer) onGone(ctx context.Context, local *domain.Note, res PushResult,
 		}
 		return res, ErrNoteUnsynced
 	}
-	if cur, _ := s.reread(local.ID, local); cur != nil {
-		local = cur
-	}
-	cp, err := s.writeConflictCopyAs(local, " (conflito offline)")
+	cur, cp, err := s.keepLocal(local, " (conflito offline)")
 	if err != nil {
 		return res, err
 	}
-	if err := os.Remove(local.Path); err != nil && !os.IsNotExist(err) {
-		return res, err
+	if cur != nil {
+		if cp, err = s.writeConflictCopyAs(cur, " (conflito offline)"); err != nil {
+			return res, err
+		}
+		if err := os.Remove(cur.Path); err != nil && !os.IsNotExist(err) {
+			return res, err
+		}
 	}
 	res.Outcome, res.ConflictPath, res.Lineage = PushConflict, s.rel(cp), true
 	return res, s.Forget(local.ID)

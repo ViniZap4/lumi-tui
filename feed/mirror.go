@@ -63,12 +63,24 @@ func (m *Mirror) buildIndex() {
 		return
 	}
 	m.index = map[string]string{}
-	_ = filepath.WalkDir(m.Root, func(p string, d fs.DirEntry, err error) error {
+	m.walkNotes(func(p string, n *domain.Note) bool {
+		id := m.idOf(p, n)
+		if _, dup := m.index[id]; !dup {
+			m.index[id] = p
+		}
+		return true
+	})
+}
+
+// walkNotes calls fn for every note with an id in the book folder until it
+// returns false.
+func (s *Syncer) walkNotes(fn func(p string, n *domain.Note) bool) {
+	_ = filepath.WalkDir(s.Root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil
 		}
 		if d.IsDir() {
-			if p != m.Root && strings.HasPrefix(d.Name(), ".") {
+			if p != s.Root && strings.HasPrefix(d.Name(), ".") {
 				return filepath.SkipDir
 			}
 			return nil
@@ -76,11 +88,8 @@ func (m *Mirror) buildIndex() {
 		if !filesystem.IsNoteFile(d.Name()) {
 			return nil
 		}
-		if n, _ := filesystem.ReadNote(p); n != nil && n.ID != "" {
-			id := m.idOf(p, n)
-			if _, dup := m.index[id]; !dup {
-				m.index[id] = p
-			}
+		if n, _ := filesystem.ReadNote(p); n != nil && n.ID != "" && !fn(p, n) {
+			return filepath.SkipAll
 		}
 		return nil
 	})
@@ -190,6 +199,14 @@ func (m *Mirror) ApplyNote(ctx context.Context, rn account.RemoteNote, st *Mirro
 				st.Dirty = append(st.Dirty, relOrSelf(m.Root, cur.Path))
 			}
 			return nil // the next push merges it from the base it still has
+		}
+		if cur == nil {
+			if _, err := os.Lstat(localPath); err == nil {
+				// There, but unreadable as this note (half written, a slip
+				// in its header): not ours to replace or to duplicate.
+				st.Dirty = append(st.Dirty, relOrSelf(m.Root, localPath))
+				return nil
+			}
 		}
 		if exists = cur != nil; exists {
 			local, localPath = cur, cur.Path
