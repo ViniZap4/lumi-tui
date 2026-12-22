@@ -373,10 +373,27 @@ func (e *Engine) SetText(text string) {
 		return
 	}
 	e.checkpoint()
+	e.setLines(text)
+}
+
+// setLines puts text in the buffer and every position kept about the old lines
+// inside the new ones. A selection says nothing about them: visual mode ends.
+func (e *Engine) setLines(text string) {
+	if e.mode.IsVisual() {
+		e.exitVisual()
+		e.pend = nil
+	}
 	e.lines = splitLines(text)
 	e.gen++
-	e.clampCursor(false)
+	e.vStart = clampPos(e.lines, e.vStart)
+	if v := e.lastVisual; v != nil {
+		v.start, v.end = clampPos(e.lines, v.start), clampPos(e.lines, v.end)
+	}
+	e.clampCursor(e.typing())
 }
+
+// typing: the cursor may stand after the last character of a line.
+func (e *Engine) typing() bool { return e.mode == ModeInsert || e.mode == ModeReplace }
 
 // Replace puts a text from outside (the disk, the server) in the buffer and
 // clears undo and redo: a step back to before it would take away what somebody
@@ -386,11 +403,9 @@ func (e *Engine) Replace(text string) (dropped bool) {
 	dropped = len(e.undo)+len(e.redo) > 0
 	e.undo, e.redo = nil, nil
 	if text != e.Text() {
-		e.lines = splitLines(text)
-		e.gen++
-		e.clampCursor(e.mode == ModeInsert)
+		e.setLines(text)
 	}
-	if e.mode == ModeInsert || e.mode == ModeReplace {
+	if e.typing() {
 		e.replOrig, e.block = nil, nil // both are about the old lines
 		e.checkpoint()
 	}
@@ -400,7 +415,7 @@ func (e *Engine) Replace(text string) (dropped bool) {
 // SetCursor moves the cursor (clamped).
 func (e *Engine) SetCursor(p Pos) {
 	e.cur = p
-	e.clampCursor(e.mode == ModeInsert)
+	e.clampCursor(e.typing())
 	e.want = e.dcol()
 }
 

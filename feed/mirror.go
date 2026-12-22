@@ -514,11 +514,12 @@ func (s *Syncer) stopHidden(id, p string, st *MirrorStats) error {
 			_, err = os.Lstat(filepath.Join(s.Root, rel))
 		}
 		if errors.Is(err, os.ErrNotExist) {
-			if e := s.Cache.Notes[id]; !e.byPath(id) {
+			if e := s.Cache.Notes[id]; !e.byPath(id) && !s.hasAlias(id) {
 				delete(s.Cache.Stuck, id)
 				return s.Forget(id)
 			}
-			// maybe moved: its text must not come back as a new note
+			// maybe moved, and its header does not say this id: its text must
+			// not come back as a new note
 			if err := s.StopSyncing(id, UnsyncedHidden); err != nil {
 				return err
 			}

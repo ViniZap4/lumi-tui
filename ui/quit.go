@@ -53,7 +53,7 @@ func (m Model) unsaved() []string {
 	return out
 }
 
-// updateLeave answers leave's question. Enter does not: it would lose text.
+// updateLeave answers leave's question. Enter does not: it is too easily pressed.
 func (m Model) updateLeave(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	key := msg.String()
 	if key != "y" && key != "n" && key != "esc" && key != "ctrl+c" {

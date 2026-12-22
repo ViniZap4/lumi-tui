@@ -172,7 +172,7 @@ type Model struct {
 	pendingLinkMove  *linkmove.Plan
 	pendingLinkNote  *domain.Note
 	pendingLinkTitle string
-	// pendingLeave waits for "quit and lose the edits?" (quit.go).
+	// pendingLeave waits for "could not save, leave anyway?" (quit.go).
 	pendingLeave func(Model) (Model, tea.Cmd)
 
 	// Pending move operation
@@ -280,6 +280,8 @@ type Model struct {
 	floatExp bool
 	// mo drives the springs (motion.go); shared by Model copies.
 	mo *motion
+	// edits is what main saves when the program ends (flush.go).
+	edits *Edits
 	// overlayBeforeConfig: settings were opened from the explorer,
 	// which comes back when they close.
 	overlayBeforeConfig bool
@@ -379,6 +381,7 @@ func newBaseModel(rootDir string) Model {
 		empty:              &emptyBookGuard{},
 		trans:              newTransCache(),
 		mo:                 newMotion(cfg.ReduceMotion),
+		edits:              &Edits{},
 		headings:           map[string]string{},
 	}
 	return m

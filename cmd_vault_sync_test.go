@@ -859,6 +859,28 @@ func TestVaultSyncTheOldIDAfterTheFileIsDeleted(t *testing.T) {
 	}
 }
 
+// The same, but the note was moved, edited and then hidden: the header still
+// names it by the old id, so its text is not sent.
+func TestVaultSyncTheOldIDAfterTheNoteIsHidden(t *testing.T) {
+	srv, dir, sync := syncEnv(t)
+	srv.TakenIDs = map[string]string{"meu": "n0op"}
+	writeFile(t, dir, "novo.md", "---\nid: meu\n---\n\num\n")
+	if code, out := sync(); code != 0 {
+		t.Fatal(out)
+	}
+	srv.TakenIDs["meu"] = "n0dois"
+	if err := os.Remove(filepath.Join(dir, "novo.md")); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, dir, "outro.md", "---\nid: meu\n---\n\num texto bem mudado\n")
+	srv.RemoveNote("n0op", "hidden", "")
+	for range 2 {
+		if code, out := sync(); code != 0 || len(srv.ImportedPaths()) != 1 || !strings.Contains(out, "no access   outro.md") {
+			t.Fatalf("exit %d, imported %v\n%s", code, srv.ImportedPaths(), out)
+		}
+	}
+}
+
 // The old id is free now and a second file keeps it: when the first one's file
 // goes, that file's header stays as it is.
 func TestVaultSyncTheOldIDIsARealNote(t *testing.T) {

@@ -388,8 +388,11 @@ func runVaultSyncCmd(args []string, stdout, stderr io.Writer) int {
 		}
 		if n, _ := filesystem.ReadNote(p); n != nil {
 			listed := func(id string) bool { _, ok := remoteByID[id]; return ok }
-			hiddenText, err := false, offline
+			hiddenID, hiddenText, err := false, false, offline
 			if err == nil {
+				hiddenID, err = syncer.IsHiddenID(ctx, n, listed, opts.DryRun)
+			}
+			if err == nil && !hiddenID {
 				hiddenText, err = syncer.IsHiddenText(ctx, n, listed, opts.DryRun)
 			}
 			if feed.StopsPass(err) {
@@ -398,6 +401,11 @@ func runVaultSyncCmd(args []string, stdout, stderr io.Writer) int {
 			if err != nil {
 				stats.PushFailed++
 				fmt.Fprintf(stderr, i18n.T(i18n.CliSyncErrPush), rel, err)
+				continue
+			}
+			if hiddenID {
+				stats.Unsynced++
+				fmt.Fprintf(stdout, i18n.T(i18n.EntSyncUnsynced), rel)
 				continue
 			}
 			if hiddenText {

@@ -50,6 +50,9 @@ const (
 	CoreOpenErr             Key = "core.open_err"
 	CoreSaveErr             Key = "core.save_err"
 	CoreServerMerged        Key = "core.server_merged"
+	CoreFlushRecovered      Key = "core.flush_recovered"
+	CoreFlushLost           Key = "core.flush_lost"
+	CoreHeaderTaken         Key = "core.header_taken"
 	CoreUndoRestarts        Key = "core.undo_restarts"
 	CoreLeaveUnsavedQ       Key = "core.leave_unsaved_q"
 	CoreLeaveUnsavedHint    Key = "core.leave_unsaved_hint"
@@ -192,8 +195,11 @@ func init() {
 		CoreOpenErr:             {"abrir: %s", "open: %s"},
 		CoreSaveErr:             {"salvar: %s", "save: %s"},
 		CoreServerMerged:        {"nota mudou no servidor — edições combinadas; desfazer recomeça aqui", "note changed on the server — edits merged; undo starts again here"},
+		CoreFlushRecovered:      {"%s não pôde ser salva; o texto ficou em %s", "%s could not be saved; its text is in %s"},
+		CoreFlushLost:           {"%s não pôde ser salva, nem o texto guardado à parte: %v", "%s could not be saved, nor its text kept elsewhere: %v"},
+		CoreHeaderTaken:         {"o cabeçalho saiu do texto: agora são as propriedades da nota", "the header left the text: it is now the note's properties"},
 		CoreUndoRestarts:        {"a nota mudou fora do editor — desfazer recomeça aqui", "the note changed outside the editor — undo starts again here"},
-		CoreLeaveUnsavedQ:       {"não foi possível salvar %s — sair e perder as edições?", "could not save %s — leave and lose the edits?"},
+		CoreLeaveUnsavedQ:       {"não foi possível salvar %s — sair mesmo assim?", "could not save %s — leave anyway?"},
 		CoreLeaveUnsavedHint:    {"y sair · n voltar", "y leave · n go back"},
 		CoreConflictErr:         {"conflito: %s", "conflict: %s"},
 		CoreConflictCopy:        {"conflito: sua versão ficou em %s; desfazer recomeça aqui", "conflict: your version is in %s; undo starts again here"},

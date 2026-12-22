@@ -177,17 +177,48 @@ func (s *Syncer) IsHiddenText(ctx context.Context, n *domain.Note, listed func(i
 		}
 	}
 	for _, id := range same {
-		if there, err := s.StillThere(ctx, id); err != nil {
-			return false, err
-		} else if there != nil {
-			continue
-		}
-		s.SettleMissing(ctx, id, "")
-		if s.isHidden(id) { // also when its base could not be deleted
-			return true, nil
+		if hidden, err := s.hiddenNow(ctx, id); hidden || err != nil {
+			return hidden, err
 		}
 	}
 	return false, nil
+}
+
+// hiddenNow asks the server about a known note that is not in its list, and
+// settles it when it is gone.
+func (s *Syncer) hiddenNow(ctx context.Context, id string) (bool, error) {
+	there, err := s.StillThere(ctx, id)
+	if err != nil || there != nil {
+		return false, err
+	}
+	s.SettleMissing(ctx, id, "")
+	return s.isHidden(id), nil // also when its base could not be deleted
+}
+
+// IsHiddenID is IsHiddenText for a file whose header names, by an old id, a
+// note this account no longer sees: moved and edited, its text says nothing.
+func (s *Syncer) IsHiddenID(ctx context.Context, n *domain.Note, listed func(id string) bool, dry bool) (bool, error) {
+	id, ok := s.Cache.Aliases[n.ID]
+	if !ok || filesystem.IsCanvas(n.Path) || !filesystem.HasHeaderID(n) {
+		return false, nil
+	}
+	if s.isHidden(id) {
+		return true, nil
+	}
+	if dry || listed(id) || !s.Known(id) {
+		return false, nil
+	}
+	return s.hiddenNow(ctx, id)
+}
+
+// hasAlias: a file may name the note by an old id.
+func (s *Syncer) hasAlias(id string) bool {
+	for _, to := range s.Cache.Aliases {
+		if to == id {
+			return true
+		}
+	}
+	return false
 }
 
 // byPath: only its path says which note the file is.

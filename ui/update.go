@@ -67,6 +67,9 @@ func (m *Model) afterUpdate() {
 	m.observeNav()
 	m.noteRemembered()
 	m.warmCanvasFiles()
+	if m.edits != nil {
+		m.edits.ws = m.ws
+	}
 	if m.mo == nil {
 		return
 	}

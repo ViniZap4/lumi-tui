@@ -134,6 +134,8 @@ func (e *Engine) visualKey(key string) {
 				lv := *e.lastVisual
 				e.exitVisual()
 				e.vStart, e.cur, e.mode, e.vToEOL = lv.start, lv.end, lv.mode, lv.toEOL
+				e.clampCursor(false)
+				e.vStart = clampPos(e.lines, e.vStart)
 			}
 			return
 		}

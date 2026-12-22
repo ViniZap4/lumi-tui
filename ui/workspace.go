@@ -510,7 +510,7 @@ func (m *Model) saveBuffer(b *noteBuffer) tea.Cmd {
 	if b.isCanvas {
 		return m.saveCanvas(b, body)
 	}
-	_, disk, err := filesystem.ReadRaw(b.path)
+	head, disk, err := filesystem.ReadRaw(b.path)
 	if err != nil && !os.IsNotExist(err) {
 		b.saveErr = err.Error()
 		return m.showToast(i18n.T(i18n.CoreSaveErr, err.Error()), ToastError, 4*time.Second)
@@ -536,12 +536,35 @@ func (m *Model) saveBuffer(b *noteBuffer) tea.Cmd {
 		return m.showToast(i18n.T(i18n.CoreSaveErr, err.Error()), ToastError, 4*time.Second)
 	}
 	b.saveErr = ""
+	if head == "" {
+		if h, rest := filesystem.SplitRaw([]byte(body + "\n")); h != "" {
+			m.takeHeader(b, h, rest)
+			saved, body = rest, rest
+		}
+	}
 	b.savedBody, b.savedGen = saved, b.eng.Gen()
 	if b.note != nil {
 		b.note.Content = body
 	}
 	m.localEdit()
 	return notice
+}
+
+// takeHeader is for a header typed in the text of a note that had none: from
+// this save on the file has it as its header, so it leaves the text (each save
+// would add it again). Undo starts again, for the same reason.
+func (m *Model) takeHeader(b *noteBuffer, head, body string) {
+	at := b.eng.Cursor()
+	if at.Line -= strings.Count(head, "\n"); at.Line < 0 {
+		at = vim.Pos{}
+	}
+	b.eng.Replace(body)
+	b.eng.SetCursor(at)
+	b.meta = bufferMeta(head, body)
+	if n, err := filesystem.ReadNote(b.path); err == nil {
+		b.note = n
+	}
+	m.statusMsg = i18n.T(i18n.CoreHeaderTaken)
 }
 
 // mergeDisk brings disk, a version of the file that is not the one b was
@@ -903,18 +926,3 @@ func layoutHas(sp savedPane, rel string) bool {
 }
 
 func vimPos(line, col int) vim.Pos { return vim.Pos{Line: line, Col: col} }
-
-// FlushEdits saves every unsaved built-in edit (main calls it when the
-// program ends, whatever the exit path). The push happens on the next
-// sync; the file is on disk now.
-func (m Model) FlushEdits() {
-	if m.ws == nil {
-		return
-	}
-	for _, b := range m.ws.bufs {
-		if b.dirty() {
-			m.bookMgr = nil // no background push while exiting
-			m.saveBuffer(b)
-		}
-	}
-}

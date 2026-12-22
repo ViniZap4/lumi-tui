@@ -5,8 +5,10 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -233,7 +235,7 @@ func main() {
 		// Opens the note, or the book's last note, or the empty home
 		// with the floating explorer open (ui/lastnote.go).
 		ui.AppVersion = Version
-		var model ui.Model
+		var model ui.Model // its Edits outlive a panic
 		if startHome {
 			model = ui.NewStartModel(rootDir).WithBooks(mgr, activeID)
 			startHome = false
@@ -244,14 +246,12 @@ func main() {
 		p := tea.NewProgram(model, ui.ProgramOptions(nil, nil)...)
 		acctSync.setSend(p.Send)
 		ui.SetProgramSend(p.Send)
-		final, err := p.Run()
+		final, err := runUI(p)
 		ui.SetProgramSend(nil)
 		acctSync.setSend(nil)
 		// the built-in editor may have changed the cursor shape (DECSCUSR)
 		fmt.Fprint(os.Stdout, vim.ResetCursorShape)
-		if fm, ok := final.(ui.Model); ok {
-			fm.FlushEdits()
-		}
+		model.Edits().Flush(os.Stderr)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, i18n.T(i18n.CliErrorV), err)
 			os.Exit(1)
@@ -263,6 +263,23 @@ func main() {
 		}
 		return
 	}
+}
+
+// runUI runs p. The terminal window closing (SIGHUP) ends it as quitting does,
+// so that what comes after still runs; bubbletea sees to the other signals.
+func runUI(p *tea.Program) (tea.Model, error) {
+	hup, done := make(chan os.Signal, 1), make(chan struct{})
+	signal.Notify(hup, syscall.SIGHUP)
+	defer close(done)
+	defer signal.Stop(hup)
+	go func() {
+		select {
+		case <-hup:
+			p.Quit()
+		case <-done:
+		}
+	}()
+	return p.Run()
 }
 
 // parseArgs resolves CLI arguments to (rootDir, initialNote, splash)

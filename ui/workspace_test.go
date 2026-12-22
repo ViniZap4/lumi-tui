@@ -3,6 +3,7 @@ package ui
 import (
 	"encoding/json"
 	"github.com/vinizap/lumi/tui-client/config"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -629,10 +630,10 @@ func TestEscapeSequenceSettingAndFlushOnExit(t *testing.T) {
 	if !strings.HasPrefix(m.ws.focus.buf.eng.Text(), "x# two") {
 		t.Fatalf("text %q", m.ws.focus.buf.eng.Text())
 	}
-	m.FlushEdits()
+	m.Edits().Flush(io.Discard)
 	data, _ := os.ReadFile(filepath.Join(dir, "two.md"))
 	if !strings.Contains(string(data), "\nx# two\n") {
-		t.Fatalf("FlushEdits did not save:\n%s", data)
+		t.Fatalf("Flush did not save:\n%s", data)
 	}
 }
 

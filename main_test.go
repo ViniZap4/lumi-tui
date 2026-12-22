@@ -1,10 +1,49 @@
 package main
 
 import (
+	"io"
 	"os"
 	"path/filepath"
+	"runtime"
+	"syscall"
 	"testing"
+	"time"
+
+	tea "github.com/charmbracelet/bubbletea"
 )
+
+// hangup is a program whose terminal closes as soon as it starts.
+type hangup struct{ t *testing.T }
+
+func (h hangup) Init() tea.Cmd {
+	return func() tea.Msg {
+		p, err := os.FindProcess(os.Getpid())
+		if err == nil {
+			err = p.Signal(syscall.SIGHUP)
+		}
+		if err != nil {
+			h.t.Error(err)
+			return tea.Quit()
+		}
+		return nil
+	}
+}
+func (h hangup) Update(tea.Msg) (tea.Model, tea.Cmd) { return h, nil }
+func (h hangup) View() string                        { return "" }
+
+// The terminal window closing ends the program in an orderly way: main goes on
+// and saves what is open.
+func TestTheTerminalClosingQuits(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no SIGHUP; closing the console is a SIGTERM")
+	}
+	p := tea.NewProgram(hangup{t}, tea.WithInput(nil), tea.WithOutput(io.Discard))
+	stuck := time.AfterFunc(10*time.Second, p.Kill)
+	defer stuck.Stop()
+	if m, err := runUI(p); err != nil || m == nil {
+		t.Fatalf("%v, %v", m, err)
+	}
+}
 
 // TestParseArgs locks in the launch behaviour of `lumi`, `lumi <dir>`,
 // `lumi <file.md>`, and `lumi --help`. The most subtle case is when no

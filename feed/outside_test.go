@@ -883,3 +883,20 @@ func TestRewrittenIDIsQuotedAsTheServerDoes(t *testing.T) {
 		}
 	}
 }
+
+// A note hidden after its file was moved: the mark stays while an old id may
+// still name it.
+func TestHiddenNoteWithAnOldIDKeepsItsMark(t *testing.T) {
+	e := newPushEnv(t)
+	e.srv.AddNote("n0op", "novo.md", "um")
+	e.catchUp()
+	e.s.Alias("meu", "n0op")
+	e.remove("novo.md")
+	e.put("outro.md", "---\nid: meu\n---\n\noutro texto\n")
+	if err := e.s.stopHidden("n0op", "", &MirrorStats{}); err != nil {
+		t.Fatal(err)
+	}
+	if id := e.s.idOf(e.path("outro.md"), e.read("outro.md")); !e.s.IsUnsynced(id) {
+		t.Fatalf("id %q would be sent", id)
+	}
+}
