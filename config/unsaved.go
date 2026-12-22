@@ -2,8 +2,6 @@ package config
 
 import (
 	"encoding/json"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -19,8 +17,7 @@ import (
 // whichever file is newer.
 //
 // A line counts while the setting's own line in config.yaml still says the
-// same: one edited by hand since then is newer than the list, and goes by
-// the time of the file as usual.
+// same: one edited by hand since then is newer than the list (mirror.go).
 const unsavedPrefix = "not_in_settings_yaml."
 
 var unsavedComment = []string{
@@ -112,24 +109,49 @@ func (u unsavedList) split(raw map[string]string, there *Config) (hold, edited u
 	return hold, edited
 }
 
-// listUnsaved is the list for the config.yaml that keeps what settings.yaml did
-// not take: what an earlier Save left, and what changed here.
-func (c *Config) listUnsaved() unsavedList {
+// listUnsaved is the list for the config.yaml that keeps what settings.yaml
+// did not take: what changed here, and what the config.yaml there (l) has
+// that is not in settings.yaml either, maybe from another lumi. c takes the
+// latter over.
+func (c *Config) listUnsaved(l *legacyFile) unsavedList {
 	out := unsavedList{}
 	def := Defaults()
 	for _, b := range bindings {
-		_, earlier := c.unsaved[b.id]
-		switch {
-		case isThemeRow(b.id):
-			switch c.themeActs[b.id] {
-			case themePicked:
-				out[b.id] = *c.themeField(b.id)
-			case themeReset:
-				out[b.id] = nil
-			}
-		case earlier || c.changed(b, def):
-			out[b.id] = b.get(c)
+		var held, line any
+		var isHeld, byHand bool
+		if l != nil {
+			held, isHeld = l.hold[b.id]
+			line, byHand = l.line(b)
+			byHand = byHand && l.edited(b)
 		}
+		if isThemeRow(b.id) {
+			switch act := c.themeActs[b.id]; {
+			case act == themePicked:
+				out[b.id] = *c.themeField(b.id)
+			case act == themeReset:
+				out[b.id] = nil
+			case byHand || isHeld && held != nil:
+				if !byHand {
+					line = held
+				}
+				out[b.id] = line
+				*c.themeField(b.id) = line.(string)
+			case isHeld:
+				out[b.id] = nil
+				*c.themeField(b.id) = *def.themeField(b.id)
+			}
+			continue
+		}
+		switch {
+		case c.changed(b, def):
+		case isHeld:
+			b.set(c, held)
+		case byHand:
+			b.set(c, line)
+		default:
+			continue
+		}
+		out[b.id] = b.get(c)
 	}
 	return out
 }
@@ -140,54 +162,6 @@ func (c *Config) changed(b binding, def *Config) bool {
 		return !settings.Equal(b.get(c), c.store.base[b.id])
 	}
 	return !settings.Equal(b.get(c), b.get(def))
-}
-
-// takeUnsaved adopts what config.yaml lists as unsaved, maybe by another
-// lumi, so that this Save delivers it. What changed here wins.
-func (c *Config) takeUnsaved(dir string) {
-	data, err := os.ReadFile(filepath.Join(dir, "config.yaml"))
-	if err != nil {
-		return
-	}
-	there := Defaults()
-	raw := parseLegacy(there, string(data))
-	there.sanitize()
-	hold, edited := readUnsaved(string(data)).split(raw, there)
-	c.unsaved = unsavedList{}
-	def := Defaults()
-	for _, b := range bindings {
-		v, held := hold[b.id]
-		_, byHand := edited[b.id]
-		switch {
-		case !held && !byHand:
-		case isThemeRow(b.id):
-			line := raw[legacyKey(b.id)]
-			switch {
-			case c.themeActs[b.id] != 0:
-			case byHand: // the edit this process read
-				if line != "" && line == *c.themeField(b.id) {
-					c.actOnTheme(b.id, themePicked)
-				}
-			default:
-				if s, _ := v.(string); s != "" {
-					*c.themeField(b.id) = s
-					c.actOnTheme(b.id, themePicked)
-				} else {
-					*c.themeField(b.id) = *def.themeField(b.id)
-					c.actOnTheme(b.id, themeReset)
-				}
-			}
-		case c.changed(b, def):
-		case held:
-			b.set(c, v)
-			c.unsaved[b.id] = v
-			if c.store != nil {
-				c.store.base[b.id] = b.get(c)
-			}
-		case settings.Equal(b.get(c), b.get(there)): // the edit this process read
-			c.unsaved[b.id] = b.get(c)
-		}
-	}
 }
 
 // keptUnsaved is called once config.yaml holds what settings.yaml did not

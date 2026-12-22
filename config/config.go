@@ -276,6 +276,9 @@ func parseLegacy(cfg *Config, data string) map[string]string {
 		case "theme":
 			if value == "dark" || value == "light" || value == "auto" {
 				cfg.ThemeMode = value
+				if _, ok := raw["theme_mode"]; !ok {
+					raw["theme_mode"] = value
+				}
 			}
 		case "show_line_numbers":
 			cfg.ShowLineNumbers = value == "true"
@@ -410,19 +413,23 @@ func (c *Config) Save() error {
 	if storeErr == nil {
 		defer unlock()
 	}
-	c.takeUnsaved(configDir)
+	l, readErr := readLegacy(filepath.Join(configDir, "config.yaml"))
+	if readErr == nil {
+		c.takeThemeLines(l)
+	}
+	if storeErr == nil {
+		storeErr = c.saveStore(home, l)
+	}
+	c.unsaved = nil
 	if storeErr != nil {
+		c.unsaved = c.listUnsaved(l)
 		c.themesToLines()
-	} else {
-		storeErr = c.saveStore(home)
 	}
-	if storeErr != nil {
-		c.unsaved = c.listUnsaved()
-	} else {
-		c.unsaved = nil
-	}
+	// a file from an older lumi whose values did not reach settings.yaml
+	// still has to be moved there: it is not a copy yet
+	mirror := storeErr == nil || readErr == nil && (l == nil || l.copied != nil)
 	betweenFiles()
-	if err := c.saveLegacy(configDir); err != nil {
+	if err := c.saveLegacy(configDir, mirror); err != nil {
 		return err
 	}
 	if storeErr != nil {
@@ -432,7 +439,7 @@ func (c *Config) Save() error {
 	return rejected
 }
 
-func (c *Config) saveLegacy(configDir string) error {
+func (c *Config) saveLegacy(configDir string, mirror bool) error {
 	editorCmd := c.Editor
 	if len(c.EditorArgs) > 0 {
 		editorCmd += " " + strings.Join(c.EditorArgs, " ")
@@ -523,6 +530,9 @@ project_display: %s
 		content += "\n# The name comments are signed with on local books (empty = the login name)\ncomments.author: " + c.CommentsAuthor + "\n"
 	}
 	content += c.unsaved.text()
+	if mirror {
+		content = rewriteLegacy(content, nil)
+	}
 	return os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte(content), 0644)
 }
 

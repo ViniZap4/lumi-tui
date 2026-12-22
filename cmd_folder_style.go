@@ -158,7 +158,7 @@ func invalidStyle(err error) *cliErr {
 }
 
 func localFolderStyle(root, rel string, ch folderstyle.Change) ([]any, *cliErr) {
-	raw, err := folderstyle.ChangeLocal(root, rel, ch)
+	raw, err := folderstyle.ChangeLocal(root, rel, bookyaml.WaitCommand, ch)
 	if errors.Is(err, folderstyle.ErrInvalid) {
 		return nil, invalidStyle(err)
 	}

@@ -261,7 +261,7 @@ func (m Model) applyFolderPick(ch folderstyle.Change) (tea.Model, tea.Cmd) {
 		return m, m.showToast(i18n.T(i18n.FsInvalid, err.Error()), ToastError, 4*time.Second)
 	}
 	if p.bound == nil {
-		if _, err := folderstyle.ChangeLocal(m.rootDir, p.rel, ch); err != nil {
+		if _, err := folderstyle.ChangeLocal(m.rootDir, p.rel, bookyaml.WaitUI, ch); err != nil {
 			return m, m.showToast(i18n.T(i18n.FsInvalid, bookyaml.Message(err)), ToastError, 6*time.Second)
 		}
 		bookKindCache.Delete(m.rootDir)
@@ -348,7 +348,7 @@ func (m *Model) followFolderLocal(fromAbs string, toAbs *string) tea.Cmd {
 		r := filepath.ToSlash(m.relOf(*toAbs))
 		to = &r
 	}
-	if err := folderstyle.FollowLocal(m.rootDir, filepath.ToSlash(m.relOf(fromAbs)), to); err != nil {
+	if err := folderstyle.FollowLocal(m.rootDir, filepath.ToSlash(m.relOf(fromAbs)), bookyaml.WaitUI, to); err != nil {
 		return m.showToast(i18n.T(i18n.FsNotFollowed, bookyaml.Message(err)), ToastError, 6*time.Second)
 	}
 	bookKindCache.Delete(m.rootDir)

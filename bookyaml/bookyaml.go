@@ -21,6 +21,7 @@ import (
 	"reflect"
 	"strings"
 	"sync"
+	"time"
 	"unicode/utf8"
 
 	"gopkg.in/yaml.v3"
@@ -73,15 +74,21 @@ func Message(err error) string {
 	return err.Error()
 }
 
+// How long a change waits for another program to finish its own.
+const (
+	WaitUI      = 200 * time.Millisecond // the interface stands still meanwhile
+	WaitCommand = 2 * time.Second
+)
+
 // SetScalar sets section.key to what fn makes of its value now (nil when
 // absent): a string or an int. fn returning nil leaves the file alone.
-func SetScalar(root, section, key string, fn func(old any) any) error {
-	return edit(root, false, setScalar(section, key, fn))
+func SetScalar(root, section, key string, wait time.Duration, fn func(old any) any) error {
+	return edit(root, wait, false, setScalar(section, key, fn))
 }
 
 // CanSetScalar is SetScalar without the write: the error it would give.
 func CanSetScalar(root, section, key string, v any) error {
-	return edit(root, true, setScalar(section, key, func(any) any { return v }))
+	return edit(root, 0, true, setScalar(section, key, func(any) any { return v }))
 }
 
 func setScalar(section, key string, fn func(old any) any) func(d *doc) (*doc, error) {
@@ -175,9 +182,9 @@ func Apply(list []any, edits []Edit, add [][]KV) []any {
 // EditList changes entries of the list section.key: fn gets the list as it
 // is in the file now. Returns the list as stored. An empty list goes, and
 // so does a section that held nothing else.
-func EditList(root, section, key string, fn func(list []any) ([]Edit, [][]KV, error)) ([]any, error) {
+func EditList(root, section, key string, wait time.Duration, fn func(list []any) ([]Edit, [][]KV, error)) ([]any, error) {
 	var stored []any
-	err := edit(root, false, func(d *doc) (*doc, error) {
+	err := edit(root, wait, false, func(d *doc) (*doc, error) {
 		name := section + "." + key
 		cur := get(get(d.tree, section), key)
 		list, ok := cur.([]any)
@@ -722,15 +729,50 @@ func without(tree any, section, key string) map[any]any {
 
 // ---- the file --------------------------------------------------------------------
 
-var mu sync.Mutex // one change at a time in this process
+// The lock (the same in the Mac app) is an flock on the book's .lumi
+// directory: it adds no file to the book and outlives the replacement of
+// book.yaml. It is held from the read to the rename. Editors and older
+// versions do not take it, so the file is compared before the rename all
+// the same, and where a disk has no flock only that is left.
+
+// mu is one change at a time in this process: an flock taken twice by one
+// process would wait for itself, so nothing may call this package from fn.
+var mu sync.Mutex
+
+const retryEvery = 10 * time.Millisecond
 
 // edit applies fn to the file as it is on disk and replaces it, starting
 // over when somebody else wrote it in between. dry stops before writing.
-func edit(root string, dry bool, fn func(d *doc) (*doc, error)) error {
-	mu.Lock()
+func edit(root string, wait time.Duration, dry bool, fn func(d *doc) (*doc, error)) error {
+	until := time.Now().Add(wait)
+	for !mu.TryLock() {
+		if !dry && time.Now().After(until) {
+			return ErrBusy
+		}
+		time.Sleep(retryEvery)
+	}
 	defer mu.Unlock()
 	if st, err := os.Stat(root); err != nil || !st.IsDir() {
 		return ErrNoBook
+	}
+	dir := filepath.Dir(Path(root))
+	if !dry {
+		if _, err := os.Stat(dir); errors.Is(err, fs.ErrNotExist) {
+			// a book without settings, and nothing to store: no .lumi
+			if d, err := parse(""); err != nil {
+				return err
+			} else if next, err := fn(d); err != nil || next.text == "" {
+				return err
+			}
+			if err := os.Mkdir(dir, 0o755); err != nil && !errors.Is(err, fs.ErrExist) {
+				return err
+			}
+		}
+		unlock, err := lockDir(dir, until)
+		if err != nil {
+			return err
+		}
+		defer unlock()
 	}
 	for range 5 {
 		done, err := editOnce(Path(root), dry, fn)
@@ -792,13 +834,16 @@ func editOnce(path string, dry bool, fn func(d *doc) (*doc, error)) (done bool, 
 		}
 		_ = f.Close()
 	}
+	tmp, err := createTemp(filepath.Dir(path), ".book-*.tmp")
 	if dry {
-		return true, nil
+		if err == nil {
+			_ = tmp.Close()
+			err = os.Remove(tmp.Name())
+		} else if errors.Is(err, fs.ErrNotExist) {
+			err = nil // no .lumi yet
+		}
+		return err == nil, err
 	}
-	if err := os.Mkdir(filepath.Dir(path), 0o755); err != nil && !errors.Is(err, fs.ErrExist) {
-		return false, err
-	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".book-*.tmp")
 	if err != nil {
 		return false, err
 	}
@@ -822,6 +867,9 @@ func editOnce(path string, dry bool, fn func(d *doc) (*doc, error)) (done bool, 
 	}
 	return true, os.Rename(tmp.Name(), path)
 }
+
+// createTemp is os.CreateTemp (tests make it fail).
+var createTemp = os.CreateTemp
 
 // beforeReplace lets a test write the file at the worst moment.
 var beforeReplace = func() {}

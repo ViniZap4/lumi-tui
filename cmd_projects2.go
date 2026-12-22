@@ -1283,7 +1283,7 @@ func ensureLocalPrefix(t *opTarget, flag string) *cliErr {
 	if prefix == "" || prefix == cur {
 		return nil
 	}
-	if err := bookyaml.SetScalar(t.root, "issues", "prefix", func(any) any { return prefix }); err != nil {
+	if err := bookyaml.SetScalar(t.root, "issues", "prefix", bookWait, func(any) any { return prefix }); err != nil {
 		return newCliErr("internal", bookyaml.Message(err), nil)
 	}
 	return nil

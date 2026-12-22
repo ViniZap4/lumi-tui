@@ -77,7 +77,7 @@ func TestScalarsChangeOnlyTheirLine(t *testing.T) {
 			section, key string
 			v            any
 		}{{"projects", "model", 2}, {"issues", "seq", 41}, {"issues", "prefix", "NO"}, {"issues", "seq", 42}, {"extra", "n", 7}} {
-			if err := SetScalar(root, s.section, s.key, to(s.v)); err != nil {
+			if err := SetScalar(root, s.section, s.key, WaitUI, to(s.v)); err != nil {
 				t.Fatal(s, err)
 			}
 		}
@@ -110,14 +110,14 @@ func TestScalarShapes(t *testing.T) {
 		"issues:\n  prefix: A":                          "issues:\n  seq: 5\n  prefix: A",
 	} {
 		root := book(t, in)
-		if err := SetScalar(root, "issues", "seq", to(5)); err != nil {
+		if err := SetScalar(root, "issues", "seq", WaitUI, to(5)); err != nil {
 			t.Errorf("%q: %v", in, err)
 		} else if got := text(t, root); got != want {
 			t.Errorf("%q: %q, want %q", in, got, want)
 		}
 	}
 	root := t.TempDir() // no file and no .lumi
-	if err := SetScalar(root, "issues", "seq", to(5)); err != nil || text(t, root) != "issues:\n  seq: 5\n" {
+	if err := SetScalar(root, "issues", "seq", WaitUI, to(5)); err != nil || text(t, root) != "issues:\n  seq: 5\n" {
 		t.Error(err)
 	}
 }
@@ -145,7 +145,7 @@ func TestOtherFormsAreRefusedNotErased(t *testing.T) {
 		"timezone: UTC\n---\nsecond: 1\n",
 	} {
 		root := book(t, in)
-		err := SetScalar(root, "issues", "seq", to(5))
+		err := SetScalar(root, "issues", "seq", WaitUI, to(5))
 		var refused *RefusedError
 		if !errors.As(err, &refused) || text(t, root) != in {
 			t.Errorf("%q: %v, now %q", in, err, text(t, root))
@@ -162,7 +162,7 @@ func TestOtherFormsAreRefusedNotErased(t *testing.T) {
 		"explorer:\n  folders: text\n",
 	} {
 		root := book(t, in)
-		_, err := EditList(root, "explorer", "folders", func(l []any) ([]Edit, [][]KV, error) {
+		_, err := EditList(root, "explorer", "folders", WaitUI, func(l []any) ([]Edit, [][]KV, error) {
 			if len(l) == 0 {
 				return nil, [][]KV{{{"path", "B"}}}, nil
 			}
@@ -191,7 +191,7 @@ func TestUnreadableFileIsNeverReplaced(t *testing.T) {
 			t.Skip(err)
 		}
 		before, _ := os.Lstat(p)
-		err := SetScalar(root, "issues", "seq", to(5))
+		err := SetScalar(root, "issues", "seq", WaitUI, to(5))
 		var bad *UnreadableError
 		after, serr := os.Lstat(p)
 		if !errors.As(err, &bad) || serr != nil || !os.SameFile(before, after) {
@@ -207,7 +207,7 @@ func TestUnreadableFileIsNeverReplaced(t *testing.T) {
 // made again. The check says the same as the write, and writes nothing.
 func TestReadOnlyFileAndMissingBookAreRefused(t *testing.T) {
 	both := func(root string) [2]error {
-		return [2]error{CanSetScalar(root, "issues", "seq", 5), SetScalar(root, "issues", "seq", to(5))}
+		return [2]error{CanSetScalar(root, "issues", "seq", 5), SetScalar(root, "issues", "seq", WaitUI, to(5))}
 	}
 	in := "timezone: UTC\n"
 	root := book(t, in)
@@ -244,7 +244,7 @@ func TestLinkedFileStaysALink(t *testing.T) {
 	if err := os.Symlink(real, Path(root)); err != nil {
 		t.Skip(err)
 	}
-	if err := SetScalar(root, "issues", "seq", to(5)); err != nil {
+	if err := SetScalar(root, "issues", "seq", WaitUI, to(5)); err != nil {
 		t.Fatal(err)
 	}
 	if st, _ := os.Lstat(Path(root)); st.Mode()&os.ModeSymlink == 0 || !strings.Contains(text(t, root), "UTC\nissues") {
@@ -269,11 +269,11 @@ func TestChangeMeanwhileIsKept(t *testing.T) {
 		}
 		return 5
 	}
-	if err := SetScalar(root, "issues", "seq", max); err != nil || text(t, root) != "timezone: UTC\nissues:\n  seq: 8\n" {
+	if err := SetScalar(root, "issues", "seq", WaitUI, max); err != nil || text(t, root) != "timezone: UTC\nissues:\n  seq: 8\n" {
 		t.Errorf("%v %q", err, text(t, root))
 	}
 	beforeReplace = func() { n++; put(t, root, "x: "+strings.Repeat("1", n)+"\n") }
-	if err := SetScalar(root, "issues", "seq", to(9)); !errors.Is(err, ErrBusy) || strings.Contains(text(t, root), "seq") {
+	if err := SetScalar(root, "issues", "seq", WaitUI, to(9)); !errors.Is(err, ErrBusy) || strings.Contains(text(t, root), "seq") {
 		t.Errorf("%v %q", err, text(t, root))
 	}
 }
@@ -322,7 +322,7 @@ timezone: UTC
 			return s
 		}
 		root := book(t, conv(in))
-		_, err := EditList(root, "explorer", "folders", func([]any) ([]Edit, [][]KV, error) {
+		_, err := EditList(root, "explorer", "folders", WaitUI, func([]any) ([]Edit, [][]KV, error) {
 			return []Edit{
 				{Index: 0, Set: []KV{{"tone", nil}, {"inherit", false}}},
 				{Index: 1, Set: []KV{{"path", "B2, x"}, {"tone", nil}, {"icon", "folder.star"}}},
@@ -356,10 +356,10 @@ func TestListComesAndGoes(t *testing.T) {
 		"explorer:\n  folders:\n  - path: B": {"explorer:\n  folders:\n  - path: B\n  - {path: A, tone: info}\n", ""},
 	} {
 		root := book(t, in)
-		if _, err := EditList(root, "explorer", "folders", add); err != nil || text(t, root) != want[0] {
+		if _, err := EditList(root, "explorer", "folders", WaitUI, add); err != nil || text(t, root) != want[0] {
 			t.Errorf("%q: %v\n%s", in, err, text(t, root))
 		}
-		if _, err := EditList(root, "explorer", "folders", clear); err != nil || text(t, root) != want[1] {
+		if _, err := EditList(root, "explorer", "folders", WaitUI, clear); err != nil || text(t, root) != want[1] {
 			t.Errorf("%q emptied: %v\n%q", in, err, text(t, root))
 		}
 	}

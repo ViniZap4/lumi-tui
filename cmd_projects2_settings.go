@@ -360,7 +360,7 @@ func remoteProjectsSettings(t *opTarget) *projectsSettings {
 // setLocalProjectsModel writes projects.model (the finish and revert
 // phases of the migration, §9).
 func setLocalProjectsModel(root string, model int) error {
-	return bookyaml.SetScalar(root, "projects", "model", func(any) any { return model })
+	return bookyaml.SetScalar(root, "projects", "model", bookWait, func(any) any { return model })
 }
 
 // canSetLocalModel reports, before anything is written, whether
@@ -376,13 +376,17 @@ func canSetLocalModel(root string, model int) *cliErr {
 // raiseLocalIssuesSeq stores issues.seq after an issue.create so a
 // deleted newest issue never gets its key back (§13). Never lowers it.
 func raiseLocalIssuesSeq(root string, seq int) error {
-	return bookyaml.SetScalar(root, "issues", "seq", func(old any) any {
+	return bookyaml.SetScalar(root, "issues", "seq", bookWait, func(old any) any {
 		if n, ok := old.(int); ok && seq <= n {
 			return nil
 		}
 		return seq
 	})
 }
+
+// bookWait is how long a write of book.yaml waits for another program:
+// main.go shortens it for the full-screen TUI.
+var bookWait = bookyaml.WaitCommand
 
 // localWarn tells the person about a side effect that failed after the op
 // itself was written: on stderr for a command, as a toast in the

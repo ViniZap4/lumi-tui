@@ -17,6 +17,7 @@ import (
 	"reflect"
 	"strings"
 	"sync"
+	"time"
 
 	"golang.org/x/text/unicode/norm"
 	"gopkg.in/yaml.v3"
@@ -297,9 +298,10 @@ func ChangeRaw(raw []any, path string, ch Change) ([]any, error) {
 }
 
 // ChangeLocal changes path's entry in the list <root>/.lumi/book.yaml
-// holds now, and returns the list stored.
-func ChangeLocal(root, path string, ch Change) ([]any, error) {
-	return bookyaml.EditList(root, "explorer", "folders", func(raw []any) ([]bookyaml.Edit, [][]bookyaml.KV, error) {
+// holds now, and returns the list stored. wait is for another program that
+// is writing it (bookyaml.WaitUI, WaitCommand).
+func ChangeLocal(root, path string, wait time.Duration, ch Change) ([]any, error) {
+	return bookyaml.EditList(root, "explorer", "folders", wait, func(raw []any) ([]bookyaml.Edit, [][]bookyaml.KV, error) {
 		return changeEdits(raw, path, ch)
 	})
 }
@@ -340,8 +342,8 @@ func followEdits(raw []any, from string, to *string) (edits []bookyaml.Edit) {
 // FollowLocal rewrites a local book's entries after its folder from was
 // renamed or deleted. The move already happened: an error only means that
 // the styles did not follow.
-func FollowLocal(root, from string, to *string) error {
-	_, err := bookyaml.EditList(root, "explorer", "folders", func(raw []any) ([]bookyaml.Edit, [][]bookyaml.KV, error) {
+func FollowLocal(root, from string, wait time.Duration, to *string) error {
+	_, err := bookyaml.EditList(root, "explorer", "folders", wait, func(raw []any) ([]bookyaml.Edit, [][]bookyaml.KV, error) {
 		return followEdits(raw, from, to), nil, nil
 	})
 	return err

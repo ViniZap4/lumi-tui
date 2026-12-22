@@ -5,7 +5,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -306,16 +305,12 @@ func load(home string, mode loadMode) (cfg *Config, pending bool) {
 	cfg = Defaults()
 	dir := filepath.Join(home, ".config", "lumi")
 	path, legacyPath := filepath.Join(dir, "settings.yaml"), filepath.Join(dir, "config.yaml")
+	l, _ := readLegacy(legacyPath)
 	var raw map[string]string // nil without a config.yaml
-	var listed, hold, edited unsavedList
-	if data, err := os.ReadFile(legacyPath); err == nil {
-		raw = parseLegacy(cfg, string(data))
-		there := *cfg
-		there.sanitize()
-		listed = readUnsaved(string(data))
-		hold, edited = listed.split(raw, &there)
+	if l != nil {
+		raw = parseLegacy(cfg, l.text)
 		for _, b := range bindings { // some have no other line there
-			if v, ok := hold[b.id]; ok && v != nil {
+			if v, ok := l.hold[b.id]; ok && v != nil {
 				b.set(cfg, v)
 			}
 		}
@@ -330,41 +325,10 @@ func load(home string, mode loadMode) (cfg *Config, pending bool) {
 		cfg.loadErr = ErrUnreadable
 		return cfg, false
 	}
-	merged := existing
-	if !exists {
-		merged = emptyFile()
-	}
-	if raw != nil {
-		var ex *settings.File
-		if exists {
-			ex = &existing
-		}
-		legacyNewer := false
-		if exists {
-			if si, err := os.Stat(path); err == nil {
-				if ci, err := os.Stat(legacyPath); err == nil {
-					legacyNewer = ci.ModTime().After(si.ModTime())
-				}
-			}
-		}
-		in := legacyInput(raw)
-		for _, r := range themeRows {
-			// starting never adds a theme row to the shared file
-			if _, has := existing.Settings[r.id]; !has || cfg.themeLines[r.id] == "" {
-				delete(in, r.key)
-			}
-		}
-		if len(listed) > 0 {
-			// the other lines are old copies: a row there wins over them
-			for _, row := range settings.Default().Rows {
-				_, has := existing.Settings[row.ID]
-				if _, byHand := edited[row.ID]; has && !byHand {
-					delete(in, row.Legacy["tui"])
-				}
-			}
-		}
-		merged, _ = settings.Migrate(settings.Default(), "tui-config", in, ex, legacyNewer)
-		hold.apply(&merged)
+	merged := l.merge(existing, exists, newerFile(legacyPath, path))
+	if exists && l != nil && l.copied != nil {
+		// a copy: what settings.yaml does not have is the default
+		cfg.toDefaults(settings.File{})
 	}
 	for _, b := range bindings {
 		if v, ok := merged.Settings[b.id]; ok {
@@ -374,11 +338,15 @@ func load(home string, mode loadMode) (cfg *Config, pending bool) {
 	cfg.sanitize()
 	cfg.store = &storeState{file: merged, base: cfg.snapshot()}
 	write := (raw != nil && !exists) || (exists && !sameSettings(existing, merged))
-	stale := staleThemeKeys(raw, merged)
-	if len(listed) > 0 {
-		stale = append(stale, listed.lines()...) // written now
+	drop := staleThemeKeys(raw, merged)
+	text := ""
+	if l != nil {
+		if len(l.list) > 0 {
+			drop = append(drop, l.list.lines()...) // written now
+		}
+		text = rewriteLegacy(l.text, drop)
 	}
-	if mode == lookOnly && (write || len(stale) > 0) {
+	if mode == lookOnly && (write || l != nil && text != l.text) {
 		return cfg, true
 	}
 	if write {
@@ -390,9 +358,10 @@ func load(home string, mode loadMode) (cfg *Config, pending bool) {
 			return cfg, true
 		}
 	}
-	if mode == migrate && len(stale) > 0 {
-		// a line still there is tried again at the next start
-		if err := dropLines(legacyPath, stale); !errors.Is(err, errChanged) {
+	if mode == migrate && l != nil && text != l.text {
+		// what is not done now is tried again at the next start. A file
+		// lumi may not write is no problem as long as it has nothing to go
+		if err := replaceLegacy(legacyPath, l.text, text); len(drop) > 0 && !errors.Is(err, errChanged) {
 			cfg.loadErr = err
 		}
 	}
@@ -425,9 +394,9 @@ func (c *Config) keepUnsaved(existing, merged settings.File) {
 
 var errChanged = errors.New("config.yaml changed")
 
-// dropLines removes the lines of keys from config.yaml and nothing else.
-// The file keeps its time: a newer one would win over settings.yaml.
-func dropLines(path string, keys []string) error {
+// replaceLegacy writes text over a config.yaml that still says old. The
+// file keeps its time: a newer one would win over settings.yaml.
+func replaceLegacy(path, old, text string) error {
 	path, err := filepath.EvalSymlinks(path) // dotfile managers link it
 	if err != nil {
 		return err
@@ -436,26 +405,17 @@ func dropLines(path string, keys []string) error {
 	if err != nil {
 		return err
 	}
-	data, err := os.ReadFile(path)
-	if err != nil {
+	if data, err := os.ReadFile(path); err != nil {
 		return err
-	}
-	var keep []string
-	for _, l := range strings.Split(string(data), "\n") {
-		k, _, ok := strings.Cut(strings.TrimSpace(l), ":")
-		if slices.Contains(keys, strings.TrimSpace(l)) {
-			continue // a comment
-		}
-		if !ok || !slices.Contains(keys, strings.TrimSpace(k)) {
-			keep = append(keep, l)
-		}
+	} else if string(data) != old {
+		return errChanged
 	}
 	tmp, err := os.CreateTemp(filepath.Dir(path), ".config-*.tmp")
 	if err != nil {
 		return err
 	}
 	defer os.Remove(tmp.Name())
-	_, err = tmp.WriteString(strings.Join(keep, "\n"))
+	_, err = tmp.WriteString(text)
 	if err == nil {
 		err = tmp.Chmod(st.Mode().Perm())
 	}
@@ -565,26 +525,22 @@ func (c *Config) sanitize() {
 
 // saveStore merges this process's changes into settings.yaml; the caller
 // holds the lock.
-func (c *Config) saveStore(home string) error {
+func (c *Config) saveStore(home string, l *legacyFile) error {
 	dir := filepath.Join(home, ".config", "lumi")
 	path := filepath.Join(dir, "settings.yaml")
 	f, exists, readable := readStore(path)
 	if !readable {
-		c.themesToLines()
 		return ErrUnreadable // config.yaml still gets written
 	}
-	if !exists {
-		f = emptyFile()
-	}
+	f = l.merge(f, exists, newerFile(filepath.Join(dir, "config.yaml"), path))
 	reg := settings.Default()
 	for _, b := range bindings {
 		cur := b.get(c)
 		_, present := f.Settings[b.id]
-		_, earlier := c.unsaved[b.id]
 		if isThemeRow(b.id) {
 			continue // only by an explicit act (themes.go)
 		}
-		if c.store != nil && settings.Equal(cur, c.store.base[b.id]) && !earlier {
+		if c.store != nil && settings.Equal(cur, c.store.base[b.id]) {
 			continue // unchanged here: keep whatever is on disk (maybe from the Mac app)
 		}
 		if !present && settings.Equal(cur, reg.ByID[b.id].Default) {
@@ -601,7 +557,6 @@ func (c *Config) saveStore(home string) error {
 	}
 	c.saveThemes(&f)
 	if err := writeStore(dir, path, f); err != nil {
-		c.themesToLines()
 		return err
 	}
 	// adopt what is on disk (another client's edits to ids we did not
@@ -611,9 +566,21 @@ func (c *Config) saveStore(home string) error {
 			b.set(c, v)
 		}
 	}
+	c.toDefaults(f) // gone there: back to the default
 	c.adoptThemes(f)
 	c.store = &storeState{file: f, base: c.snapshot()}
 	return nil
+}
+
+// toDefaults gives every setting f has no row for its default, themes
+// aside (adoptThemes). A value no file can hold stays as it was written.
+func (c *Config) toDefaults(f settings.File) {
+	def := Defaults()
+	for _, b := range bindings {
+		if _, row := f.Settings[b.id]; !row && !isThemeRow(b.id) && storableValue(settings.Default().ByID[b.id], b.get(c)) {
+			b.set(c, b.get(def))
+		}
+	}
 }
 
 func writeStore(dir, path string, f settings.File) error {

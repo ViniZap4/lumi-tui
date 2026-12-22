@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/vinizap/lumi/tui-client/bookyaml"
 )
 
 func sp(s string) *string { return &s }
@@ -63,13 +65,13 @@ func bookText(root string) string {
 func TestFollow(t *testing.T) {
 	in := "explorer:\n  folders:\n    - {path: Projetos, tone: primary}\n    - {path: Projetos/Web, icon: folder.code}\n    - {path: ProjetosX, tone: muted}\n    - {path: Trabalho, tone: accent}\n"
 	root := putBook(t, in)
-	if err := FollowLocal(root, "Nada", sp("X")); err != nil || bookText(root) != in {
+	if err := FollowLocal(root, "Nada", bookyaml.WaitUI, sp("X")); err != nil || bookText(root) != in {
 		t.Fatalf("untouched list changed: %v", err)
 	}
-	if err := FollowLocal(root, "Projetos", sp("Trabalho")); err != nil || js(ReadLocal(root)) != `[{"path":"Trabalho/Web","icon":"folder.code"},{"path":"ProjetosX","tone":"muted"},{"path":"Trabalho","tone":"accent"}]` {
+	if err := FollowLocal(root, "Projetos", bookyaml.WaitUI, sp("Trabalho")); err != nil || js(ReadLocal(root)) != `[{"path":"Trabalho/Web","icon":"folder.code"},{"path":"ProjetosX","tone":"muted"},{"path":"Trabalho","tone":"accent"}]` {
 		t.Fatalf("move: %v %s", err, js(ReadLocal(root)))
 	}
-	if err := FollowLocal(root, "Trabalho", nil); err != nil || js(ReadLocal(root)) != `[{"path":"ProjetosX","tone":"muted"}]` {
+	if err := FollowLocal(root, "Trabalho", bookyaml.WaitUI, nil); err != nil || js(ReadLocal(root)) != `[{"path":"ProjetosX","tone":"muted"}]` {
 		t.Fatalf("delete: %v %s", err, js(ReadLocal(root)))
 	}
 }
@@ -94,20 +96,20 @@ func TestUnknownEntriesSurviveChangesAndMoves(t *testing.T) {
 	if js(ReadLocal(root)) != `[{"path":"Arquivo","tone":"muted"}]` {
 		t.Fatalf("shown: %s", js(ReadLocal(root)))
 	}
-	if _, err := ChangeLocal(root, "Arquivo", Change{Tone: sp("success")}); err != nil {
+	if _, err := ChangeLocal(root, "Arquivo", bookyaml.WaitUI, Change{Tone: sp("success")}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ChangeLocal(root, "Notas", Change{Tone: sp("info"), Inherit: bp(false)}); err != nil {
+	if _, err := ChangeLocal(root, "Notas", bookyaml.WaitUI, Change{Tone: sp("info"), Inherit: bp(false)}); err != nil {
 		t.Fatal(err)
 	}
 	want := strings.Replace(newer, "tone: muted}\n", "tone: success}\n    - {path: Notas, tone: info, inherit: false}\n", 1)
 	if bookText(root) != want {
 		t.Fatalf("after two changes:\n%s", bookText(root))
 	}
-	if err := FollowLocal(root, "Projetos", sp("Trabalho")); err != nil {
+	if err := FollowLocal(root, "Projetos", bookyaml.WaitUI, sp("Trabalho")); err != nil {
 		t.Fatal(err)
 	}
-	if err := FollowLocal(root, "Diário", sp("Diário velho")); err != nil {
+	if err := FollowLocal(root, "Diário", bookyaml.WaitUI, sp("Diário velho")); err != nil {
 		t.Fatal(err)
 	}
 	want = strings.NewReplacer("path: Projetos", "path: Trabalho", "path: Diário\n", "path: Diário velho\n").Replace(want)
@@ -115,14 +117,14 @@ func TestUnknownEntriesSurviveChangesAndMoves(t *testing.T) {
 		t.Fatalf("after two renames:\n%s", bookText(root))
 	}
 	// a change of the entry itself: only the key it names
-	if _, err := ChangeLocal(root, "Trabalho", Change{Icon: sp("folder")}); err != nil {
+	if _, err := ChangeLocal(root, "Trabalho", bookyaml.WaitUI, Change{Icon: sp("folder")}); err != nil {
 		t.Fatal(err)
 	}
 	want = strings.Replace(want, "tone: aurora, icon: folder.star}", "tone: aurora}", 1)
 	if bookText(root) != want {
 		t.Fatalf("after the icon:\n%s", bookText(root))
 	}
-	if _, err := ChangeLocal(root, "Trabalho", Change{Clear: true}); err != nil || strings.Contains(bookText(root), "aurora") {
+	if _, err := ChangeLocal(root, "Trabalho", bookyaml.WaitUI, Change{Clear: true}); err != nil || strings.Contains(bookText(root), "aurora") {
 		t.Fatalf("clear: %v\n%s", err, bookText(root))
 	}
 }
@@ -136,18 +138,18 @@ func TestPathsAreNormalised(t *testing.T) {
 	}
 	list := "explorer:\n  folders:\n    - {path: Diário, tone: info}\n"
 	root := putBook(t, list)
-	if _, err := ChangeLocal(root, nfd, Change{Tone: sp("danger")}); err != nil || bookText(root) != strings.Replace(list, "info", "danger", 1) {
+	if _, err := ChangeLocal(root, nfd, bookyaml.WaitUI, Change{Tone: sp("danger")}); err != nil || bookText(root) != strings.Replace(list, "info", "danger", 1) {
 		t.Errorf("change: %v\n%s", err, bookText(root))
 	}
-	if err := FollowLocal(root, nfd, sp("Notas/"+nfd)); err != nil || js(ReadLocal(root)) != `[{"path":"Notas/Diário","tone":"danger"}]` {
+	if err := FollowLocal(root, nfd, bookyaml.WaitUI, sp("Notas/"+nfd)); err != nil || js(ReadLocal(root)) != `[{"path":"Notas/Diário","tone":"danger"}]` {
 		t.Errorf("follow: %v %s", err, js(ReadLocal(root)))
 	}
 	root = putBook(t, "timezone: UTC\n")
-	if raw, err := ChangeLocal(root, nfd, Change{Tone: sp("info")}); err != nil || js(raw) != `[{"path":"Diário","tone":"info"}]` {
+	if raw, err := ChangeLocal(root, nfd, bookyaml.WaitUI, Change{Tone: sp("info")}); err != nil || js(raw) != `[{"path":"Diário","tone":"info"}]` {
 		t.Errorf("add: %v %s", err, js(raw))
 	}
 	root = putBook(t, strings.Replace(list, nfc, nfd, 1)) // written by another tool
-	if err := FollowLocal(root, nfc, sp("Novo")); err != nil || js(ReadLocal(root)) != `[{"path":"Novo","tone":"info"}]` {
+	if err := FollowLocal(root, nfc, bookyaml.WaitUI, sp("Novo")); err != nil || js(ReadLocal(root)) != `[{"path":"Novo","tone":"info"}]` {
 		t.Errorf("follow from the file: %v %s", err, js(ReadLocal(root)))
 	}
 }
@@ -155,14 +157,14 @@ func TestPathsAreNormalised(t *testing.T) {
 func TestChangeLocalChecksWhatItBrings(t *testing.T) {
 	root := putBook(t, newer)
 	for _, bad := range []Change{{Tone: sp("#ff0000")}, {Icon: sp("star")}} {
-		if _, err := ChangeLocal(root, "Projetos", bad); !errors.Is(err, ErrInvalid) {
+		if _, err := ChangeLocal(root, "Projetos", bookyaml.WaitUI, bad); !errors.Is(err, ErrInvalid) {
 			t.Errorf("%v: %v", js(bad), err)
 		}
 	}
-	if _, err := ChangeLocal(root, "../fora", Change{Tone: sp("info")}); !errors.Is(err, ErrInvalid) {
+	if _, err := ChangeLocal(root, "../fora", bookyaml.WaitUI, Change{Tone: sp("info")}); !errors.Is(err, ErrInvalid) {
 		t.Error(err)
 	}
-	if _, err := ChangeLocal(root, "Notas", Change{Inherit: bp(false)}); err != nil { // nothing to store
+	if _, err := ChangeLocal(root, "Notas", bookyaml.WaitUI, Change{Inherit: bp(false)}); err != nil { // nothing to store
 		t.Error(err)
 	}
 	if bookText(root) != newer {

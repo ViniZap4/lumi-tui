@@ -12,6 +12,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/vinizap/lumi/tui-client/account"
 	"github.com/vinizap/lumi/tui-client/books"
+	"github.com/vinizap/lumi/tui-client/bookyaml"
 	"github.com/vinizap/lumi/tui-client/config"
 	"github.com/vinizap/lumi/tui-client/feed"
 	"github.com/vinizap/lumi/tui-client/i18n"
@@ -130,7 +131,7 @@ func main() {
 	// Past this point the full-screen TUI runs (`lumi`, `lumi <dir>`,
 	// `lumi open` falling through): it must never prompt on the terminal.
 	disableStepUpForTUI()
-	localWarn = ui.Warn
+	localWarn, bookWait = ui.Warn, bookyaml.WaitUI
 
 	rootDir, initialNote, splash, exitCode, ok := parseArgs(takeReduceMotion(os.Args[1:]))
 	if !ok {

@@ -49,8 +49,8 @@ func TestOldConfigYamlMigratesAndStillWorks(t *testing.T) {
 	if fi, _ := os.Stat(filepath.Join(d, "settings.yaml")); fi.Mode().Perm() != 0o600 {
 		t.Errorf("mode %v", fi.Mode())
 	}
-	if got, _ := os.ReadFile(filepath.Join(d, "config.yaml")); string(got) != old {
-		t.Error("Load must not touch config.yaml")
+	if got, _ := os.ReadFile(filepath.Join(d, "config.yaml")); string(got) != asCopy(old) {
+		t.Errorf("Load only marks config.yaml as a copy:\n%s", got)
 	}
 }
 
@@ -348,6 +348,9 @@ func write(t *testing.T, p, text string, at time.Time) {
 
 const storeHead = "version: 1\nregistry: 1\nsettings:\n"
 
+// asCopy is a config.yaml once this lumi has moved its values.
+func asCopy(text string) string { return rewriteLegacy(text, nil) }
+
 // L1: after an upgrade both files hold the theme. The first start removes
 // the old line, so a reset on the Mac is final even when lumi never saved.
 func TestMacResetAfterAnUpgradeStaysReset(t *testing.T) {
@@ -360,7 +363,7 @@ func TestMacResetAfterAnUpgradeStaysReset(t *testing.T) {
 	if c := Load(); c.DarkTheme != "dracula" || c.LightTheme != "gruvbox-light" || c.Mouse {
 		t.Fatalf("%s %s %v", c.DarkTheme, c.LightTheme, c.Mouse)
 	}
-	if got := readFile(t, legacy); got != strings.Replace(old, "dark_theme: dracula\n", "", 1) {
+	if got := readFile(t, legacy); got != asCopy(strings.Replace(old, "dark_theme: dracula\n", "", 1)) {
 		t.Errorf("only that line goes:\n%s", got)
 	}
 	if st, _ := os.Stat(legacy); !st.ModTime().Equal(at) || st.Mode().Perm() != 0o644 {
@@ -376,7 +379,7 @@ func TestMacResetAfterAnUpgradeStaysReset(t *testing.T) {
 	// a line written by hand later is a choice again, and moves over a row
 	write(t, p, storeHead+"  appearance.theme-dark: nord\n", at.Add(3*time.Minute))
 	write(t, legacy, "dark_theme: monokai\n", at.Add(4*time.Minute))
-	if c := Load(); c.DarkTheme != "monokai" || !strings.Contains(readFile(t, p), "theme-dark: monokai") || readFile(t, legacy) != "" {
+	if c := Load(); c.DarkTheme != "monokai" || !strings.Contains(readFile(t, p), "theme-dark: monokai") || readFile(t, legacy) != asCopy("") {
 		t.Errorf("%s\n%s\n%s", c.DarkTheme, readFile(t, p), readFile(t, legacy))
 	}
 }
@@ -831,7 +834,7 @@ func TestDroppingAThemeLineTakesTheLock(t *testing.T) {
 	s := readFile(t, legacy)
 	unlock()
 	<-loaded
-	if s != "dark_theme: dracula\n" || readFile(t, legacy) != "" {
+	if s != "dark_theme: dracula\n" || readFile(t, legacy) != asCopy("") {
 		t.Errorf("rewritten without the lock, or not at all: %q, %q", s, readFile(t, legacy))
 	}
 }
