@@ -116,6 +116,9 @@ func (s *Syncer) CatchUp(ctx context.Context, api ChangesAPI) (CatchUpResult, er
 	s.AdoptHeaderIDs(ctx)
 	if m != nil {
 		for id, sn := range maps.Clone(cache.Stuck) {
+			if cache.Missing[id] != "" {
+				continue // settled after the last page
+			}
 			if err := apply(account.RemoteNote{ID: id, Path: sn.Path, Title: sn.Title, Kind: sn.Kind, CreatedAt: sn.CreatedAt, UpdatedAt: sn.UpdatedAt}); err != nil {
 				return res, err
 			}
@@ -193,8 +196,18 @@ func (s *Syncer) CatchUp(ctx context.Context, api ChangesAPI) (CatchUpResult, er
 			// A folder-rule change (§8.8): relist only after every pending
 			// page is applied, so a real `deleted` tombstone still deletes
 			// (a clean file goes) instead of being taken for "hidden".
-			if err := s.ResyncFolders(ctx, api); err != nil {
+			back, err := s.ResyncFolders(ctx, api)
+			if err != nil {
 				return res, err
+			}
+			if m == nil {
+				s.ResumeListed(back, false)
+				back = nil
+			}
+			for _, n := range back {
+				if err := apply(n); err != nil {
+					return res, err
+				}
 			}
 			s.FolderResync = false
 		}

@@ -786,3 +786,130 @@ func TestVaultSyncInAFolderWithADotName(t *testing.T) {
 		t.Fatalf("%v, %v", notes, err)
 	}
 }
+
+// Hidden, given back, a dry run, hidden again: the text never goes back as a
+// new note, and the dry run left no trace.
+func TestVaultSyncDryRunBetweenTwoHidings(t *testing.T) {
+	srv, dir, sync := syncEnv(t)
+	hide := func() {
+		srv.RemoveNote("n1", "hidden", "")
+		srv.FailChanges = 410
+		if _, out := sync(); !strings.Contains(out, "no access") || len(srv.ImportedPaths()) != 0 {
+			t.Fatalf("imported %v\n%s", srv.ImportedPaths(), out)
+		}
+	}
+	state := func() (s string) {
+		_ = filepath.WalkDir(os.Getenv("HOME"), func(p string, d os.DirEntry, err error) error {
+			if err == nil && !d.IsDir() {
+				b, _ := os.ReadFile(p)
+				s += p + "\n" + string(b) + "\n"
+			}
+			return nil
+		})
+		return s
+	}
+	hide()
+	srv.AddNote("n1", "um.md", "corpo")
+	before := state()
+	var out bytes.Buffer
+	if code := runVaultSyncCmd([]string{"--dry-run", srv.URL + "/work", dir}, &out, &out); code != 0 {
+		t.Fatal(out.String())
+	}
+	if state() != before {
+		t.Fatal("the dry run changed something")
+	}
+	hide()
+}
+
+// An old copy of the file brings back the id it had before the import.
+func TestVaultSyncKnowsAnOldCopyByItsOldID(t *testing.T) {
+	srv, dir, sync := syncEnv(t)
+	srv.TakenIDs = map[string]string{"meu": "n0op"}
+	const old = "---\nid: meu\n---\n\num\ndois\n"
+	writeFile(t, dir, "novo.md", old)
+	if code, out := sync(); code != 0 || readBody(t, filepath.Join(dir, "novo.md")).ID != "n0op" {
+		t.Fatalf("exit %d\n%s", code, out)
+	}
+	writeFile(t, dir, "novo.md", old+"tres\n")
+	for range 2 {
+		if code, out := sync(); code != 0 || len(srv.ImportedPaths()) != 1 || strings.TrimSpace(srv.Text("n0op")) != "um\ndois\ntres" {
+			t.Fatalf("exit %d, imported %v, server %q\n%s", code, srv.ImportedPaths(), srv.Text("n0op"), out)
+		}
+	}
+	// the note that has that id is shown to this account: two notes, no mix
+	srv.TakenIDs = nil
+	srv.AddNote("meu", "deles.md", "deles")
+	if code, out := sync(); code != 0 {
+		t.Fatalf("exit %d\n%s", code, out)
+	}
+	if a, b := readBody(t, filepath.Join(dir, "novo.md")), readBody(t, filepath.Join(dir, "deles.md")); a.ID != "n0op" || a.Content != "um\ndois\ntres" || b.ID != "meu" || b.Content != "deles" {
+		t.Fatalf("%+v\n%+v", a, b)
+	}
+}
+
+// Another note put at the path of a synced one is a new note: its text never
+// replaces the other's.
+func TestVaultSyncNewNoteAtAnOldPath(t *testing.T) {
+	srv, dir, sync := syncEnv(t)
+	for _, moved := range []bool{false, true} {
+		file := filepath.Join(dir, "um.md")
+		if moved { // same text, but the note is in another file now
+			if err := os.Rename(file, filepath.Join(dir, "movida.md")); err != nil {
+				t.Fatal(err)
+			}
+			writeFile(t, dir, "um.md", "---\nid: copia\n---\n\ncorpo\n")
+		} else {
+			before, _ := os.ReadFile(file)
+			writeFile(t, dir, "um.md", "---\nid: outra\n---\n\nnada a ver\n")
+			defer os.WriteFile(file, before, 0o600)
+		}
+		sync()
+		if srv.Text("n1") != "corpo" || len(srv.Diffs()) != 0 {
+			t.Fatalf("moved %v: server %q, sent %v", moved, srv.Text("n1"), srv.Diffs())
+		}
+		if !moved {
+			srv, dir, sync = syncEnv(t)
+		}
+	}
+}
+
+// A server that only answers 5xx is not asked about every note.
+func TestVaultSyncStopsAskingAServerThatFails(t *testing.T) {
+	srv, _, sync := syncEnv(t)
+	srv.Unlisted, srv.FailRow = map[string]bool{}, map[string]int{}
+	for _, id := range []string{"a", "b", "c", "d", "e", "f"} {
+		srv.AddNote(id, id+".md", id)
+	}
+	if code, out := sync(); code != 0 {
+		t.Fatal(out)
+	}
+	for _, id := range []string{"a", "b", "c", "d", "e", "f"} {
+		srv.Unlisted[id], srv.FailRow[id] = true, 503
+	}
+	if code, out := sync(); code != 2 || srv.Rows() != 3 || strings.Contains(out, "no access") || len(srv.ImportedPaths()) != 0 {
+		t.Fatalf("exit %d, asked %d\n%s", code, srv.Rows(), out)
+	}
+}
+
+func TestVaultSyncResumesANoteWithAnotherID(t *testing.T) {
+	srv, dir, sync := syncEnv(t)
+	srv.RemoveNote("n1", "hidden", "")
+	if _, out := sync(); !strings.Contains(out, "no access") {
+		t.Fatal(out)
+	}
+	srv.AddNote("n0op", "um.md", "corpo")
+	file := filepath.Join(dir, "um.md")
+	before, _ := os.ReadFile(file)
+	var out bytes.Buffer
+	runVaultSyncCmd([]string{"--dry-run", srv.URL + "/work", dir}, &out, &out)
+	if after, _ := os.ReadFile(file); string(after) != string(before) || strings.Contains(out.String(), "no access") {
+		t.Fatalf("dry run: file\n%s\n%s", after, out.String())
+	}
+	if code, out := sync(); code != 0 || strings.Contains(out, "no access") || readBody(t, file).ID != "n0op" {
+		t.Fatalf("exit %d\n%s", code, out)
+	}
+	writeBody(t, file, "corpo, meu")
+	if code, out := sync(); code != 0 || srv.Text("n0op") != "corpo, meu" || len(srv.ImportedPaths()) != 0 {
+		t.Fatalf("exit %d, server %q\n%s", code, srv.Text("n0op"), out)
+	}
+}

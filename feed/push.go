@@ -48,6 +48,7 @@ type Syncer struct {
 	// plain is path -> id of the Plain entries of Cache.Notes (setNote).
 	plain   map[string]string
 	retried bool // onGone already followed one re-key for this push
+	fails   int  // 5xx in a row (StillThere)
 	walks   int  // reads of the whole folder (tests count them)
 }
 
@@ -233,6 +234,7 @@ func (s *Syncer) Push(ctx context.Context, absPath string) (PushResult, error) {
 	if local == nil {
 		return PushResult{}, err
 	}
+	entry := newEntry(res.Path, "", local) // before the id is not the header's
 	local.ID = s.idOf(absPath, local)
 	id := local.ID
 	if id == "" {
@@ -240,6 +242,13 @@ func (s *Syncer) Push(ctx context.Context, absPath string) (PushResult, error) {
 	}
 	if s.IsUnsynced(id) {
 		return res, ErrNoteUnsynced
+	}
+	if base, ok := s.Bases.Load(id); ok && sameBody(local.Content, base.Text) {
+		if !s.IsClean(id, local) {
+			entry.Hash = BodyHash(base.Text)
+			s.setNote(id, entry)
+		}
+		return res, nil
 	}
 	out, err := s.push(ctx, local, res)
 	if err != nil && out.Outcome == PushNoop {
@@ -251,12 +260,6 @@ func (s *Syncer) Push(ctx context.Context, absPath string) (PushResult, error) {
 func (s *Syncer) push(ctx context.Context, local *domain.Note, res PushResult) (PushResult, error) {
 	id := local.ID
 	base, hasBase := s.Bases.Load(id)
-	if hasBase && sameBody(local.Content, base.Text) {
-		if !s.IsClean(id, local) {
-			s.setNote(id, newEntry(res.Path, base.Text, local))
-		}
-		return res, nil
-	}
 	if hasBase {
 		srv, err := s.probeLineage(ctx, id)
 		if err != nil {

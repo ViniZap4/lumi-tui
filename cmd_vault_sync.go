@@ -191,11 +191,11 @@ func runVaultSyncCmd(args []string, stdout, stderr io.Writer) int {
 	}
 
 	syncer, saveCache := newBookSyncer(client, opts.Server, vault.ID, absTarget)
-	defer saveCache(stderr)
-
-	for _, n := range notes {
-		syncer.ResumeListed(n.ID) // hidden before, shown again
+	if !opts.DryRun { // which changes nothing, not even what this device knows
+		defer saveCache(stderr)
 	}
+
+	syncer.ResumeListed(notes, opts.DryRun) // hidden before, shown again
 	syncer.AdoptHeaderIDs(ctx)
 
 	scan, err := scanLocalNotesDetail(absTarget, syncer.FileID)

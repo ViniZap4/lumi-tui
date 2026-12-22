@@ -519,3 +519,178 @@ func TestPathSlugIsTheServers(t *testing.T) {
 		}
 	}
 }
+
+// A note given back stays known until it syncs: were it hidden again before
+// that, its file must not look like a new note.
+func TestResumedNoteStaysKnown(t *testing.T) {
+	e := newPushEnv(t)
+	e.srv.AddNote("a", "a.md", "um")
+	e.catchUp()
+	if err := e.s.StopSyncing("a", UnsyncedHidden); err != nil {
+		t.Fatal(err)
+	}
+	listed := []account.RemoteNote{{ID: "a", Path: "a.md"}}
+	e.s.ResumeListed(listed, false)
+	if got := e.s.Cache.Notes["a"]; e.s.IsUnsynced("a") || got != (NoteEntry{Path: "a.md", Header: true}) {
+		t.Fatalf("%+v", got)
+	}
+	if err := e.s.StopSyncing("a", UnsyncedDenied); err != nil {
+		t.Fatal(err)
+	}
+	if e.s.ResumeListed(listed, false); !e.s.IsUnsynced("a") {
+		t.Fatal("a refused push was resumed")
+	}
+}
+
+// A folder rule is released: the server marks no change on the notes, the
+// list alone has them again.
+func TestResyncFoldersResumesWhatIsListedAgain(t *testing.T) {
+	e := newPushEnv(t)
+	e.srv.NoContentFrontmatter = true
+	e.srv.AddNote("a", "a.md", "um")
+	e.srv.AddNote("p", "p.md", "um\n")
+	e.catchUp()
+	e.put("p.md", "um\n") // no header
+	e.catchUp()
+	for _, id := range []string{"a", "p"} {
+		if err := e.s.StopSyncing(id, UnsyncedHidden); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if e.catchUp(); !e.s.IsUnsynced("a") {
+		t.Fatal("resumed without a reason")
+	}
+	e.s.FolderResync = true
+	res := e.catchUp()
+	if e.s.IsUnsynced("a") || e.s.IsUnsynced("p") || len(res.Stats.Refused)+conflictCopies(t, e.root) != 0 {
+		t.Fatalf("%+v, unsynced %v", res, e.s.Cache.Unsynced)
+	}
+	e.assertBase("a", "um")
+	e.assertBase("p", "um\n")
+	if !e.s.Cache.Notes["p"].Plain {
+		t.Fatalf("%+v", e.s.Cache.Notes["p"])
+	}
+}
+
+// failSnap fails GET .../snapshot as a lost connection does.
+type failSnap struct {
+	*account.Client
+	fail bool
+}
+
+func (a *failSnap) GetNoteSnapshot(ctx context.Context, v, id string) (*account.NoteSnapshot, error) {
+	if a.fail {
+		return nil, errors.New("network: down")
+	}
+	return a.Client.GetNoteSnapshot(ctx, v, id)
+}
+
+// A live note leaves Missing only when it is applied, and the Stuck list does
+// not take it out.
+func TestMissingNoteStaysMissingUntilItIsApplied(t *testing.T) {
+	for _, stuck := range []bool{false, true} {
+		e := newPushEnv(t)
+		e.srv.AddNote("a", "a.md", "um")
+		e.catchUp()
+		e.editLocal("a.md", "um, meu")
+		e.s.Cache.Missing = map[string]string{"a": missingHidden}
+		if stuck {
+			e.s.Cache.Stuck = map[string]StuckNote{"a": {Path: "a.md"}}
+			e.srv.FailRow = map[string]int{"a": 500}
+		}
+		api := &failSnap{e.cl, !stuck}
+		e.s.API = api
+		_, err := e.s.CatchUp(context.Background(), api)
+		if (err == nil) != stuck || e.s.Cache.Missing["a"] != missingHidden || len(e.srv.Diffs()) != 0 {
+			t.Fatalf("stuck %v: %v, missing %v, sent %v", stuck, err, e.s.Cache.Missing, e.srv.Diffs())
+		}
+		api.fail, e.srv.FailRow = false, nil
+		if e.catchUp(); len(e.s.Cache.Missing)+len(e.s.Cache.Stuck) != 0 || e.s.IsUnsynced("a") {
+			t.Fatalf("stuck %v: %+v", stuck, e.s.Cache)
+		}
+	}
+}
+
+func TestHiddenWinsOverGone(t *testing.T) {
+	e := newPushEnv(t)
+	e.s.Cache.Notes["a"] = NoteEntry{Path: "a.md"}
+	for _, why := range []string{missingGone, missingHidden, missingGone} {
+		e.s.markMissing(nil, why)
+	}
+	if e.s.Cache.Missing["a"] != missingHidden {
+		t.Fatal(e.s.Cache.Missing)
+	}
+}
+
+// With three notes the server always fails on, the others are still settled
+// after some passes, and no pass stops for it.
+func TestSettleMissingAServerThatFails(t *testing.T) {
+	e := newPushEnv(t)
+	e.srv.FailRow, e.s.Cache.Missing = map[string]int{}, map[string]string{}
+	for _, id := range []string{"a", "b", "c", "d", "e"} {
+		e.s.Cache.Notes[id], e.s.Cache.Missing[id], e.srv.FailRow[id] = NoteEntry{Path: id + ".md"}, missingGone, 500
+	}
+	e.catchUp()
+	if n := e.srv.Rows(); n != maxFails || len(e.s.Cache.Missing) != 5 {
+		t.Fatalf("asked %d", n)
+	}
+	delete(e.srv.FailRow, "d")
+	for range 200 {
+		if e.s.fails = 0; e.s.Cache.Missing["d"] == "" {
+			return
+		}
+		e.catchUp()
+	}
+	t.Fatal("never settled")
+}
+
+func TestPushKeepsAFileWithoutAnIDPlain(t *testing.T) {
+	e := newPushEnv(t)
+	e.srv.AddNote("sub", "sub.md", "um")
+	e.put("sub.md", "---\ntags: [x]\n---\n\num\n")
+	snap, err := e.cl.GetNoteSnapshot(context.Background(), "v1", "sub")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.s.Record("sub", e.path("sub.md"), snap); err != nil {
+		t.Fatal(err)
+	}
+	e.s.setNote("sub", NoteEntry{Path: "sub.md", Hash: "velho", Plain: true})
+	e.push("sub.md")
+	if got := e.s.Cache.Notes["sub"]; !got.Plain || got.Header || got.Hash != BodyHash("um") {
+		t.Fatalf("%+v", got)
+	}
+}
+
+// The rule gave the hidden note another id: once it is released, the file at
+// its path is that note again, by the feed and never as a new one. A note this
+// client never saw comes too.
+func TestResyncFoldersResumesANoteWithAnotherID(t *testing.T) {
+	for _, text := range []string{"um", "um, meu"} {
+		e := newPushEnv(t)
+		e.srv.AddNote("a", "a.md", "um")
+		e.srv.AddNote("b", "b.md", "dois")
+		e.catchUp()
+		e.editLocal("a.md", text)
+		e.srv.RemoveNote("a", "hidden", "")
+		if e.catchUp(); !e.s.IsUnsynced("a") {
+			t.Fatal("not hidden")
+		}
+		e.srv.AddNote("n0op", "a.md", "um")
+		e.srv.AddNote("n0nv", "nova.md", "nova")
+		e.s.Cache.Cursor = e.srv.Head() // both behind the cursor
+		e.s.FolderResync = true
+		res := e.catchUp()
+		copies := 0
+		if text != "um" {
+			copies = 1 // no base: both texts are kept
+		}
+		if len(e.s.Cache.Unsynced)+len(e.s.Cache.Stuck) != 0 || conflictCopies(t, e.root) != copies || len(e.srv.Diffs()) != 0 {
+			t.Fatalf("%q: %+v, cache %+v", text, res, e.s.Cache)
+		}
+		if n := e.read("a.md"); n.ID != "n0op" || n.Content != "um" || e.read("nova.md").Content != "nova" {
+			t.Fatalf("%q: %+v", text, n)
+		}
+		e.assertBase("n0op", "um")
+	}
+}

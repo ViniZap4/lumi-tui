@@ -164,7 +164,10 @@ func (s *Syncer) fileError(p string) *unreadableError {
 // ApplyNote brings one changed note into the folder.
 func (m *Mirror) ApplyNote(ctx context.Context, rn account.RemoteNote, st *MirrorStats) error {
 	m.buildIndex()
+	m.ReleaseAlias(rn.ID)
 	if p := m.Resume(rn.ID); p != "" { // listed again: access is back
+		m.index[rn.ID] = p
+	} else if p := m.resumeAt(rn, false); p != "" {
 		m.index[rn.ID] = p
 	}
 	rel, err := safeRel(rn.Path)
