@@ -58,11 +58,12 @@ type noteBuffer struct {
 	meta    map[string]any
 	editSeq int // bumps on every change (autosave debounce)
 	saveErr string
-	// owner is whose note it was when it was opened, before wipe number
-	// ownerGen: where its text may be kept (flush.go). It does not follow the
-	// book to another account.
+	// owner is whose note it is, up to wipe number ownerGen: where its text
+	// may be kept (flush.go). It does not follow the book from an account to
+	// another. ownerOut: that account signed out, or lost the book.
 	owner    *notestate.Key
 	ownerGen int
+	ownerOut bool
 	copied   string // the last conflict copy
 	// lastCanvas is the last valid parse (JSON may be invalid mid-edit).
 	lastCanvas *canvas.Canvas

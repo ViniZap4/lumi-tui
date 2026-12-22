@@ -10,6 +10,9 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/vinizap/lumi/tui-client/account"
+	"github.com/vinizap/lumi/tui-client/books"
+	"github.com/vinizap/lumi/tui-client/feed"
 	"github.com/vinizap/lumi/tui-client/notestate"
 )
 
@@ -157,5 +160,74 @@ func TestRecoveredTextsAreToldAtStart(t *testing.T) {
 	}
 	if _, s := told(NewModelWithInitialNote(root, "")); s != "" { // another book, later
 		t.Fatalf("told again: %q", s)
+	}
+}
+
+// editedInBook is editedOne in book "b", which the registry holds as b.
+func editedInBook(t *testing.T, b books.Book, accounts ...account.Account) (Model, string, *feed.Manager, *books.Registry) {
+	t.Helper()
+	dir := notesVault(t)
+	reg := &books.Registry{}
+	b.ID, b.Name, b.Path = "b", "Livro", dir
+	reg.Add(b)
+	mgr := feed.NewManager(&books.Store{Path: filepath.Join(t.TempDir(), "books.yaml"), Registry: reg}, accounts)
+	mgr.SetCacheDir(t.TempDir())
+	m := newTreeModel(t, dir).WithBooks(mgr, "b")
+	m = keys(t, openNamed(t, m, "One"), "i", "G", "A")
+	return typeText(t, m, " meu"), filepath.Join(dir, "one.md"), mgr, reg
+}
+
+// After a sign-out nothing of the account goes to the recovery folder: a crash
+// leaves the edit beside the note. Signing in again brings the folder back.
+func TestACrashAfterASignOut(t *testing.T) {
+	ana := account.Account{Server: "https://s.example", Username: "ana", Token: "t"}
+	bound := books.Book{Kind: books.KindBound, ServerURL: ana.Server, Account: ana.Username, VaultID: "v"}
+	for name, c := range map[string]struct {
+		wipe, again, kept bool
+	}{
+		"signed out here":            {wipe: true},
+		"signed out by another lumi": {},
+		"and in again":               {wipe: true, again: true, kept: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m, file, mgr, _ := editedInBook(t, bound, ana)
+			t.Cleanup(func() { _ = notestate.WipeAccount(ana.Server, ana.Username) })
+			before := readFile(t, file)
+			if c.wipe {
+				ClearRecentsForAccount(ana.Username, ana.Server)
+			}
+			mgr.RemoveAccount(ana.Server, ana.Username)
+			m = typeText(t, m, "!")
+			if c.again {
+				mgr.AddAccount(ana)
+				m = typeText(t, m, "!")
+			}
+			var out bytes.Buffer
+			m.Edits().Flush(&out, true)
+			f := namedFile(t, out.String())
+			if c.kept {
+				if readFile(t, f) != before || !strings.Contains(f, "recovered") || !strings.Contains(readFile(t, file), " meu!!") {
+					t.Fatal(out.String())
+				}
+				return
+			}
+			if !strings.Contains(readFile(t, f), " meu!") || filepath.Dir(f) != filepath.Dir(file) || !strings.Contains(f, ".conflict-") || readFile(t, file) != before {
+				t.Fatal(out.String())
+			}
+		})
+	}
+}
+
+// A book that was only local gets an account, and later another one.
+func TestAnOpenNoteTakesTheFirstAccount(t *testing.T) {
+	m, _, mgr, reg := editedInBook(t, books.Book{Kind: books.KindLocal})
+	for _, name := range []string{"ana", "bia"} {
+		b := reg.Get("b")
+		b.Kind, b.ServerURL, b.Account, b.VaultID = books.KindBound, "https://s.example", name, "v"
+		mgr.AddAccount(account.Account{Server: b.ServerURL, Username: name, Token: "t"})
+		m = typeText(t, m, "x")
+		if k := *m.ws.focus.buf.owner; k != (notestate.Key{Server: b.ServerURL, Account: "ana", Book: "b", Note: "one.md"}) {
+			t.Fatalf("%s: %+v", name, k)
+		}
 	}
 }

@@ -96,6 +96,7 @@ type BookView struct {
 	Cursor      int64
 	Head        int64
 	LastSynced  time.Time
+	SignedIn    bool     // its account has a token here, and still the book
 	Errors      []string // last 5
 	Dirty       []string // notes the mirror left alone (read-only books)
 	// Pending lists notes modified since their base and not yet pushed
@@ -314,6 +315,7 @@ func (m *Manager) View(bookID string) (BookView, bool) {
 	if a, ok := m.accountFor(*b); ok {
 		in.HasAccount = true
 		in.TokenPresent = a.Token != ""
+		v.SignedIn = in.TokenPresent && !bi.revoked
 		if f := m.feeds[acctKey(a.Server, a.Username)]; f != nil {
 			in.Feed, in.Rest = f.state, f.rest
 			v.Feed, v.RetryIn = f.state, f.retryIn

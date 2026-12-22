@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -19,16 +20,30 @@ type Edits struct{ ws *workspace }
 // Edits is what main saves when the program ends.
 func (m Model) Edits() *Edits { return m.edits }
 
-// follow runs after every update: the workspace may be another, and a note
-// just opened belongs to the account the book has now.
+// follow runs after every update: the workspace may be another; a note just
+// opened, or of a book that was only local, belongs to the account the book has
+// now; and that account may have signed out, or in again.
 func (e *Edits) follow(m *Model) {
-	if e.ws = m.ws; e.ws == nil {
+	if e.ws = m.ws; e.ws == nil || len(e.ws.bufs) == 0 {
 		return
 	}
+	gen := notestate.Gen() // before asking who is signed in
+	now, in := m.noteKey(""), true
+	if now.Account != "" {
+		v, ok := m.bookMgr.View(m.activeBookID)
+		in = ok && v.SignedIn
+	}
 	for _, b := range e.ws.bufs {
-		if b.owner == nil {
-			k := m.noteKey(m.relOf(b.path))
-			b.owner, b.ownerGen = &k, notestate.Gen()
+		if b.owner == nil || b.owner.Server == "" && b.owner.Account == "" && now.Account != "" {
+			k := now
+			k.Note = m.relOf(b.path)
+			b.owner = &k
+		}
+		if k := *b.owner; k.Server != now.Server || k.Account != now.Account || k.Book != now.Book {
+			continue
+		}
+		if b.ownerOut = !in; in {
+			b.ownerGen = gen
 		}
 	}
 }
@@ -36,8 +51,10 @@ func (e *Edits) follow(m *Model) {
 // Flush saves every unsaved edit, whatever ended the program. The push happens
 // on the next sync. A text that cannot go to its note is kept in a file only
 // the user can read, out of the book (notestate.Recover). stderr names those
-// files and the conflict copies. crashed: the program panicked, maybe halfway
-// through a change, so what the note's file has now is kept too.
+// files and the conflict copies. Nothing is kept there for an account that
+// signed out: the text stays in the book, as a conflict copy. crashed: the
+// program panicked, maybe halfway through a change, so what the note's file has
+// now is kept too.
 func (e *Edits) Flush(stderr io.Writer, crashed bool) {
 	if e == nil || e.ws == nil {
 		return
@@ -64,7 +81,11 @@ func (e *Edits) Flush(stderr io.Writer, crashed bool) {
 			}
 			continue
 		}
-		if f, err := b.keep(b.eng.Text()); err != nil {
+		f, err := b.keep(b.eng.Text())
+		if err != nil {
+			f, err = b.keepBeside()
+		}
+		if err != nil {
 			say(i18n.CoreFlushLost, name, err)
 		} else {
 			say(i18n.CoreFlushRecovered, name, f)
@@ -109,8 +130,26 @@ func sweepRecovered() tea.Msg {
 // keep writes text to a recovery file of b's note.
 func (b *noteBuffer) keep(text string) (string, error) {
 	k := notestate.Key{Book: filepath.Dir(b.path), Note: filepath.Base(b.path)}
+	if b.ownerOut {
+		return "", errSignedOut
+	}
 	if b.owner != nil {
 		k = *b.owner
 	}
 	return notestate.Recover(k, b.ownerGen, text, saveNow())
+}
+
+var errSignedOut = errors.New("signed out")
+
+// keepBeside writes b's text as a conflict copy, which is never sent.
+func (b *noteBuffer) keepBeside() (file string, err error) {
+	defer func() {
+		if recover() != nil {
+			file, err = "", errors.New("panic")
+		}
+	}()
+	if _, err := os.Stat(b.path); err != nil {
+		return "", err
+	}
+	return writeConflictCopy(b.path, b.eng.Text())
 }
