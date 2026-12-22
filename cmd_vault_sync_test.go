@@ -840,6 +840,52 @@ func TestVaultSyncASecondFileWithTheOldID(t *testing.T) {
 	}
 }
 
+// The imported file was deleted, not renamed: another file from the same source,
+// with the old id and another text, is a new note.
+func TestVaultSyncTheOldIDAfterTheFileIsDeleted(t *testing.T) {
+	srv, dir, sync := syncEnv(t)
+	srv.TakenIDs = map[string]string{"meu": "n0op"}
+	writeFile(t, dir, "novo.md", "---\nid: meu\n---\n\num\n")
+	if code, out := sync(); code != 0 {
+		t.Fatal(out)
+	}
+	srv.TakenIDs["meu"] = "n0dois"
+	if err := os.Remove(filepath.Join(dir, "novo.md")); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, dir, "outro.md", "---\nid: meu\n---\n\noutra coisa\n")
+	if code, out := sync(); code != 0 || strings.TrimSpace(srv.Text("n0op")) != "um" || len(srv.ImportedPaths()) != 2 || len(srv.Diffs()) != 0 {
+		t.Fatalf("exit %d, server %q, imported %v\n%s", code, srv.Text("n0op"), srv.ImportedPaths(), out)
+	}
+}
+
+// The old id is free now and a second file keeps it: when the first one's file
+// goes, that file's header stays as it is.
+func TestVaultSyncTheOldIDIsARealNote(t *testing.T) {
+	srv, dir, sync := syncEnv(t)
+	srv.TakenIDs = map[string]string{"meu": "n0op"}
+	writeFile(t, dir, "novo.md", "---\nid: meu\n---\n\num\n")
+	if code, out := sync(); code != 0 {
+		t.Fatal(out)
+	}
+	srv.TakenIDs = nil
+	const second = "---\nid: meu\n---\n\num\n" // the same text, too
+	writeFile(t, dir, "aberta/a.md", second)
+	if code, out := sync(); code != 0 {
+		t.Fatal(out)
+	}
+	if err := os.Remove(filepath.Join(dir, "novo.md")); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		code, out := sync()
+		b, _ := os.ReadFile(filepath.Join(dir, "aberta", "a.md"))
+		if code != 0 || string(b) != second || strings.TrimSpace(srv.Text("n0op")) != "um" || len(srv.ImportedPaths()) != 2 {
+			t.Fatalf("exit %d, imported %v, a.md:\n%s\n%s", code, srv.ImportedPaths(), b, out)
+		}
+	}
+}
+
 // A plain file named after the old id is not that note either, not even when
 // the note's own file is gone.
 func TestVaultSyncAFileNamedAfterTheOldID(t *testing.T) {

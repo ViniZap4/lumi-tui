@@ -3,6 +3,7 @@ package feed
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -729,7 +730,8 @@ func TestAdoptHeaderIDsSkipsFilesNobodyTouched(t *testing.T) {
 }
 
 // Two files with one id: the one at the note's path is the note, whatever the
-// folder's order; an old id counts for the other only once that file is gone.
+// folder's order; an old id counts for the other only once that file is gone
+// and the text is that note's.
 func TestTheFileAtItsPathIsTheNote(t *testing.T) {
 	for _, header := range []string{"n0op", "meu"} {
 		e := newPushEnv(t)
@@ -751,9 +753,118 @@ func TestTheFileAtItsPathIsTheNote(t *testing.T) {
 		if err := os.Remove(e.path("novo.md")); err != nil {
 			t.Fatal(err)
 		}
-		if id := e.s.idOf(e.path("a.md"), n); id != "n0op" { // renamed
+		if id := e.s.idOf(e.path("a.md"), n); id != header { // another text: not a rename
 			t.Fatalf("%s: id %q", header, id)
 		}
+		e.put("a.md", "---\nid: "+header+"\n---\n\num, dela\n")
+		if id := e.s.idOf(e.path("a.md"), e.read("a.md")); id != "n0op" { // renamed
+			t.Fatalf("%s: id %q", header, id)
+		}
+	}
+}
+
+// An id that is a real note of its own is no longer another name: that note's
+// file is never given the other one's id.
+func TestReleaseAliasLeavesTheRealNotesFile(t *testing.T) {
+	e := newPushEnv(t)
+	e.srv.AddNote("n0op", "novo.md", "um")
+	e.srv.AddNote("meu", "aberta/a.md", "outra coisa")
+	e.catchUp()
+	e.s.Alias("meu", "n0op") // an older lumi left it
+	before := e.file("aberta/a.md")
+	e.put("novo.md", "---\nid: &x meu\n---\n\num\n") // a line lumi cannot rewrite
+	if err := e.s.ReleaseAlias("meu"); err != nil || e.s.idOf(e.path("novo.md"), e.read("novo.md")) != "n0op" || e.s.idOf(e.path("aberta/a.md"), e.read("aberta/a.md")) != "meu" {
+		t.Fatalf("%v, %v", err, e.s.Cache.Aliases)
+	}
+	e.s.Alias("meu", "n0op")
+	e.remove("novo.md")
+	if err := e.s.ReleaseAlias("meu"); err != nil || e.s.ServerID("meu") != "meu" || e.file("aberta/a.md") != before {
+		t.Fatalf("%v, %q", err, e.file("aberta/a.md"))
+	}
+	// the same, the real note not known yet
+	e.s.Alias("novo", "n0op")
+	e.put("b.md", "---\nid: novo\n---\n\nmais outra\n")
+	before = e.file("b.md")
+	if err := e.s.ReleaseAlias("novo"); err != nil || e.file("b.md") != before {
+		t.Fatalf("%v, %q", err, e.file("b.md"))
+	}
+}
+
+// An alias of one file is not for the next file at its path, which says its own
+// id.
+func TestRecordDropsTheAliasOfAnEarlierFile(t *testing.T) {
+	e := newPushEnv(t)
+	e.srv.AddNote("meu", "a.md", "um")
+	e.s.Alias(aliasAt("meu", "a.md"), "n0op")
+	e.catchUp()
+	if id := e.s.idOf(e.path("a.md"), e.read("a.md")); id != "meu" || len(e.s.Cache.Aliases) != 0 {
+		t.Fatalf("id %q, %v", id, e.s.Cache.Aliases)
+	}
+}
+
+func hiddenText(t *testing.T, e *pushEnv, rel string) bool {
+	t.Helper()
+	hidden, err := e.s.IsHiddenText(context.Background(), e.read(rel), func(string) bool { return false }, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return hidden
+}
+
+// The mark of a hidden note keeps the text it had; a new file at its old path
+// does not become part of it.
+func TestHiddenMarkKeepsItsOwnTexts(t *testing.T) {
+	e := newPushEnv(t)
+	e.put("leia.md", "segredo\n")
+	e.s.Cache.Unsynced = map[string]UnsyncedNote{"leia": {Path: "leia.md", Reason: UnsyncedHidden}}
+	e.s.RefreshMarks(true)
+	for i := range 2 * maxHashes { // edited many times, a sync after each
+		e.put("leia.md", fmt.Sprintf("segredo %d\n", i))
+		e.s.RefreshMarks(true)
+	}
+	if h := e.s.Cache.Unsynced["leia"].Hashes; len(h) != maxHashes || h[0] != BodyHash("segredo") || h[len(h)-1] != BodyHash(fmt.Sprintf("segredo %d", 2*maxHashes-1)) {
+		t.Fatalf("%d hashes", len(h))
+	}
+	e.move("leia.md", "outra.md")
+	e.put("leia.md", "texto meu\n")
+	e.s.RefreshMarks(true)
+	e.move("leia.md", "meu.md")
+	if !hiddenText(t, e, "outra.md") || hiddenText(t, e, "meu.md") {
+		t.Fatal("the wrong file is refused")
+	}
+}
+
+func TestHiddenTextOfACanvas(t *testing.T) {
+	const empty, full = `{"nodes":[],"edges":[]}`, `{"nodes":[{"id":"a","type":"text","text":"x","x":0,"y":0,"width":9,"height":9}],"edges":[]}`
+	e := newPushEnv(t)
+	e.s.Cache.Unsynced = map[string]UnsyncedNote{"a.canvas": {Reason: UnsyncedHidden, Hashes: []string{BodyHash(empty), BodyHash(full)}}}
+	e.put("vazio.canvas", empty)
+	e.put("cheio.canvas", full)
+	if hiddenText(t, e, "vazio.canvas") || !hiddenText(t, e, "cheio.canvas") {
+		t.Fatal("empty refused, or full sent")
+	}
+}
+
+// The note is hidden even when its base cannot be deleted.
+func TestHiddenTextWhenTheBaseCannotBeDeleted(t *testing.T) {
+	e := newPushEnv(t)
+	e.srv.AddNote("leia", "leia.md", "segredo")
+	e.put("leia.md", "segredo\n")
+	snap, err := e.cl.GetNoteSnapshot(context.Background(), "v1", "leia")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.s.Record("leia", e.path("leia.md"), snap); err != nil {
+		t.Fatal(err)
+	}
+	e.srv.RemoveNote("leia", "hidden", "")
+	e.move("leia.md", "outra.md")
+	f := e.s.Bases.file("leia") // a folder with a file in it: root cannot remove it either
+	if err := errors.Join(os.Remove(f), os.MkdirAll(filepath.Join(f, "x"), 0o755)); err != nil {
+		t.Fatal(err)
+	}
+	if !hiddenText(t, e, "outra.md") {
+		t.Fatal("sent")
 	}
 }
 

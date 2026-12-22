@@ -59,7 +59,7 @@ func init() {
 		CliFeedOutside:         {"o caminho passa por um link que sai do livro (ou não leva a lugar nenhum); nada foi gravado nem enviado através dele", "the path goes through a link that leaves the book (or leads nowhere); nothing was written or sent through it"},
 		CliFeedUnreadable:      {"o arquivo não pôde ser lido como esta nota; confira o cabeçalho", "the file could not be read as this note; check its header"},
 		CliFeedPathNoAccess:    {"um arquivo sem acesso ocupa este caminho; mova-o para fora do livro para receber a nota", "a file without access holds this path; move it out of the book to receive the note"},
-		CliFeedHiddenText:      {"tem o mesmo texto de uma nota a que você não tem mais acesso; não foi enviado", "it has the same text as a note you no longer have access to; it was not sent"},
+		CliFeedHiddenText:      {"tem o mesmo texto de uma nota a que você não tem mais acesso; não foi enviado. Se o texto mudar, será enviado como nota nova", "it has the same text as a note you no longer have access to; it was not sent. If its text changes, it will be sent as a new note"},
 	})
 	defN(map[Key][2][2]string{
 		CliFeedBooksAdded: {{"%d livro adicionado de %s", "%d livros adicionados de %s"}, {"%d book added from %s", "%d books added from %s"}},

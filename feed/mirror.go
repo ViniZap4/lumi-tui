@@ -105,6 +105,11 @@ func (m *Mirror) refreshIndex() {
 // walkNotes calls fn for every note with an id in the book folder until it
 // returns false.
 func (s *Syncer) walkNotes(fn func(p string, n *domain.Note) bool) {
+	s.walkFiles(func(p string, n *domain.Note) bool { return s.idOf(p, n) == "" || fn(p, n) })
+}
+
+// walkFiles is walkNotes with the files that have no id of their own too.
+func (s *Syncer) walkFiles(fn func(p string, n *domain.Note) bool) {
 	s.walks++
 	_ = filesystem.WalkDir(s.Root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -119,7 +124,7 @@ func (s *Syncer) walkNotes(fn func(p string, n *domain.Note) bool) {
 		if !filesystem.IsNoteFile(d.Name()) {
 			return nil
 		}
-		if n, _ := filesystem.ReadNote(p); n != nil && s.idOf(p, n) != "" && !fn(p, n) {
+		if n, _ := filesystem.ReadNote(p); n != nil && !fn(p, n) {
 			return filepath.SkipAll
 		}
 		return nil

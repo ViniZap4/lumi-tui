@@ -55,8 +55,8 @@ type UnsyncedNote struct {
 	Path   string    `json:"path,omitempty"` // relative to the book folder
 	Reason string    `json:"reason"`         // hidden | denied
 	Since  time.Time `json:"since"`
-	// Hashes of its text (BodyHash), never the text: as last synced, and as
-	// the file last had it.
+	// Hashes of its text (BodyHash), never the text: as last synced, then the
+	// last ones its file had (maxHashes).
 	Hashes []string `json:"hashes,omitempty"`
 }
 

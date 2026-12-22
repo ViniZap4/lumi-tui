@@ -11,6 +11,7 @@ import (
 	"slices"
 
 	"github.com/vinizap/lumi/tui-client/account"
+	"github.com/vinizap/lumi/tui-client/canvas"
 	"github.com/vinizap/lumi/tui-client/domain"
 	"github.com/vinizap/lumi/tui-client/filesystem"
 	"github.com/vinizap/lumi/tui-client/i18n"
@@ -79,15 +80,18 @@ func (s *Syncer) StopSyncing(noteID, reason string) error {
 	return s.Bases.Delete(noteID)
 }
 
-// addHash keeps the text as last synced and the newest one seen.
+// maxHashes is the first text (as last synced) and the last 8 seen.
+const maxHashes = 1 + 8
+
+// addHash adds a text that is not there yet.
 func (u *UnsyncedNote) addHash(h string) {
 	if h == "" || h == BodyHash("") || slices.Contains(u.Hashes, h) {
 		return
 	}
-	if len(u.Hashes) > 1 {
-		u.Hashes = u.Hashes[:1:1]
+	u.Hashes = append(slices.Clone(u.Hashes), h)
+	if len(u.Hashes) > maxHashes {
+		u.Hashes = slices.Delete(u.Hashes, 1, 2)
 	}
-	u.Hashes = append(u.Hashes, h)
 }
 
 // markHash records the text the file of an unsynced note has now.
@@ -100,8 +104,28 @@ func (s *Syncer) markHash(id string) {
 	if n == nil || filesystem.HasHeaderID(n) && !filesystem.IsCanvas(p) && n.ID != id && s.ServerID(n.ID) != id {
 		return // gone, or another note by now
 	}
-	u.addHash(BodyHash(n.Content))
+	h := BodyHash(n.Content)
+	if slices.Contains(u.Hashes, h) || (noHeaderID(p, n) || filesystem.IsCanvas(p)) && s.elsewhere(u) {
+		return // the second: moved, and this is a new file at its old path
+	}
+	u.addHash(h)
 	s.Cache.Unsynced[id] = u
+}
+
+// elsewhere: a file that is not at u's path has one of its texts.
+func (s *Syncer) elsewhere(u UnsyncedNote) bool {
+	found := false
+	if len(u.Hashes) == 0 {
+		return false
+	}
+	s.walkFiles(func(p string, n *domain.Note) bool {
+		if slices.Contains(u.Hashes, BodyHash(n.Content)) {
+			own, _ := s.place(NoteEntry{Path: u.Path}, p)
+			found = !own
+		}
+		return !found
+	})
+	return found
 }
 
 // RefreshMarks is markHash for every unsynced note; without all, only for the
@@ -120,9 +144,19 @@ func (s *Syncer) RefreshMarks(all bool) {
 // moved file whose note went away before any sync noticed counts too, so the
 // server is asked about that note; dry skips it, because it writes. After an
 // error the file must wait.
+//
+// Known limit: only a whole text is recognized, one the mark has the hash of. A
+// file changed after it was moved, or moved and changed between two syncs, and
+// a part of the text in another file are new notes. Text without content (a
+// blank file, an empty canvas) says nothing and is never refused.
 func (s *Syncer) IsHiddenText(ctx context.Context, n *domain.Note, listed func(id string) bool, dry bool) (bool, error) {
 	if strings.TrimSpace(n.Content) == "" {
 		return false, nil
+	}
+	if filesystem.IsCanvas(n.Path) {
+		if c, err := canvas.Parse([]byte(n.Content)); err == nil && len(c.Nodes)+len(c.Edges) == 0 {
+			return false, nil
+		}
 	}
 	h := BodyHash(n.Content)
 	for id, u := range s.Cache.Unsynced {
@@ -148,7 +182,8 @@ func (s *Syncer) IsHiddenText(ctx context.Context, n *domain.Note, listed func(i
 		} else if there != nil {
 			continue
 		}
-		if _, how, _ := s.SettleMissing(ctx, id, ""); how == SettledUnsynced {
+		s.SettleMissing(ctx, id, "")
+		if s.isHidden(id) { // also when its base could not be deleted
 			return true, nil
 		}
 	}
@@ -213,6 +248,18 @@ func (s *Syncer) ReleaseAlias(id string) error {
 		delete(s.Cache.Aliases, id)
 		return nil
 	}
+	if s.Known(id) {
+		// A file that says id is that note's: no header is rewritten. Only the
+		// one at to's own path stays to's, hidden or not.
+		at := firstNonEmpty(s.Cache.Notes[to].Path, s.Cache.Unsynced[to].Path)
+		if p, n := s.fileOf(NoteEntry{Path: at}); n != nil && filesystem.HasHeaderID(n) && n.ID == id {
+			if own, _ := s.place(s.Cache.Notes[id], p); !own {
+				s.Alias(aliasAt(id, s.rel(p)), to)
+			}
+		}
+		delete(s.Cache.Aliases, id)
+		return nil
+	}
 	e := s.Cache.Notes[to]
 	p, n := s.fileOf(e)
 	if n == nil && p != "" {
@@ -232,7 +279,7 @@ func (s *Syncer) ReleaseAlias(id string) error {
 	case n == nil: // renamed since the last sync
 		var found []string
 		s.walkNotes(func(q string, n *domain.Note) bool {
-			if filesystem.HasHeaderID(n) && n.ID == id {
+			if filesystem.HasHeaderID(n) && n.ID == id && s.idOf(q, n) == to {
 				found = append(found, q)
 			}
 			return len(found) < 2
@@ -471,7 +518,7 @@ func (s *Syncer) idOf(absPath string, n *domain.Note) string {
 	if id == "" {
 		return ""
 	}
-	if a, ok := s.Cache.Aliases[aliasAt(id, s.rel(absPath))]; ok && filesystem.HasHeaderID(n) {
+	if a, ok := s.Cache.Aliases[aliasAt(id, s.rel(absPath))]; ok && filesystem.HasHeaderID(n) && s.aliasCounts(a, absPath, n) {
 		return a
 	}
 	if a, ok := s.Cache.Aliases[id]; ok && s.aliasCounts(a, absPath, n) {
@@ -485,10 +532,11 @@ func (s *Syncer) idOf(absPath string, n *domain.Note) string {
 
 // aliasCounts: the file at absPath, whose own id is another name for id, is
 // that note's file. The one at the note's path is. One elsewhere is only when
-// its header says so and the note's file is gone (a rename); else it is a note
-// of its own, whose text must never replace the other's. A note without a
-// cache entry (hidden, say) has no file to compare: its name keeps the text
-// from being sent.
+// its header says so, the note's file is gone and the text is still that
+// note's (a rename, sameNote); else it is a note of its own, whose text must
+// never replace the other's. A note without a cache entry (hidden, say) has
+// nothing to compare: its name keeps the text from being sent. One given back
+// and not synced since has no text either, and no base to send anything on.
 func (s *Syncer) aliasCounts(id, absPath string, n *domain.Note) bool {
 	e, known := s.Cache.Notes[id]
 	if !known {
@@ -498,7 +546,7 @@ func (s *Syncer) aliasCounts(id, absPath string, n *domain.Note) bool {
 	if own || filesystem.IsCanvas(absPath) || !filesystem.HasHeaderID(n) {
 		return own
 	}
-	return gone || !known
+	return !known || gone && (s.unsettled(id) || s.sameNote(id, e, n.Content))
 }
 
 // place compares the file at absPath with the one of a cache entry: own when
@@ -842,7 +890,9 @@ func (s *Syncer) Rekey(oldID, newID, absPath string) (*Conflict, error) {
 // server knows it by, in the header when possible. The old id stays another
 // name for it: an old copy (an open editor, git, a sync tool) may bring it back.
 func (s *Syncer) TakeID(absPath, localID, id string) {
-	if localID == id {
+	if localID == id { // its own id: no longer another name for a note
+		delete(s.Cache.Aliases, id)
+		delete(s.Cache.Aliases, aliasAt(id, s.rel(absPath)))
 		return
 	}
 	ok := false

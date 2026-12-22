@@ -123,6 +123,9 @@ func newEntry(rel, text string, n *domain.Note) NoteEntry {
 func (s *Syncer) Record(noteID, absPath string, snap *account.NoteSnapshot) error {
 	n, _ := filesystem.ReadNote(absPath)
 	s.setNote(noteID, newEntry(s.rel(absPath), snap.Text, n))
+	if n != nil && n.ID == noteID && filesystem.HasHeaderID(n) {
+		delete(s.Cache.Aliases, aliasAt(noteID, s.rel(absPath))) // of a file that was here before
+	}
 	if snap.State == "" {
 		return s.Bases.Delete(noteID)
 	}
