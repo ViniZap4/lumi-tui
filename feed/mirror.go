@@ -122,7 +122,12 @@ func (m *Mirror) ApplyNote(ctx context.Context, rn account.RemoteNote, st *Mirro
 	localPath, exists := m.index[rn.ID]
 	var local *domain.Note
 	if exists {
-		local, _ = filesystem.ReadNote(localPath)
+		if local, _ = filesystem.ReadNote(localPath); local == nil {
+			// renamed or removed since the index was made
+			if local = m.locate(rn.ID); local != nil {
+				localPath = local.Path
+			}
+		}
 		exists = local != nil
 	}
 	if exists && !m.IsClean(rn.ID, local) {
@@ -175,6 +180,20 @@ func (m *Mirror) ApplyNote(ctx context.Context, rn account.RemoteNote, st *Mirro
 	fmKnown := false
 	if !canvas {
 		fm, row, fmKnown = m.serverFrontmatter(ctx, rn)
+	}
+	if exists {
+		// the background pass may not write over a save made while the
+		// server answered
+		cur, changed := m.reread(rn.ID, local)
+		if changed {
+			if m.NoPush {
+				st.Dirty = append(st.Dirty, relOrSelf(m.Root, cur.Path))
+			}
+			return nil // the next push merges it from the base it still has
+		}
+		if exists = cur != nil; exists {
+			local, localPath = cur, cur.Path
+		}
 	}
 	wrote := true
 	if exists {

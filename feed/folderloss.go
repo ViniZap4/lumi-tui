@@ -405,6 +405,9 @@ func (s *Syncer) onGone(ctx context.Context, local *domain.Note, res PushResult,
 		}
 		return res, ErrNoteUnsynced
 	}
+	if cur, _ := s.reread(local.ID, local); cur != nil {
+		local = cur
+	}
 	cp, err := s.writeConflictCopyAs(local, " (conflito offline)")
 	if err != nil {
 		return res, err

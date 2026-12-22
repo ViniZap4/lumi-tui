@@ -267,21 +267,57 @@ func (s *Syncer) SyncNote(ctx context.Context, absPath string) (PushResult, erro
 	if local == nil {
 		return res, err
 	}
-	if !s.IsClean(local.ID, local) {
+	id := s.idOf(absPath, local)
+	if !s.IsClean(id, local) {
 		return res, nil // edited since Push looked; leave it pending
 	}
-	snap, err := s.fetch(ctx, local.ID)
+	snap, err := s.fetch(ctx, id)
 	if err != nil {
 		return res, err
 	}
-	if !sameBody(snap.Text, local.Content) {
-		local.Content = snap.Text
-		if err := filesystem.ReplaceBody(local); err != nil {
+	cur, changed := s.reread(id, local)
+	if cur == nil || changed {
+		return res, nil // gone, or an edit that waits for the next push
+	}
+	res.Path = s.rel(cur.Path)
+	if !sameBody(snap.Text, cur.Content) {
+		cur.Content = snap.Text
+		if err := filesystem.ReplaceBody(cur); err != nil {
 			return res, err
 		}
 		res.Outcome = PushPulled
 	}
-	return res, s.Record(local.ID, absPath, snap)
+	return res, s.Record(id, cur.Path, snap)
+}
+
+// reread is the note id as it is on disk now. Call it after the network
+// answered and right before writing: was, read before the request, may have
+// been saved, renamed or removed since. changed reports another body. A
+// renamed file is found by its id; nil means there is none.
+func (s *Syncer) reread(id string, was *domain.Note) (cur *domain.Note, changed bool) {
+	cur, _ = filesystem.ReadNote(was.Path)
+	if cur == nil || s.idOf(was.Path, cur) != id {
+		if cur = s.locate(id); cur == nil {
+			return nil, false
+		}
+	}
+	cur.ID = id
+	return cur, !sameBody(cur.Content, was.Content)
+}
+
+// locate finds the note id by reading the book folder.
+func (s *Syncer) locate(id string) *domain.Note {
+	if s.Root == "" {
+		return nil
+	}
+	m := &Mirror{Syncer: s}
+	m.buildIndex()
+	p, ok := m.index[id]
+	if !ok {
+		return nil
+	}
+	n, _ := filesystem.ReadNote(p)
+	return n
 }
 
 // sendText re-attaches the base's surrounding whitespace to the edited
@@ -336,13 +372,15 @@ func (s *Syncer) pushOn(ctx context.Context, local *domain.Note, base *Base, res
 
 // writeBack writes the merged server text into the note and records it
 // as the base. If the file changed while the push was in flight, that
-// newer local text is kept as a conflict copy first.
+// newer local text is kept as a conflict copy first. A renamed file is
+// written where it is now, a removed one does not come back.
 func (s *Syncer) writeBack(pushed *domain.Note, snap *account.NoteSnapshot, res PushResult) (PushResult, error) {
-	cur, _ := filesystem.ReadNote(pushed.Path)
+	cur, changed := s.reread(pushed.ID, pushed)
 	if cur == nil {
-		cur = pushed
+		return res, s.Record(pushed.ID, pushed.Path, snap)
 	}
-	if BodyHash(cur.Content) != BodyHash(pushed.Content) {
+	res.Path = s.rel(cur.Path)
+	if changed {
 		cp, err := s.writeConflictCopy(cur)
 		if err != nil {
 			return res, err
@@ -355,7 +393,7 @@ func (s *Syncer) writeBack(pushed *domain.Note, snap *account.NoteSnapshot, res 
 			return res, err
 		}
 	}
-	return res, s.Record(pushed.ID, pushed.Path, snap)
+	return res, s.Record(pushed.ID, cur.Path, snap)
 }
 
 // lineageConflict handles a base from an ended CRDT history: the local
@@ -381,19 +419,32 @@ func (s *Syncer) conflict(local *domain.Note, snap *account.NoteSnapshot, res Pu
 }
 
 // conflictAs is conflict with an explicit title suffix for the copy
-// ("" = the default "(conflito <date>)").
+// ("" = the default "(conflito <date>)"). The copy is made from the file as
+// it is now; when that is gone, from the unsent text read before.
 func (s *Syncer) conflictAs(local *domain.Note, snap *account.NoteSnapshot, res PushResult, suffix string) (PushResult, error) {
-	cp, err := s.writeConflictCopyAs(local, suffix)
+	cur, _ := s.reread(local.ID, local)
+	if cur != nil && sameBody(cur.Content, snap.Text) {
+		res.Lineage = false // it became the server's text meanwhile
+		return res, s.Record(local.ID, cur.Path, snap)
+	}
+	mine := cur
+	if mine == nil {
+		mine = local
+	}
+	cp, err := s.writeConflictCopyAs(mine, suffix)
 	if err != nil {
 		return res, err
 	}
 	res.Outcome, res.ConflictPath = PushConflict, s.rel(cp)
-	note := *local
-	note.Content = snap.Text
-	if err := filesystem.ReplaceBody(&note); err != nil {
+	if cur == nil {
+		return res, s.Record(local.ID, local.Path, snap)
+	}
+	res.Path = s.rel(cur.Path)
+	cur.Content = snap.Text
+	if err := filesystem.ReplaceBody(cur); err != nil {
 		return res, err
 	}
-	return res, s.Record(local.ID, local.Path, snap)
+	return res, s.Record(local.ID, cur.Path, snap)
 }
 
 // ConflictSuffix marks conflict copies: `<stem>.conflict-<ts>.md`.
