@@ -95,6 +95,8 @@ func main() {
 		case "book":
 			// SPEC-CORES-TIPOS §7.5: lumi book folder-style (primary form)
 			os.Exit(runBookCmd(os.Args[2:], os.Stdout, os.Stderr))
+		case "theme", "tema":
+			os.Exit(runThemeCmd(os.Args[2:], os.Stdout, os.Stderr))
 		case "folder":
 			// alias: lumi folder style
 			os.Exit(runFolderCmd(os.Args[2:], os.Stdout, os.Stderr))

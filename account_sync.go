@@ -14,6 +14,7 @@ import (
 	"github.com/vinizap/lumi/tui-client/account"
 	"github.com/vinizap/lumi/tui-client/books"
 	"github.com/vinizap/lumi/tui-client/feed"
+	"github.com/vinizap/lumi/tui-client/theme"
 	"github.com/vinizap/lumi/tui-client/ui"
 )
 
@@ -22,7 +23,8 @@ import (
 // changes within a second, answers the app's device-link requests with
 // this TUI's sessions, asks the app for a link for accounts the TUI has
 // no session for, and revokes tokens dropped because the app removed the
-// account or signed it out on this Mac.
+// account or signed it out on this Mac. The same one-second loop watches
+// the themes folder (SPEC-THEMES §8.3).
 type accountSync struct {
 	ch    *account.LinkChannel
 	mgr   *feed.Manager
@@ -88,8 +90,11 @@ func fileStamp(paths ...string) string {
 	return out
 }
 
+// syncEvery is how often the loop looks (tests shorten it).
+var syncEvery = time.Second
+
 func (s *accountSync) loop(ctx context.Context) {
-	t := time.NewTicker(time.Second)
+	t := time.NewTicker(syncEvery)
 	defer t.Stop()
 	s.tick(ctx)
 	for {
@@ -97,6 +102,10 @@ func (s *accountSync) loop(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
+			// first: the account tick can wait on the network
+			if theme.Refresh() {
+				s.notify(ui.ThemesChangedMsg{})
+			}
 			s.tick(ctx)
 		}
 	}

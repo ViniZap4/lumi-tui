@@ -290,13 +290,13 @@ func TestSettingsToggleCycleAndReset(t *testing.T) {
 
 	// themes apply as you move through them
 	m = focusKey(t, m, "dark_theme")
-	before := theme.Current.Name
+	before, was := theme.Current.ID, focused(m).Value
 	m = keys(t, m, "l")
-	if theme.Current.Name == before || !strings.Contains(savedConfig(t), "dark_theme: "+focused(m).Value) {
-		t.Fatalf("theme did not change live: %s → %s", before, theme.Current.Name)
+	if theme.Current.ID == before || !strings.Contains(savedConfig(t), "dark_theme: "+focused(m).Value) {
+		t.Fatalf("theme did not change live: %s → %s", before, theme.Current.ID)
 	}
 	m = keys(t, m, "u")
-	if focused(m).Value != "tokyo-night" || theme.Current.Name != before {
+	if focused(m).Value != was || theme.Current.ID != before {
 		t.Fatal("u goes back")
 	}
 

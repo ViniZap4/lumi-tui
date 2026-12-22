@@ -338,10 +338,16 @@ func (c *Config) saveStore(home string) error {
 	reg := settings.Default()
 	for _, b := range bindings {
 		cur := b.get(c)
+		_, present := f.Settings[b.id]
+		if !present && (b.id == "appearance.theme-dark" || b.id == "appearance.theme-light") {
+			// a theme is written even when it is the default, so that a
+			// later default never moves a choice (SPEC-THEMES §8.0)
+			f.Settings[b.id] = cur
+			continue
+		}
 		if c.store != nil && settings.Equal(cur, c.store.base[b.id]) {
 			continue // unchanged here: keep whatever is on disk (maybe from the Mac app)
 		}
-		_, present := f.Settings[b.id]
 		if !present && settings.Equal(cur, reg.ByID[b.id].Default) {
 			continue
 		}

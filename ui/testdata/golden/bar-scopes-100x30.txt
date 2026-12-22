@@ -9,7 +9,7 @@
        │ :       Livro  :livro  book vault                                                  │
        │ :       Nota  :nota  note notas                                                5   │
        │ :       Painéis  :paineis  panes layout janela                                     │
-       │ :       Tema  :tema  theme cor                                                12   │
+       │ :       Tema  :tema  theme cor                                                73   │
        │ :       Conta  :conta  account login                                               │
        │ :       Agenda  :agenda  calendario hoje daily                                     │
        │ :       Modelo  :modelo  template                                                  │

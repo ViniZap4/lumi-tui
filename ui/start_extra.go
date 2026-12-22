@@ -87,7 +87,7 @@ func (m Model) startChipHintLabel() string {
 		return strings.Repeat(" ", len(lab))
 	}
 	t := theme.Current
-	return lipgloss.NewStyle().Foreground(t.Background).Background(t.Warning).Reverse(mono).Bold(true).Render(lab)
+	return lipgloss.NewStyle().Foreground(t.On(t.Warning)).Background(t.Warning).Reverse(mono).Bold(true).Render(lab)
 }
 
 // startHintLabel is row (sec, i)'s label while hint mode is on ("" off).

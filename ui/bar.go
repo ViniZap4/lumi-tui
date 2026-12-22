@@ -287,6 +287,10 @@ func paletteCap(p barParse) int {
 		return 200
 	case bmText:
 		return barHitCap
+	case bmScope:
+		if p.scope == "tema" {
+			return 300 // the catalogue and 200 files: a list to browse
+		}
 	}
 	return 80
 }
@@ -489,7 +493,7 @@ func (m Model) scopeCount(s *barScopeDef) int {
 			return len(m.bookMgr.Registry())
 		}
 	case "themes":
-		return len(theme.AllThemeNames())
+		return len(theme.List())
 	}
 	return 0
 }
@@ -500,6 +504,9 @@ func (m Model) scopeResults(p barParse) []paletteEntry {
 	s := barScopeByID(p.scope)
 	if s == nil {
 		return nil
+	}
+	if s.items == "themes" {
+		return themeEntries(p.term) // no commands: only themes, in list order
 	}
 	cmds := m.commandEntries(s.cmds)
 	items := m.scopeItems(s)
@@ -547,10 +554,6 @@ func (m Model) scopeItems(s *barScopeDef) []paletteEntry {
 			for i, b := range m.bookMgr.Registry() {
 				out = append(out, paletteEntry{kind: palBook, label: b.Name, detail: i18n.T(i18n.PalTagBook), id: itoa(i)})
 			}
-		}
-	case "themes":
-		for _, n := range theme.AllThemeNames() {
-			out = append(out, paletteEntry{kind: palTheme, label: n, id: n})
 		}
 	case "settings":
 		out = append(out, m.paletteSettings...)
@@ -1156,13 +1159,18 @@ func (m Model) barOpenFolder(abs string) (tea.Model, tea.Cmd) {
 
 // barApplyTheme makes a theme the current one for its mode.
 func (m Model) barApplyTheme(name string) (tea.Model, tea.Cmd) {
-	key := "light_theme"
-	for _, n := range theme.DarkThemeNames() {
-		if n == name {
-			key = "dark_theme"
-		}
+	in, ok := theme.Find(name)
+	if !ok {
+		m.statusMsg = theme.MissingText(name)
+		return m, nil
+	}
+	key, label := "light_theme", i18n.SetLightTheme
+	if in.Dark {
+		key, label = "dark_theme", i18n.SetDarkTheme
 	}
 	cmd, err := m.applyConfigChange(key, name)
+	// said, because the other mode's theme changes nothing on the screen
+	m.statusMsg = i18n.T(label) + ": " + in.Name
 	if err != nil {
 		m.statusMsg = err.Error()
 	}

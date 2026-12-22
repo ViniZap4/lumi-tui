@@ -100,7 +100,7 @@ func renderSegs(segs []seg, w int, wash bool) string {
 		}
 		st := s.st
 		if wash {
-			st = st.Background(t.SelectedBg).Reverse(mono)
+			st = washed(st, t.SelectedBg)
 		}
 		b.WriteString(st.Render(txt))
 		used += runewidth.StringWidth(txt)
@@ -108,7 +108,7 @@ func renderSegs(segs []seg, w int, wash bool) string {
 	if used < w {
 		st := lipgloss.NewStyle()
 		if wash {
-			st = st.Background(t.SelectedBg).Reverse(mono)
+			st = washed(st, t.SelectedBg)
 		}
 		b.WriteString(st.Render(strings.Repeat(" ", w-used)))
 	}
@@ -443,7 +443,7 @@ func cardMarkFor(b *kanban.Board, cd kanban.Card) (string, lipgloss.Style, bool)
 // focus, look): moving the focus redraws two cards, not the board.
 func (m Model) cachedCardBlock(p *notePane, b *kanban.Board, cd kanban.Card, cw int, focused bool) []string {
 	bs := &p.bv
-	key := fmt.Sprintf("%s\x00%s%s%v%v%d%v%s%v%v", cd.Text, cd.Status, cd.Modifier, cd.Done, b.ShowCheckboxes, cw, focused, theme.Current.Name, mono, asciiOnly())
+	key := fmt.Sprintf("%s\x00%s%s%v%v%d%v%s%v%v", cd.Text, cd.Status, cd.Modifier, cd.Done, b.ShowCheckboxes, cw, focused, theme.Current.Key(), mono, asciiOnly())
 	if l, ok := bs.blocks[key]; ok {
 		return l
 	}

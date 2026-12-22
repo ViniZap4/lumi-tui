@@ -115,11 +115,11 @@ func (m Model) renderSettingsSections(w, h int) string {
 			line := padRight("▌ "+label, w-1)
 			st := lipgloss.NewStyle().Bold(true).Foreground(t.Primary)
 			if m.set.secFocus {
-				st = st.Background(t.SelectedBg).Reverse(mono)
+				st = st.Foreground(onSelected(t.Primary)).Background(t.SelectedBg).Reverse(mono)
 			}
 			lines = append(lines, st.Render(line)+" ")
 		case m.set.filter != "" && !hits[id]:
-			lines = append(lines, lipgloss.NewStyle().Foreground(t.Separator).Faint(mono).Render(padRight("  "+label, w)))
+			lines = append(lines, lipgloss.NewStyle().Foreground(t.Ink4).Faint(mono).Render(padRight("  "+label, w)))
 		default:
 			lines = append(lines, lipgloss.NewStyle().Foreground(t.Text).Render(padRight("  "+label, w)))
 		}
@@ -308,7 +308,8 @@ func (m Model) renderSettingRow(it ConfigItem, focused bool, labelW, w int) stri
 	}
 	if focused {
 		sel := lipgloss.NewStyle().Background(t.SelectedBg).Reverse(mono)
-		return sel.Foreground(t.Accent).Bold(true).Render("▸"+dot+label+pad) +
+		valStyle = washed(valStyle, t.SelectedBg)
+		return sel.Foreground(onSelected(t.Accent)).Bold(true).Render("▸"+dot+label+pad) +
 			sel.Render("  ") + sel.Inherit(valStyle).Bold(true).Render(val) + badgeS
 	}
 	lab := m.highlightMatch(label, lipgloss.NewStyle().Foreground(t.Text))
@@ -375,6 +376,9 @@ func (m Model) renderSettingDetail(w int) []string {
 	if ok {
 		it = m.configItems[m.configCursor]
 	}
+	if it.Key == "dark_theme" || it.Key == "light_theme" {
+		it.Desc = themeRowDesc(it.Value, it.Key == "dark_theme")
+	}
 	if it.Desc != it.Help {
 		desc := wrapWords(it.Desc, w)
 		if len(desc) > 2 {
@@ -426,7 +430,7 @@ func (m Model) renderSettingDetail(w int) []string {
 	case m.set.flashErr:
 		msg = lipgloss.NewStyle().Foreground(t.Error).Render(truncate("✗ "+m.set.flash, w))
 	case m.set.flash != "":
-		msg = lipgloss.NewStyle().Foreground(t.Secondary).Render(truncate("✓ "+m.set.flash, w))
+		msg = lipgloss.NewStyle().Foreground(t.Success).Render(truncate("✓ "+m.set.flash, w))
 	}
 	if msg != "" {
 		out = append(out, msg)

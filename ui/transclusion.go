@@ -354,7 +354,7 @@ func (m Model) renderNoteBody(body, path string, width int) []string {
 		return strings.Split(m.prose.render(body, width), "\n")
 	}
 	h := fnv.New64a()
-	fmt.Fprintf(h, "%s\x00%s\x00%d\x00%s", theme.Current.Name, path, width, body)
+	fmt.Fprintf(h, "%s\x00%s\x00%d\x00%s", theme.Current.Key(), path, width, body)
 	key := h.Sum64()
 	c := m.trans
 	if c != nil {

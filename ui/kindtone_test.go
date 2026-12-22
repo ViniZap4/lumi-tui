@@ -12,17 +12,18 @@ import (
 	"github.com/vinizap/lumi/tui-client/theme"
 )
 
-// C3 (SPEC-CORES-TIPOS §12): `success` is the theme's own slot, never the
-// primary, in every built-in theme; -strong and palette tones resolve.
-func TestSuccessToneIsNotPrimary(t *testing.T) {
+// C3 (SPEC-CORES-TIPOS §12): `success` follows the theme in every built-in
+// (some lamps are green too, so it may equal the primary); -strong is a
+// colour of its own and the palette tones resolve.
+func TestSuccessToneFollowsTheTheme(t *testing.T) {
 	defer theme.Resolve("dark", "tokyo-night", "catppuccin-latte")
-	for _, name := range theme.AllThemeNames() {
-		theme.Resolve("dark", name, name)
-		if theme.Current.Success == "" || theme.Tone("success") == theme.Current.Primary {
-			t.Errorf("%s: success = %q, primary %q", name, theme.Tone("success"), theme.Current.Primary)
+	for _, in := range theme.List() {
+		theme.Resolve("dark", in.ID, in.ID)
+		if theme.Current.ID != in.ID || theme.Current.Success == "" || theme.Tone("success") == "" {
+			t.Errorf("%s: drew %s, success = %q", in.ID, theme.Current.ID, theme.Current.Success)
 		}
-		if theme.Tone("danger-strong") != theme.Current.Error || theme.Tone("3") != theme.Current.LogoColors[2] {
-			t.Errorf("%s: danger-strong / palette 3 do not resolve", name)
+		if s := theme.Tone("danger-strong"); s == "" || s == theme.Tone("danger") || theme.Tone("3") == "" {
+			t.Errorf("%s: danger-strong %q / danger %q / palette 3 %q", in.ID, s, theme.Tone("danger"), theme.Tone("3"))
 		}
 	}
 }

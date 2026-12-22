@@ -94,7 +94,7 @@ func (m Model) renderContentLine(line string, baseStyle lipgloss.Style, inlineCl
 		if isCursorLine {
 			return lipgloss.NewStyle().
 				Background(primaryColor).Reverse(mono).
-				Foreground(theme.Current.Background).
+				Foreground(theme.Current.On(primaryColor)).
 				Render(" ")
 		}
 		return ""
@@ -144,7 +144,7 @@ func (m Model) renderContentLine(line string, baseStyle lipgloss.Style, inlineCl
 
 	cursorStyle := lipgloss.NewStyle().
 		Background(primaryColor).Reverse(mono).
-		Foreground(theme.Current.Background)
+		Foreground(theme.Current.On(primaryColor))
 
 	// zone: 0=normal  1=selected  2=cursor
 	type seg struct {
@@ -195,10 +195,10 @@ func (m Model) renderContentLine(line string, baseStyle lipgloss.Style, inlineCl
 		case 2:
 			result.WriteString(cursorStyle.Render(sg.text))
 		case 1:
-			result.WriteString(st.Background(selBg).Reverse(mono).Render(sg.text))
+			result.WriteString(washed(st, selBg).Render(sg.text))
 		default:
 			if focusCheckbox && isCheckboxCls {
-				st = st.Background(theme.Current.SelectedBg).Reverse(mono)
+				st = washed(st, theme.Current.SelectedBg)
 			}
 			result.WriteString(st.Render(sg.text))
 		}

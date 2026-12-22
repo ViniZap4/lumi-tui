@@ -75,7 +75,7 @@ const p2Narrow = 100
 func (m Model) renderP2Bar(v *p2View, shown []p2Row, w int) string {
 	t := theme.Current
 	dim := lipgloss.NewStyle().Foreground(t.TextDim)
-	on := lipgloss.NewStyle().Foreground(t.Background).Background(accentColor).Reverse(mono).Bold(true)
+	on := lipgloss.NewStyle().Foreground(t.On(accentColor)).Background(accentColor).Reverse(mono).Bold(true)
 	name := v.title
 	if v.overview {
 		name = i18n.T(i18n.PnavViewOverview)
@@ -296,7 +296,7 @@ func (m Model) renderP2Rows(v *p2View, w, h int) []string {
 			}
 			if ln.gkey != "" && ln.gkey == v.focus {
 				cursorLine = len(out)
-				out = append(out, lipgloss.NewStyle().Foreground(t.Background).Background(accentColor).Reverse(mono).Bold(true).Render(padRight(" > "+truncate(head, w-4), w-1)))
+				out = append(out, lipgloss.NewStyle().Foreground(t.On(accentColor)).Background(accentColor).Reverse(mono).Bold(true).Render(padRight(" > "+truncate(head, w-4), w-1)))
 				continue
 			}
 			out = append(out, lipgloss.NewStyle().Foreground(t.Secondary).Bold(true).Render(" "+truncate(head, w-2)))
@@ -321,9 +321,9 @@ func (m Model) renderP2Rows(v *p2View, w, h int) []string {
 		switch {
 		case isCur:
 			cursorLine = len(out)
-			line = lipgloss.NewStyle().Foreground(t.Background).Background(accentColor).Reverse(mono).Bold(true).Render(padRight(" > "+text, w-1))
+			line = lipgloss.NewStyle().Foreground(t.On(accentColor)).Background(accentColor).Reverse(mono).Bold(true).Render(padRight(" > "+text, w-1))
 			if tag != "" {
-				line = " " + tag + lipgloss.NewStyle().Foreground(t.Background).Background(accentColor).Reverse(mono).Bold(true).Render(padRight(text, w-4))
+				line = " " + tag + lipgloss.NewStyle().Foreground(t.On(accentColor)).Background(accentColor).Reverse(mono).Bold(true).Render(padRight(text, w-4))
 			}
 		case v.visual && sel[r.Path]:
 			line = lipgloss.NewStyle().Background(t.SelectedBg).Reverse(mono).Foreground(t.Text).Render(padRight(line, w-1))
@@ -453,7 +453,7 @@ func (v *p2View) renderFlowColumn(c p2Col, focused bool, fstop, abs, cw, h int, 
 		if len(st.rows) == 0 {
 			s := padRight("  "+i18n.T(i18n.QvEmptyStage), cw)
 			if focused && fstop == stop {
-				s = lipgloss.NewStyle().Foreground(t.Background).Background(accentColor).Reverse(mono).Bold(true).Render(s)
+				s = lipgloss.NewStyle().Foreground(t.On(accentColor)).Background(accentColor).Reverse(mono).Bold(true).Render(s)
 			} else {
 				s = dim.Render(s)
 			}
@@ -564,7 +564,7 @@ func (v *p2View) cardLines(r p2Row, idx, cw int) []string {
 	}
 	switch {
 	case r.Path == v.focus && v.slot == "":
-		st := lipgloss.NewStyle().Foreground(t.Background).Background(accentColor).Reverse(mono).Bold(true)
+		st := lipgloss.NewStyle().Foreground(t.On(accentColor)).Background(accentColor).Reverse(mono).Bold(true)
 		s1, s2 = st.Render(s1), st.Render(s2)
 		if s3 != "" {
 			s3 = st.Render(s3)
@@ -661,7 +661,7 @@ func (m Model) renderP2Roadmap(v *p2View, w, h int) []string {
 		line := " " + padRight(truncate(mark+" "+it.title, labelW), labelW) + " " + string(bar)
 		if i == v.rcur {
 			cursor = len(out)
-			line = lipgloss.NewStyle().Foreground(t.Background).Background(accentColor).Reverse(mono).Bold(true).Render(padRight(line, w-1))
+			line = lipgloss.NewStyle().Foreground(t.On(accentColor)).Background(accentColor).Reverse(mono).Bold(true).Render(padRight(line, w-1))
 		}
 		out = append(out, line)
 	}

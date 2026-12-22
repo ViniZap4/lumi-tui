@@ -1,0 +1,30 @@
+ ◫ 003  this device ▫
+ ≡ notes                                                                                       lumi
+
+       ╭────────────────────────────────────────────────────────────────────────────────────╮
+       │ ›  :tema  ▏                                                                        │
+       │ ────────────────────────────────────────────────────────────────────────────────   │
+       │ theme  Pitanga                                                Your themes · dark   │
+       │ theme  Lumi Night                                             Lumi lights · dark   │
+       │ theme  Lumi Day                                              Lumi lights · light   │
+       │ theme  Oil Lamp                                               Lumi lights · dark   │
+       │ theme  Late Afternoon                                        Lumi lights · light   │
+       │ theme  Firefly                                                Lumi lights · dark   │
+       │ theme  Clearing                                              Lumi lights · light   │
+       │ theme  Dusk                                                   Lumi lights · dark   │
+       │ theme  Daybreak                                              Lumi lights · light   │
+       │ theme  Lighthouse                                             Lumi lights · dark   │
+       │ theme  Sea Breeze                                            Lumi lights · light   │
+       │ theme  Moonlight                                              Lumi lights · dark   │
+       │ theme  Mist                                                  Lumi lights · light   │
+       │ theme  Ultraviolet                                            Lumi lights · dark   │
+       │ ────────────────────────────────────────────────────────────────────────────────   │
+       │ ↵ run   ⌫ back to scopes                                                74 of 74   │
+       ╰────────────────────────────────────────────────────────────────────────────────────╯
+
+
+
+
+
+ ↑ ↓ ⌃n ⌃p select   ⏎ run   Esc close   : / " scopes / paths / text   Tab complete   ⌫ leave scope
+ PALETTE                                                                                      local

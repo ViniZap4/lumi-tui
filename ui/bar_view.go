@@ -131,7 +131,7 @@ func (m Model) barInputLine(p barParse) string {
 	t := theme.Current
 	line := lipgloss.NewStyle().Foreground(t.Primary).Bold(true).Render("› ")
 	if c := m.barChipText(); c != "" {
-		line += lipgloss.NewStyle().Foreground(t.Background).Background(t.Accent).Reverse(mono).Bold(true).Render(" "+c+" ") + " "
+		line += lipgloss.NewStyle().Foreground(t.On(t.Accent)).Background(t.Accent).Reverse(mono).Bold(true).Render(" "+c+" ") + " "
 	}
 	return line + lipgloss.NewStyle().Foreground(t.Text).Render(m.paletteQuery) + lipgloss.NewStyle().Foreground(t.Accent).Render("▏")
 }

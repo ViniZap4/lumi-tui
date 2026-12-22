@@ -33,6 +33,7 @@ var (
 	// with a tiny bit of primary gives a subtle tint that reads as
 	// "code" without dominating the page.
 	codeBlockBg lipgloss.Color
+	barCursorBg lipgloss.Color // the character under a bar cursor (blended)
 
 	// Borders
 	ActiveBorder   = lipgloss.RoundedBorder()
@@ -119,15 +120,26 @@ func keepAttributesWithoutColour() {
 	}
 }
 
-// monochrome is t with every colour unset (the terminal's own).
-func monochrome(t theme.Theme) theme.Theme {
-	for _, c := range []*lipgloss.Color{&t.Primary, &t.Secondary, &t.Accent, &t.Muted, &t.Background, &t.SelectedBg,
-		&t.OverlayBg, &t.Text, &t.TextDim, &t.Border, &t.Separator, &t.Error, &t.Warning, &t.Info, &t.Success} {
-		*c = ""
+// onSelected is a theme colour as text on the selected background. On 16
+// colours that is grey, where the terminal's dark hues and the quiet grey itself
+// do not read: a dark theme takes the bright ones.
+func onSelected(c lipgloss.Color) lipgloss.Color {
+	if theme.Current.IsDark && !mono && colorProfile() == termenv.ANSI {
+		if c == "8" {
+			return "15"
+		}
+		return theme.Bright(c)
 	}
-	t.LogoColors = [6]lipgloss.Color{}
-	t.FillBackground = false
-	return t
+	return c
+}
+
+// washed is st on a selection background (reverse video under NO_COLOR),
+// its own colour kept readable there.
+func washed(st lipgloss.Style, bg lipgloss.Color) lipgloss.Style {
+	if c, ok := st.GetForeground().(lipgloss.Color); ok {
+		st = st.Foreground(onSelected(c))
+	}
+	return st.Background(bg).Reverse(mono)
 }
 
 // ApplyTheme rebuilds all package-level style vars from theme.Current.
@@ -141,8 +153,15 @@ func ApplyTheme() {
 		paintBg = theme.Current.FillBackground
 	}
 	mono = noColorEnv()
+	// the tints are mixed from the theme's own colours, whatever the
+	// terminal then makes of them
+	full := theme.Current
+	if colorProfile() == termenv.ANSI && !mono {
+		theme.Current = theme.Current.ANSI16()
+	}
 	if mono {
-		theme.Current = monochrome(theme.Current)
+		full = theme.Theme{}
+		theme.Current = theme.Current.Monochrome()
 		paintBg = false
 	}
 	surfaceBg, overlaySurface = lipgloss.NoColor{}, lipgloss.NoColor{}
@@ -163,13 +182,18 @@ func ApplyTheme() {
 	selectedBg = t.SelectedBg
 
 	// Compute highlight backgrounds by blending theme colors.
-	visualSelBg = blendHex(t.Background, t.Primary, 0.28)
-	yankFlashBg = blendHex(t.Background, t.Warning, 0.35)
+	visualSelBg = blendHex(full.Background, full.Primary, 0.28)
+	yankFlashBg = blendHex(full.Background, full.Warning, 0.35)
 	// Code-block tint: very subtle (12%) so the band reads as "this
 	// is code" without becoming the dominant visual feature of the
 	// note. Compare to visualSelBg's 28% — selection wants to grab
 	// the eye, code-block backgrounds want to fade.
-	codeBlockBg = blendHex(t.Background, t.Primary, 0.12)
+	codeBlockBg = blendHex(full.Background, full.Primary, 0.12)
+	barCursorBg = blendHex(full.Accent, full.Background, 0.55)
+	if colorProfile() == termenv.ANSI && !mono {
+		// 16 colours have no tints: the mixes land on black or on a hue
+		visualSelBg, yankFlashBg, barCursorBg, codeBlockBg = t.SelectedBg, t.SelectedBg, t.SelectedBg, ""
+	}
 
 	ActivePanelStyle = lipgloss.NewStyle().
 		Border(ActiveBorder).
@@ -194,7 +218,7 @@ func ApplyTheme() {
 	// the warm side of the palette). Matches yazi / lazygit / ranger
 	// convention.
 	SelectedItemStyle = lipgloss.NewStyle().
-		Foreground(t.Background).
+		Foreground(t.On(accentColor)).
 		Background(accentColor).
 		Reverse(mono).
 		Bold(true).
@@ -235,25 +259,25 @@ func ApplyTheme() {
 
 	StatusBarStyle = lipgloss.NewStyle().
 		Background(t.SelectedBg).
-		Foreground(t.Primary).
+		Foreground(onSelected(t.Primary)).
 		Bold(true).
 		Padding(0, 1)
 
 	ToastSuccessStyle = lipgloss.NewStyle().
 		Background(t.SelectedBg).
-		Foreground(t.Primary).
+		Foreground(onSelected(t.Success)).
 		Bold(true).
 		Padding(0, 2)
 
 	ToastErrorStyle = lipgloss.NewStyle().
 		Background(t.SelectedBg).
-		Foreground(t.Error).
+		Foreground(onSelected(t.Error)).
 		Bold(true).
 		Padding(0, 2)
 
 	ToastInfoStyle = lipgloss.NewStyle().
 		Background(t.SelectedBg).
-		Foreground(t.Info).
+		Foreground(onSelected(t.Info)).
 		Bold(true).
 		Padding(0, 2)
 }

@@ -448,14 +448,14 @@ func (m Model) renderEditor(p *notePane, w, h int, focused bool) []string {
 			}
 			for _, mt := range matches {
 				if c >= mt[0] && c < mt[1] {
-					st = st.Background(t.Warning).Reverse(mono).Foreground(t.Background)
+					st = st.Background(t.Warning).Reverse(mono).Foreground(t.On(t.Warning))
 				}
 			}
 			if flOK && !atEnd && inSel(c, flS, flE, flMode, false) {
-				st = st.Background(yankFlashBg).Reverse(mono)
+				st = washed(st, yankFlashBg)
 			}
 			if selOK && (!atEnd || (len(line) == 0 && selMode != vim.ModeVisualBlock)) && inSel(c, selS, selE, selMode, toEOL) {
-				st = st.Background(selBg).Reverse(mono)
+				st = washed(st, selBg)
 				if atEnd {
 					ch = " "
 				}
@@ -471,7 +471,7 @@ func (m Model) renderEditor(p *notePane, w, h int, focused bool) []string {
 						ch = "▏"
 						st = lipgloss.NewStyle().Foreground(t.Accent).Bold(true)
 					} else {
-						st = st.Background(blendHex(t.Accent, t.Background, 0.55)).Foreground(t.Text)
+						st = st.Background(barCursorBg).Foreground(t.Text)
 					}
 				case shape == vim.ShapeUnderline:
 					if atEnd || ch == "" {
@@ -482,7 +482,7 @@ func (m Model) renderEditor(p *notePane, w, h int, focused bool) []string {
 					if atEnd || ch == "" {
 						ch = " "
 					}
-					st = lipgloss.NewStyle().Background(primaryColor).Reverse(mono).Foreground(t.Background)
+					st = lipgloss.NewStyle().Background(primaryColor).Reverse(mono).Foreground(t.On(primaryColor))
 				}
 			}
 			if atEnd && ch == "" {

@@ -60,8 +60,8 @@ var (
 
 func (m Model) buildConfigItems(cfg *config.Config) []ConfigItem {
 	d := config.Defaults()
-	darkNames := theme.ThemeNamesForMode("dark")
-	lightNames := theme.ThemeNamesForMode("light")
+	darkIDs, darkLabels := themeOptions(true, cfg.DarkTheme, d.DarkTheme)
+	lightIDs, lightLabels := themeOptions(false, cfg.LightTheme, d.LightTheme)
 
 	editorFull := cfg.Editor
 	if len(cfg.EditorArgs) > 0 {
@@ -108,11 +108,11 @@ func (m Model) buildConfigItems(cfg *config.Config) []ConfigItem {
 			Desc:     i18n.T(i18n.SetThemeDesc),
 			Keywords: "theme mode dark light auto escuro claro"},
 		{Section: "aparencia", Kind: ConfigCycle, Key: "dark_theme", Label: i18n.T(i18n.SetDarkTheme),
-			Value: cfg.DarkTheme, Default: d.DarkTheme, Options: darkNames,
+			Value: cfg.DarkTheme, Default: d.DarkTheme, Options: darkIDs, Labels: darkLabels,
 			Desc:     i18n.T(i18n.SetDarkThemeDesc),
 			Keywords: "theme dark palette tokyo catppuccin dracula nord"},
 		{Section: "aparencia", Kind: ConfigCycle, Key: "light_theme", Label: i18n.T(i18n.SetLightTheme),
-			Value: cfg.LightTheme, Default: d.LightTheme, Options: lightNames,
+			Value: cfg.LightTheme, Default: d.LightTheme, Options: lightIDs, Labels: lightLabels,
 			Desc:     i18n.T(i18n.SetLightThemeDesc),
 			Keywords: "theme light palette latte"},
 		{Section: "aparencia", Kind: ConfigCycle, Key: "background", Label: i18n.T(i18n.SetBackground),
@@ -231,6 +231,8 @@ func (m Model) buildConfigItems(cfg *config.Config) []ConfigItem {
 			Desc: i18n.T(i18n.SetVersionDesc), Keywords: "version about"},
 		ConfigItem{Section: "sobre", Kind: ConfigInfo, Key: "license", Label: i18n.T(i18n.SetLicense), Value: "AGPL-3.0",
 			Desc: i18n.T(i18n.SetLicenseDesc), Keywords: "license licenca agpl gpl open source"},
+		ConfigItem{Section: "sobre", Kind: ConfigInfo, Key: "theme_credits", Label: i18n.T(i18n.SetThemeCredits), Value: "lumi theme credits",
+			Desc: i18n.T(i18n.SetThemeCreditsDesc), Keywords: "credits creditos theme temas licenses mit apache"},
 		ConfigItem{Section: "sobre", Kind: ConfigInfo, Key: "colors", Label: i18n.T(i18n.SetColors), Value: colorProfileName(),
 			Desc: i18n.T(i18n.SetColorsDesc), Keywords: "color colour truecolor 256 no_color"},
 		ConfigItem{Section: "sobre", Kind: ConfigAction, Key: "open_editor", Label: i18n.T(i18n.SetConfigFile),

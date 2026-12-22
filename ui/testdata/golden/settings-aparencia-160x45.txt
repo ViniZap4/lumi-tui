@@ -5,9 +5,9 @@
 ▌ Aparência               │
   Editor                  │   Modo do tema                automático  padrão
   Teclado                 │     Escuro, claro ou automático.
-  Livros                  │ ▸ Tema escuro                 ‹ tokyo-night ›  padrão
+  Livros                  │ ▸ Tema escuro                 ‹ Tokyo Night ›  padrão
   Contas e servidores     │     Tema usado no modo escuro.
-  IA                      │   Tema claro                  tokyo-day  padrão
+  IA                      │   Tema claro                  Tokyo Day  padrão
   Sincronização           │     Tema usado no modo claro.
   Sobre                   │   Fundo                       automático  padrão
                           │     Preenche ou não o fundo do terminal.
@@ -37,8 +37,8 @@
                           │     Frase, parágrafo ou linha acesa.
                           │
                           │ ────────────────────────────────────────────────────────────────────────────────────────────────
-                          │ Usado no modo escuro. A tela muda enquanto você passa pelos temas; cada um fica salvo.
-                          │ padrão: tokyo-night
+                          │ Clássicos · 40 de 41. Espaço Espaço :tema lista e filtra todos.
+                          │ padrão: Tokyo Night
                           │
                           │
  l alterar   u desfazer   R padrão   / buscar   Tab escopo   j k mover   h seção   Esc fechar

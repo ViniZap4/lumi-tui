@@ -1,0 +1,30 @@
+ ◫ 003  este aparelho ▫
+ ≡ notas                                                                                       lumi
+
+       ╭────────────────────────────────────────────────────────────────────────────────────╮
+       │ ›  :tema  ▏                                                                        │
+       │ ────────────────────────────────────────────────────────────────────────────────   │
+       │ tema   Pitanga                                               Seus temas · escuro   │
+       │ tema   Lumi Noite                                         Luzes do lumi · escuro   │
+       │ tema   Lumi Dia                                            Luzes do lumi · claro   │
+       │ tema   Lamparina                                          Luzes do lumi · escuro   │
+       │ tema   Fim de Tarde                                        Luzes do lumi · claro   │
+       │ tema   Vaga-lume                                          Luzes do lumi · escuro   │
+       │ tema   Clareira                                            Luzes do lumi · claro   │
+       │ tema   Crepúsculo                                         Luzes do lumi · escuro   │
+       │ tema   Alvorada                                            Luzes do lumi · claro   │
+       │ tema   Farol                                              Luzes do lumi · escuro   │
+       │ tema   Maresia                                             Luzes do lumi · claro   │
+       │ tema   Luar                                               Luzes do lumi · escuro   │
+       │ tema   Neblina                                             Luzes do lumi · claro   │
+       │ tema   Ultravioleta                                       Luzes do lumi · escuro   │
+       │ ────────────────────────────────────────────────────────────────────────────────   │
+       │ ↵ executar   ⌫ voltar aos escopos                                       74 de 74   │
+       ╰────────────────────────────────────────────────────────────────────────────────────╯
+
+
+
+
+
+ ↑ ↓ ⌃n ⌃p selecionar   ⏎ executar   Esc fechar   : / " escopos / caminhos / texto   …
+ PALETA                                                                                       local

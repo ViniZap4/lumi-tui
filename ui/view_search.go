@@ -67,7 +67,7 @@ func (m Model) renderWithSearchModal(base string) string {
 
 			if i == m.searchCursor {
 				line := lipgloss.NewStyle().
-					Foreground(theme.Current.Background).
+					Foreground(theme.Current.On(accentColor)).
 					Background(accentColor).Reverse(mono).
 					Bold(true).
 					Width(leftWidth).

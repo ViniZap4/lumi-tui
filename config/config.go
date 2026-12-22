@@ -155,8 +155,8 @@ func Defaults() *Config {
 		Editor:          "nvim",
 		EditorArgs:      []string{},
 		ThemeMode:       "dark",
-		DarkTheme:       "tokyo-night",
-		LightTheme:      "catppuccin-latte",
+		DarkTheme:       "lumi-noite", // the registry's default wins (below)
+		LightTheme:      "lumi-dia",
 		Background:      BackgroundAuto,
 		ShowLineNumbers: false,
 		CursorStyle:     "block",

@@ -271,7 +271,7 @@ func (m Model) renderParentCol(width, height int) string {
 			style = style.Bold(true).Foreground(accentColor)
 		}
 		if focused && i == sel {
-			style = lipgloss.NewStyle().Foreground(theme.Current.Background).Background(accentColor).Reverse(mono).Bold(true).Width(innerWidth + 1)
+			style = lipgloss.NewStyle().Foreground(theme.Current.On(accentColor)).Background(accentColor).Reverse(mono).Bold(true).Width(innerWidth + 1)
 		}
 		s.WriteString(style.Render(line))
 		s.WriteByte('\n')
@@ -430,7 +430,7 @@ func (m Model) renderCenterRow(item Item, innerWidth int, selected, dup bool) st
 		// unreadable on catppuccin / tokyo-night where the two sit
 		// in the same palette region. See styles.go comment.
 		return lipgloss.NewStyle().
-			Foreground(theme.Current.Background).
+			Foreground(theme.Current.On(accentColor)).
 			Background(accentColor).Reverse(mono).
 			Bold(true).
 			Width(innerWidth + 1).

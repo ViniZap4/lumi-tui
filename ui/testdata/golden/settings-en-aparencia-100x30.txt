@@ -5,9 +5,9 @@
 ▌ Appearance          │
   Editor              │ ▸ Theme mode               ‹ automatic ›  default
   Keyboard            │     Dark, light or automatic.
-  Books               │   Dark theme               tokyo-night  default
+  Books               │   Dark theme               Tokyo Night  default
   Accounts & servers  │     Theme used in dark mode.
-  AI                  │   Light theme              tokyo-day  default
+  AI                  │   Light theme              Tokyo Day  default
   Sync                │     Theme used in light mode.
   About               │   Background               automatic  default
                       │     Whether to fill the terminal background.

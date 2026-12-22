@@ -163,7 +163,7 @@ func (m Model) navCenterCol(width, height int) string {
 
 		if i == m.navCursor {
 			line := lipgloss.NewStyle().
-				Foreground(theme.Current.Background).
+				Foreground(theme.Current.On(accentColor)).
 				Background(accentColor).Reverse(mono).
 				Bold(true).
 				Width(width - 1).

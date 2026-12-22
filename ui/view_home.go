@@ -23,9 +23,9 @@ var notesButtonWidth = lipgloss.Width(notesButton())
 // renderNotesButton paints the button; lit while the overlay is open.
 func (m Model) renderNotesButton() string {
 	t := theme.Current
-	st := lipgloss.NewStyle().Foreground(t.Primary).Background(t.SelectedBg).Reverse(mono).Bold(true)
+	st := lipgloss.NewStyle().Foreground(onSelected(t.Primary)).Background(t.SelectedBg).Reverse(mono).Bold(true)
 	if m.floatExp {
-		st = st.Foreground(t.Background).Background(t.Accent).Reverse(mono)
+		st = st.Foreground(t.On(t.Accent)).Background(t.Accent).Reverse(mono)
 	}
 	return st.Render(notesButton())
 }

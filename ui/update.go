@@ -290,6 +290,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case signOutDoneMsg:
 		return m, nil
 
+	case ThemesChangedMsg:
+		return m.onThemesChanged()
+
 	case AccountsChangedMsg:
 		return m.onAccountsChanged(msg)
 

@@ -105,7 +105,15 @@ Built with [Go](https://golang.org) and [Bubbletea](https://github.com/charmbrac
   read and edit books from the shell or an agent (`lumi-cli/1`: `--json`,
   stable exit codes, `lumi undo`); boards and task toggles in the TUI use
   the same canonical `lumi-ops/1` planners as every other client
-- Inline images in the reader (timg/chafa/viu), wiki-links, 12 themes
+- Inline images in the reader (timg/chafa/viu), wiki-links
+- 73 themes in four families (`Space Space` `:tema` lists and filters them),
+  the same as every other lumi app: `theme/catalog_gen.go` is generated from
+  the umbrella's `spec/themes/catalog.json` (`go generate ./theme`), never
+  edited by hand
+- Your own themes in `~/.config/lumi/themes/*.yaml` (three colours are
+  enough; saving the file repaints within a second). `lumi theme
+  list|check|export|credits`; older terminal files keep working and look the
+  same. Format: `docs/SPEC-THEMES.md` in the umbrella
 - Portuguese (Brazil) and English: Settings → Geral → "Idioma / Language"
   (Automático follows `LANG`: pt-BR when it starts with `pt`, else
   English), `language: auto|pt-BR|en` in `~/.config/lumi/config.yaml`,

@@ -403,7 +403,7 @@ func sheetHeight(h int) int {
 
 // rowCursor marks the cursor's row across w cells.
 func rowCursor(s string, w int) string {
-	return lipgloss.NewStyle().Foreground(theme.Current.Background).Background(accentColor).Reverse(mono).Bold(true).
+	return lipgloss.NewStyle().Foreground(theme.Current.On(accentColor)).Background(accentColor).Reverse(mono).Bold(true).
 		Render(padRight(truncateToVisualWidth(stripAnsi(s), w), w))
 }
 

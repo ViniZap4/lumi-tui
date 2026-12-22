@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/vinizap/lumi/tui-client/settings"
 )
 
 func cfgDir(t *testing.T) string {
@@ -111,6 +113,49 @@ func TestNoFilesCreatedByPlainLoad(t *testing.T) {
 	Load()
 	if _, err := os.Stat(filepath.Join(d, "settings.yaml")); err == nil {
 		t.Error("settings.yaml created without any config")
+	}
+}
+
+// A theme is written even when it equals the default (SPEC-THEMES §8.0),
+// so a later default never moves a choice; the other rows are not.
+func TestThemeChoiceIsWrittenWhenItIsTheDefault(t *testing.T) {
+	d := cfgDir(t)
+	reg := settings.Default()
+	dark, light := reg.ByID["appearance.theme-dark"], reg.ByID["appearance.theme-light"]
+	oldDark, oldLight := dark.Default, light.Default
+	t.Cleanup(func() { dark.Default, light.Default = oldDark, oldLight })
+	if err := Load().Save(); err != nil {
+		t.Fatal(err)
+	}
+	s, _ := os.ReadFile(filepath.Join(d, "settings.yaml"))
+	if !strings.Contains(string(s), "appearance.theme-dark: "+oldDark.(string)) || !strings.Contains(string(s), "appearance.theme-light: "+oldLight.(string)) {
+		t.Fatalf("the themes are not written:\n%s", s)
+	}
+	if strings.Contains(string(s), "general.mouse") {
+		t.Errorf("a default nobody chose was written:\n%s", s)
+	}
+	if err := os.Remove(filepath.Join(d, "config.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	dark.Default, light.Default = "another-dark", "another-light"
+	if c := Load(); c.DarkTheme != oldDark || c.LightTheme != oldLight {
+		t.Errorf("a new default moved the choice: %s %s", c.DarkTheme, c.LightTheme)
+	}
+}
+
+// Without a stored theme the registry's default is used, and a stored one
+// always wins, even an older default.
+func TestThemeDefaultsComeFromTheRegistry(t *testing.T) {
+	d := cfgDir(t)
+	reg := settings.Default()
+	if c := Load(); c.DarkTheme != reg.ByID["appearance.theme-dark"].Default || c.LightTheme != reg.ByID["appearance.theme-light"].Default {
+		t.Errorf("%s %s", c.DarkTheme, c.LightTheme)
+	}
+	if err := os.WriteFile(filepath.Join(d, "config.yaml"), []byte("dark_theme: tokyo-night\nlight_theme: catppuccin-latte\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if c := Load(); c.DarkTheme != "tokyo-night" || c.LightTheme != "catppuccin-latte" {
+		t.Errorf("%s %s", c.DarkTheme, c.LightTheme)
 	}
 }
 

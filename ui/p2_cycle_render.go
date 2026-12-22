@@ -328,7 +328,7 @@ func (v *p2View) renderRuler(w int) string {
 		st := lipgloss.NewStyle().Underline(!mono)
 		switch {
 		case i == vi:
-			st = lipgloss.NewStyle().Foreground(t.Background).Background(accentColor).Reverse(mono).Bold(true)
+			st = lipgloss.NewStyle().Foreground(t.On(accentColor)).Background(accentColor).Reverse(mono).Bold(true)
 		case tk.Tone == "primary":
 			st = st.Inherit(toneStyle("primary"))
 		case tk.Tone == "warning":
@@ -469,7 +469,7 @@ func (m Model) renderP2Cycle(v *p2View, w, h int) []string {
 func (v *p2View) cycRows(idx []int, c, w int, carried []p2Row) ([]string, int) {
 	t := theme.Current
 	dim := lipgloss.NewStyle().Foreground(t.TextDim)
-	on := lipgloss.NewStyle().Foreground(t.Background).Background(accentColor).Reverse(mono).Bold(true)
+	on := lipgloss.NewStyle().Foreground(t.On(accentColor)).Background(accentColor).Reverse(mono).Bold(true)
 	sel := map[string]bool{}
 	if v.visual && v.ccol == c {
 		for _, r := range v.cycSelection() {

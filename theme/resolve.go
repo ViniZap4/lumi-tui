@@ -1,67 +1,155 @@
 package theme
 
-import "github.com/charmbracelet/lipgloss"
+import (
+	"reflect"
+	"slices"
+	"strings"
 
-// Resolve selects the active theme based on mode and theme names, and sets Current.
+	"github.com/ViniZap4/lumi-spec/go/themes"
+	"github.com/charmbracelet/lipgloss"
+
+	"github.com/vinizap/lumi/tui-client/i18n"
+	"github.com/vinizap/lumi/tui-client/settings"
+)
+
+// lastResolved is Current before the interface adapts it (NO_COLOR, the
+// terminal's own background), to tell a real change.
+var lastResolved Theme
+
+// Resolve makes Current the theme of the mode in use: "light", "auto"
+// (the terminal's background decides) or "dark". A setting that names a
+// theme this device does not have gets the default of the same setting and
+// is not rewritten (SPEC-THEMES §8.2).
 func Resolve(mode, darkName, lightName string) Theme {
-	custom := loadCustomThemes()
-
-	var name string
-	switch mode {
-	case "light":
-		name = lightName
-	case "auto":
-		if lipgloss.HasDarkBackground() {
-			name = darkName
-		} else {
-			name = lightName
-		}
-	default: // "dark" or anything else
-		name = darkName
+	dark, id := true, darkName
+	if mode == "light" || mode == "auto" && !lipgloss.HasDarkBackground() {
+		dark, id = false, lightName
 	}
-
-	// Lookup order: builtins first, then custom
-	if t, ok := builtins[name]; ok {
-		Current = t
-		return t
+	t, _ := choose(dark, id)
+	t.rev = lastResolved.rev
+	if !reflect.DeepEqual(t, lastResolved) {
+		t.rev++
+		lastResolved = t
 	}
-	if t, ok := custom[name]; ok {
-		Current = t
-		return t
-	}
-
-	// Fallback
-	Current = builtins["tokyo-night"]
-	return Current
+	Current = t
+	return t
 }
 
-// ThemeNamesForMode returns theme names appropriate for the given mode.
-// For "dark" returns dark themes, for "light" returns light themes, for "auto" returns all.
-func ThemeNamesForMode(mode string) []string {
-	custom := loadCustomThemes()
-	var names []string
+// choose is the theme a setting names: the person's file, the built-in by
+// id or alias, else the default. from says which ("file", "builtin",
+// "fallback").
+func choose(dark bool, id string) (t Theme, from string) {
+	def := DefaultLight
+	if dark {
+		def = DefaultDark
+	}
+	if id == "" {
+		id = def
+	}
+	if e := files().find(id); e != nil {
+		return *e.load(), "file"
+	}
+	if b := builtinByID(id); b != nil {
+		return b.theme(), "builtin"
+	}
+	return builtinByID(def).theme(), "fallback"
+}
 
-	switch mode {
-	case "light":
-		names = LightThemeNames()
-		for n, t := range custom {
-			if !t.IsDark {
-				names = append(names, n)
+// Info is a theme one can pick.
+type Info struct {
+	ID    string // what the settings store
+	Name  string // in the interface language, safe to print
+	Other string // the name in the other language (search only)
+	Desc  string
+	// Family is the section: a catalogue family, or "yours" for a file.
+	Family     string
+	FamilyName string
+	Search     []string
+	Dark       bool
+	File       string // "" for a built-in
+	Replaces   string // the name of the built-in a file stands in for
+}
+
+// FamilyYours is the section of the person's own files.
+const FamilyYours = "yours"
+
+// List is every theme in the order the pickers show them: the person's
+// files by name, then the catalogue. A built-in that a file replaces is
+// not listed twice.
+func List() []Info {
+	var mine []Info
+	taken := map[string]bool{}
+	for _, s := range Files() {
+		if s.ID == "" || s.Shadowed != "" {
+			continue
+		}
+		in := Info{ID: s.ID, Name: s.Name, Dark: s.Dark, File: s.File, Family: FamilyYours, FamilyName: i18n.T(i18n.ThemeFamilyYours)}
+		if b := builtinByID(s.ID); b != nil && b.ID == s.ID {
+			in.Replaces = b.Name.String()
+		}
+		taken[s.ID] = true
+		mine = append(mine, in)
+	}
+	slices.SortStableFunc(mine, func(a, b Info) int { return strings.Compare(settings.Fold(a.Name), settings.Fold(b.Name)) })
+	out := mine
+	for i := range builtins {
+		b := &builtins[i]
+		if taken[b.ID] {
+			continue
+		}
+		in := Info{ID: b.ID, Name: b.Name.String(), Desc: b.Description.String(), Other: b.Name.En, Family: b.Family, Search: b.Search, Dark: b.Dark}
+		if !i18n.IsPT() {
+			in.Other = b.Name.PtBR
+		}
+		for _, fam := range families {
+			if fam.ID == b.Family {
+				in.FamilyName = fam.Name.String()
 			}
 		}
-	case "dark":
-		names = DarkThemeNames()
-		for n, t := range custom {
-			if t.IsDark {
-				names = append(names, n)
-			}
-		}
-	default:
-		names = AllThemeNames()
-		for n := range custom {
-			names = append(names, n)
+		out = append(out, in)
+	}
+	return out
+}
+
+// Find is the listed theme a stored id names, following aliases; ok is
+// false when this device does not have it.
+func Find(id string) (Info, bool) {
+	list := List()
+	for _, in := range list {
+		if in.ID == id {
+			return in, true
 		}
 	}
+	if b := builtinByID(id); b != nil {
+		for _, in := range list {
+			if in.ID == b.ID {
+				return in, true
+			}
+		}
+	}
+	return Info{}, false
+}
 
-	return names
+// Export is a theme as the text of a lumi-theme/1 file; ok is false when
+// there is none with this id.
+func Export(id string) (text string, ok bool) {
+	if e := files().find(id); e != nil {
+		f := *e.file
+		if f.Legacy {
+			// the older format's id was its name; the logo's default
+			// differs between the formats
+			if f.ID = themes.Slug(f.Name); f.ID == "" {
+				f.ID = "theme"
+			}
+			f.Legacy = false
+			if r, _, _ := themes.Resolve(e.file); r != nil {
+				f.Logo, f.Appearance = r.Logo, r.Appearance
+			}
+		}
+		return themes.Write(&f), true
+	}
+	if b := builtinByID(id); b != nil {
+		return themes.Write(b.file()), true
+	}
+	return "", false
 }

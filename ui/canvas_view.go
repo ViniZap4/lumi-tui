@@ -917,7 +917,7 @@ func (m Model) renderCanvas(p *notePane, w, h int) []string {
 	cs.vw, cs.vh = w, bodyH+1
 	p.canvasPlace()
 	focus := p.canvasFocus()
-	key := fmt.Sprintf("%p/%d/%d/%d/%g/%g/%g/%d/%d/%s/%v/%v/%d", p.buf, cs.gen, w, h, cs.zoom, cs.vx, cs.vy, focus, len(order), t.Name, mono, asciiOnly(), cs.filesVer)
+	key := fmt.Sprintf("%p/%d/%d/%d/%g/%g/%g/%d/%d/%s/%v/%v/%d", p.buf, cs.gen, w, h, cs.zoom, cs.vx, cs.vy, focus, len(order), t.Key(), mono, asciiOnly(), cs.filesVer)
 	if key == cs.frameKey && cs.frame != nil {
 		return cs.frame
 	}

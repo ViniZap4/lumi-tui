@@ -774,6 +774,7 @@ Uso:
   lumi links convert <livro> --frontmatter [--dry-run]   referências do frontmatter viram caminhos
   lumi roadmap <livro>/<projeto>         linha do tempo em texto: sprints, marcos, épicos
   lumi book folder-style <livro>/<pasta> [--tone t] [--icon i] [--inherit=false] | --clear   cor e ícone da pasta (alias: lumi folder style)
+  lumi theme [list|check|export|credits]   temas do catálogo e temas em arquivo (~/.config/lumi/themes)
   lumi task status <livro>/<nota> <status> [--match T]    marcadores de tarefa [/] [-] [x!] … (lumi task statuses)
   lumi help op [<nome>]                  operações, argumentos e códigos de saída
   lumi mcp [--read-only] [--book B]      servidor MCP no stdio (claude mcp add lumi -- lumi mcp)
@@ -824,6 +825,7 @@ Usage:
   lumi links convert <book> --frontmatter [--dry-run]   frontmatter references become paths
   lumi roadmap <book>/<project>          text timeline: sprints, milestones, epics
   lumi book folder-style <book>/<folder> [--tone t] [--icon i] [--inherit=false] | --clear   folder colour and icon (alias: lumi folder style)
+  lumi theme [list|check|export|credits]   catalogue themes and themes by file (~/.config/lumi/themes)
   lumi task status <book>/<note> <status> [--match T]    task markers [/] [-] [x!] … (lumi task statuses)
   lumi help op [<name>]                  operations, arguments and exit codes
   lumi mcp [--read-only] [--book B]      MCP server on stdio (claude mcp add lumi -- lumi mcp)

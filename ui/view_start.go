@@ -138,7 +138,7 @@ func (m Model) startScreen() ([]string, []startHit) {
 	}
 	lines = append(lines, "")
 
-	hintSt := lipgloss.NewStyle().Foreground(t.Background).Background(t.Warning).Reverse(mono).Bold(true)
+	hintSt := lipgloss.NewStyle().Foreground(t.On(t.Warning)).Background(t.Warning).Reverse(mono).Bold(true)
 	row := func(sec, i int, left, right string) string {
 		hits[len(lines)] = startHit{sec: sec, i: i}
 		active := s.sec == sec && s.cur[sec] == i
@@ -153,7 +153,7 @@ func (m Model) startScreen() ([]string, []startHit) {
 		pad := max(1, w-lipgloss.Width(left)-rw-2)
 		if active {
 			cursorLine = len(lines)
-			return lipgloss.NewStyle().Foreground(t.Background).Background(accentColor).Reverse(mono).Bold(true).
+			return lipgloss.NewStyle().Foreground(t.On(accentColor)).Background(accentColor).Reverse(mono).Bold(true).
 				Render(padRight(" "+left+strings.Repeat(" ", pad)+right+" ", w))
 		}
 		return " " + text.Render(left) + strings.Repeat(" ", pad) + dim.Render(right)

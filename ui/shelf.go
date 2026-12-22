@@ -210,7 +210,7 @@ func (m Model) syncGlyphPlain(st books.State) string { return stripAnsi(m.syncGl
 // selectRow paints the cursor row (accent slab).
 func selectRow(s string, w int) string {
 	t := theme.Current
-	return lipgloss.NewStyle().Width(w).Foreground(t.Background).Background(accentColor).Reverse(mono).Bold(true).Render(cutVisual(s, 0, w))
+	return lipgloss.NewStyle().Width(w).Foreground(t.On(accentColor)).Background(accentColor).Reverse(mono).Bold(true).Render(cutVisual(s, 0, w))
 }
 
 func firstRune(s string) string {

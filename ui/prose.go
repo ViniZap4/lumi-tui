@@ -54,7 +54,7 @@ func newProseCache() *proseCache {
 // proseLook names what changes a render besides the text and width:
 // the theme, who paints the background, the colour profile and glyphs.
 func proseLook() string {
-	return fmt.Sprintf("%s/%v/%v/%d/%v", theme.Current.Name, paintBg, mono, colorProfile(), asciiOnly())
+	return fmt.Sprintf("%s/%v/%v/%d/%v", theme.Current.Key(), paintBg, mono, colorProfile(), asciiOnly())
 }
 
 func proseKey(tag string, width int, md string) uint64 {
@@ -134,16 +134,20 @@ func (c *proseCache) segment(tag, key string, width int, draw func() segOut) seg
 	return s
 }
 
+// chromaNames are the built-ins whose own code colours chroma ships.
+var chromaNames = map[string]string{
+	"tokyo-night": "tokyonight-night", "tokyo-moon": "tokyonight-moon", "tokyo-day": "tokyonight-day",
+	"catppuccin-mocha": "catppuccin-mocha", "catppuccin-macchiato": "catppuccin-macchiato",
+	"catppuccin-frappe": "catppuccin-frappe", "catppuccin-latte": "catppuccin-latte",
+	"dracula": "dracula", "nord": "nord", "one-dark": "onedark",
+	"gruvbox-dark": "gruvbox", "gruvbox-light": "gruvbox-light",
+	"solarized-dark": "solarized-dark", "solarized-light": "solarized-light",
+	"rose-pine": "rose-pine", "rose-pine-moon": "rose-pine-moon", "rose-pine-dawn": "rose-pine-dawn",
+}
+
 // chromaStyleFor maps a lumi theme to the closest chroma style.
 func chromaStyleFor(t theme.Theme) string {
-	candidates := map[string]string{
-		"tokyo-night":      "tokyonight-night",
-		"tokyo-day":        "tokyonight-day",
-		"catppuccin-mocha": "catppuccin-mocha",
-		"catppuccin-latte": "catppuccin-latte",
-		"dracula":          "dracula",
-	}
-	if name, ok := candidates[t.Name]; ok {
+	if name, ok := chromaNames[t.BuiltinID()]; ok {
 		if _, found := chromastyles.Registry[name]; found {
 			return name
 		}
