@@ -695,3 +695,160 @@ func TestCorrectionWithoutARowWins(t *testing.T) {
 		}
 	}
 }
+
+// S1: a theme line that cannot be removed brings the theme back, so that
+// reset did not happen. It is an error every time, whatever was told.
+func TestThemeResetFailsWithAReadOnlyLine(t *testing.T) {
+	for _, mirror := range []bool{false, true} {
+		for _, row := range []bool{false, true} {
+			d := cfgDir(t)
+			p, legacy := filepath.Join(d, "settings.yaml"), filepath.Join(d, "config.yaml")
+			rows := map[string]any{"general.mouse": false}
+			if row {
+				rows["appearance.theme-dark"] = "dracula"
+			}
+			store(t, p, rows)
+			text := "dark_theme: nord\nescape_timeout_ms: 450\n"
+			if mirror {
+				text = rewriteLegacy(text, nil)
+			}
+			write(t, legacy, text, time.Now().Add(-2*time.Hour))
+			if err := os.Chmod(legacy, 0o444); err != nil {
+				t.Fatal(err)
+			}
+			c := Load()
+			c.Zen = true
+			_ = c.Save() // the one notice, if there is one
+			for range 2 {
+				c.ResetTheme(true)
+				if err := c.Save(); !errors.Is(err, os.ErrPermission) || errors.Is(err, ErrCopyNotWritten) {
+					t.Errorf("mirror %v, row %v: %v", mirror, row, err)
+				}
+			}
+			c.ResetTheme(false) // has no line: that one works
+			mustSave(t, c)
+			_ = os.Chmod(legacy, 0o644)
+			c.ResetTheme(true)
+			mustSave(t, c)
+			if c = Load(); c.ThemeChosen(true) {
+				t.Errorf("mirror %v, row %v: %s", mirror, row, c.DarkTheme)
+			}
+		}
+	}
+}
+
+// S2: what only config.yaml keeps is written from memory only when it was
+// changed here; else the file is right, by hand or by another terminal.
+func TestOwnValuesOfTheFileStay(t *testing.T) {
+	changes := map[string]func(*Config){
+		"icons":        func(c *Config) { c.Icons = IconsASCII },
+		"display":      func(c *Config) { c.SetProjectDisplay("b/p", "board") },
+		"comment name": func(c *Config) { c.CommentsAuthor = "Ana" },
+		"panel":        func(c *Config) { c.PanelProps = true },
+		"notice":       func(c *Config) { c.MarkNotice("n1") },
+	}
+	all := func(c *Config) {
+		for _, f := range changes {
+			f(c)
+		}
+	}
+	check := func(when string, c *Config) {
+		t.Helper()
+		want := Defaults()
+		all(want)
+		if c.Icons != want.Icons || c.projectDisplay() != want.projectDisplay() || c.CommentsAuthor != want.CommentsAuthor ||
+			c.PanelProps != want.PanelProps || !slices.Equal(c.NoticesSeen, want.NoticesSeen) {
+			t.Errorf("%s: icons %s, display %q, author %q, panel %v, notices %v", when, c.Icons, c.projectDisplay(), c.CommentsAuthor, c.PanelProps, c.NoticesSeen)
+		}
+	}
+	t.Cleanup(func() { readFileLegacy = os.ReadFile })
+
+	// not readable at the start
+	d := cfgDir(t)
+	legacy := filepath.Join(d, "config.yaml")
+	first := Load()
+	all(first)
+	mustSave(t, first)
+	readFileLegacy = func(string) ([]byte, error) { return nil, os.ErrPermission }
+	c := Load()
+	readFileLegacy = os.ReadFile
+	c.Zen = true
+	mustSave(t, c)
+	check("unreadable at the start, here", c)
+	check("unreadable at the start", Load())
+
+	// two terminals, each with changes of its own
+	for name, change := range changes {
+		cfgDir(t)
+		mustSave(t, Load())
+		a, b := Load(), Load()
+		for other, f := range changes {
+			if other != name {
+				f(b)
+			}
+		}
+		mustSave(t, b)
+		change(a)
+		mustSave(t, a)
+		check("two terminals, "+name, Load())
+		// and back: a later change of the other one counts too
+		b = Load()
+		b.CommentsAuthor = "Bia"
+		mustSave(t, b)
+		a.Zen = true
+		mustSave(t, a)
+		if c := Load(); c.CommentsAuthor != "Bia" || !c.Zen {
+			t.Errorf("%s: %q", name, c.CommentsAuthor)
+		}
+	}
+
+	// by hand, with a pending change of this process that could not go there
+	d = cfgDir(t)
+	legacy = filepath.Join(d, "config.yaml")
+	mustSave(t, Load())
+	c = Load()
+	c.PanelProps = true
+	_ = os.Chmod(legacy, 0o444)
+	if err := c.Save(); !errors.Is(err, os.ErrPermission) {
+		t.Fatal(err)
+	}
+	_ = os.Chmod(legacy, 0o644)
+	write(t, legacy, strings.Replace(readFile(t, legacy), "\nicons: auto", "\nicons: ascii", 1)+"notices_seen: n1\n", time.Now())
+	c.Zen = true
+	mustSave(t, c)
+	if c = Load(); !c.PanelProps || c.Icons != IconsASCII || !c.NoticeSeen("n1") {
+		t.Errorf("by hand: panel %v, icons %s, notices %v", c.PanelProps, c.Icons, c.NoticesSeen)
+	}
+}
+
+// S2: the same from a file whose values are no defaults, for a Config that
+// was not loaded, and when the file can only be read since.
+func TestOwnValuesFollowTheFile(t *testing.T) {
+	d := cfgDir(t)
+	legacy := filepath.Join(d, "config.yaml")
+	c := Load()
+	c.CommentsAuthor = "Ana"
+	mustSave(t, c)
+	a, b := Load(), Load()
+	b.CommentsAuthor, b.Icons = "Bia", IconsASCII
+	mustSave(t, b)
+	a.Zen = true
+	mustSave(t, a)
+	if c = Load(); c.CommentsAuthor != "Bia" {
+		t.Errorf("not the default: %q", c.CommentsAuthor)
+	}
+	c = Defaults()
+	c.Mouse = false
+	mustSave(t, c)
+	b = Load()
+	if b.CommentsAuthor != "Bia" || b.Icons != IconsASCII || b.Mouse {
+		t.Errorf("not loaded: %q, icons %s, mouse %v", b.CommentsAuthor, b.Icons, b.Mouse)
+	}
+	a = Load()
+	b.CommentsAuthor = "Caio"
+	mustSave(t, b)
+	_ = os.Chmod(legacy, 0o444)
+	defer os.Chmod(legacy, 0o644)
+	a.ShowHidden = true
+	mustSave(t, a) // nothing of its own to lose
+}

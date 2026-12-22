@@ -72,13 +72,71 @@ func drainFast(cmd tea.Cmd) []tea.Msg {
 			out = append(out, drainFast(sub)...)
 		}
 		return out
-	case toastDismissMsg, frameMsg, tea.QuitMsg:
+	}
+	if ignored(msg) {
 		return nil
 	}
-	if strings.HasPrefix(typeName(msg), "tea.") {
-		return nil // enable/disable mouse, exec, …
-	}
 	return []tea.Msg{msg}
+}
+
+// ignored are the messages tests do not feed back to the model.
+func ignored(msg tea.Msg) bool {
+	switch msg.(type) {
+	case nil, toastDismissMsg, frameMsg, tea.QuitMsg:
+		return true
+	}
+	return strings.HasPrefix(typeName(msg), "tea.") // enable/disable mouse, exec, …
+}
+
+// keyAwait presses k, whose command talks to a local server, and feeds
+// the messages it leads to until a T was handled, however slow the machine
+// is. After that it goes on like keys: what does not answer at once is
+// dropped.
+func keyAwait[T tea.Msg](t testing.TB, m Model, k string) Model {
+	t.Helper()
+	ch := make(chan tea.Msg)
+	quit := make(chan struct{})
+	defer close(quit)
+	run := func(cmd tea.Cmd) {
+		if cmd == nil {
+			return
+		}
+		go func() {
+			select {
+			case ch <- cmd():
+			case <-quit:
+			}
+		}()
+	}
+	next, cmd := m.Update(keyMsg(k))
+	m = next.(Model)
+	run(cmd)
+	limit := time.After(20 * time.Second)
+	var idle <-chan time.Time // set once T was handled
+	for {
+		select {
+		case msg := <-ch:
+			if batch, ok := msg.(tea.BatchMsg); ok {
+				for _, sub := range batch {
+					run(sub)
+				}
+			} else if !ignored(msg) {
+				next, more := m.Update(msg)
+				m = next.(Model)
+				run(more)
+			}
+			if _, ok := msg.(T); ok || idle != nil {
+				idle = time.After(30 * time.Millisecond)
+			}
+		case <-idle:
+			return m
+		case <-limit:
+			if idle == nil {
+				t.Fatalf("%q: no %T", k, *new(T))
+			}
+			return m
+		}
+	}
 }
 
 func typeName(v any) string { return strings.TrimPrefix(fmt.Sprintf("%T", v), "*") }

@@ -322,7 +322,7 @@ func load(home string, mode loadMode) (cfg *Config, pending bool) {
 			}
 		}
 	}
-	cfg.ownSaved = cfg.ownText()
+	cfg.own = cfg.ownNow()
 	existing, exists, readable := readStore(path)
 	cfg.readThemeLines(raw)
 	if !readable {

@@ -311,7 +311,7 @@ func TestSignInThenClone(t *testing.T) {
 	if !strings.Contains(stripAnsi(m.View()), "precisa entrar") {
 		t.Fatal("state precisa entrar")
 	}
-	m = keys(t, m, "enter")
+	m = keyAwait[serverCheckMsg](t, m, "enter")
 	if m.acct == nil || m.acct.form == nil || m.legendContext() != CtxLogin {
 		t.Fatal("⏎ first opens the sign-in card")
 	}
@@ -324,12 +324,12 @@ func TestSignInThenClone(t *testing.T) {
 		t.Fatalf("server check %+v", f.status)
 	}
 	m = typeText(t, m, "wrong")
-	m = keys(t, m, "enter")
+	m = keyAwait[loginDoneMsg](t, m, "enter")
 	if !strings.Contains(m.acct.form.err, "inválidos") {
 		t.Fatalf("wrong password: %q", m.acct.form.err)
 	}
 	m = typeText(t, m, "s3cret")
-	m = keys(t, m, "enter")
+	m = keyAwait[loginDoneMsg](t, m, "enter")
 	if m.acct != nil {
 		t.Fatalf("sign-in should hand over to the clone card: %+v", m.acct.form)
 	}
@@ -362,7 +362,7 @@ func TestExpiredSessionDuringCloneSignsInAndResumes(t *testing.T) {
 		t.Fatal("the failed attempt is cleaned up")
 	}
 	m = typeText(t, m, "s3cret")
-	m = keys(t, m, "enter") // signs in, then the clone resumes and runs
+	m = keyAwait[loginDoneMsg](t, m, "enter") // signs in, then the clone resumes and runs
 	m = finishClone(t, m)
 	if m.SwitchTarget() != filepath.Join(home, "livros", "teste") {
 		t.Fatalf("opened %q", m.SwitchTarget())
@@ -409,7 +409,7 @@ func TestCloneCardGoldens(t *testing.T) {
 func TestAccountsScreenHierarchyGolden(t *testing.T) {
 	cs := newCloneServer(t)
 	m, _ := cloneEnv(t, cs.URL, "tok")
-	m = keys(t, m, "g", "a")
+	m = keyAwait[serverCheckMsg](t, keys(t, m, "g"), "a")
 	s := m.acct
 	if len(s.rows) != 3 || s.rows[0].kind != rowServer || s.rows[1].kind != rowAccount || s.rows[2].kind != rowBook {
 		t.Fatalf("rows %+v", s.rows)

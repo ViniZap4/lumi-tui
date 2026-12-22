@@ -63,7 +63,8 @@ type Config struct {
 	unsaved    unsavedList         // changes settings.yaml lacks (unsaved.go)
 	loadErr    error               // LoadError
 	copyTold   bool                // ErrCopyNotWritten was reported
-	ownSaved   string              // ownText as loaded or last given to Save
+	own        ownValues           // what only config.yaml keeps, as that file has it
+	ownTold    ownValues           // the same as last given to Save
 	themeActs  map[string]themeAct // picked or reset since the last save (themes.go)
 	themeLines map[string]string   // theme rows that live in config.yaml, by id
 	// BooksDir is where clone-in-place proposes new book folders
@@ -423,7 +424,7 @@ func (c *Config) Save() error {
 			break
 		}
 	}
-	c.ownSaved = c.ownText()
+	c.ownTold = c.ownNow()
 	if errors.Is(saveErr, ErrCopyNotWritten) { // the change itself is stored
 		if c.copyTold || rejected != nil {
 			return rejected
@@ -444,6 +445,11 @@ func (c *Config) save(home string, storeErr error) error {
 	l, readErr := readLegacy(path)
 	if readErr == nil {
 		c.takeThemeLines(l)
+		c.takeOwn(l)
+	}
+	resetFails := false // a theme line that stays undoes the reset
+	for _, r := range themeRows {
+		resetFails = resetFails || c.themeActs[r.id] == themeReset && c.themeLines[r.id] != ""
 	}
 	if storeErr == nil {
 		storeErr = c.saveStore(home, l)
@@ -462,23 +468,52 @@ func (c *Config) save(home string, storeErr error) error {
 	betweenFiles()
 	if err := c.saveLegacy(path, l, mirror); err != nil {
 		switch {
-		case storeErr != nil || errors.Is(err, errChanged) || c.ownText() != c.ownSaved:
+		case storeErr != nil || errors.Is(err, errChanged) || resetFails:
+			return err
+		case c.ownNow() != c.own && c.ownNow() != c.ownTold: // told once
 			return err
 		case l.stale(c.store.file):
 			return fmt.Errorf("%w: %w", ErrCopyNotWritten, err)
 		}
 		return nil // settings.yaml has the change, and the old copy is harmless
 	}
+	c.own = c.ownNow()
 	if storeErr != nil {
 		c.keptUnsaved()
 	}
 	return storeErr
 }
 
-// ownText is what only config.yaml keeps.
-func (c *Config) ownText() string {
-	return fmt.Sprintf("%q", []string{orDefault(c.Icons, IconsAuto), c.projectDisplay(), c.CommentsAuthor,
-		strconv.FormatBool(c.PanelProps), strings.Join(c.NoticesSeen, " ")})
+// ownValues is what only config.yaml keeps, as text.
+type ownValues [5]string
+
+func (c *Config) ownNow() ownValues {
+	return ownValues{orDefault(c.Icons, IconsAuto), c.projectDisplay(), c.CommentsAuthor,
+		strconv.FormatBool(c.PanelProps), strings.Join(c.NoticesSeen, " ")}
+}
+
+// takeOwn follows config.yaml (l) in what only it keeps, for each value
+// that was not changed here since it was read. c.own is then what l says.
+func (c *Config) takeOwn(l *legacyFile) {
+	if l == nil {
+		return
+	}
+	base, now := c.own, c.ownNow()
+	if base == (ownValues{}) { // not from Load
+		base = Defaults().ownNow()
+	}
+	for i, take := range [...]func(){
+		func() { c.Icons = l.there.Icons },
+		func() { c.ProjectDisplay = l.there.ProjectDisplay },
+		func() { c.CommentsAuthor = l.there.CommentsAuthor },
+		func() { c.PanelProps = l.there.PanelProps },
+		func() { c.NoticesSeen = l.there.NoticesSeen },
+	} {
+		if now[i] == base[i] {
+			take()
+		}
+	}
+	c.own = l.there.ownNow()
 }
 
 // saveLegacy writes config.yaml over l, what was read there. One that is

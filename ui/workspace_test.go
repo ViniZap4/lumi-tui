@@ -539,7 +539,7 @@ func TestAccountsSignInSignOutNeverShowsSecrets(t *testing.T) {
 	if v := m.View(); strings.Contains(v, "wrong") || !strings.Contains(v, "•••••") {
 		t.Fatal("password must be masked")
 	}
-	m = keys(t, m, "enter")
+	m = keyAwait[loginDoneMsg](t, m, "enter")
 	// the card stays open with the error inline, the password cleared
 	if m.acct.form == nil || !strings.Contains(m.acct.form.err, "inválidos") || m.acct.form.pass != "" || m.acct.form.field != 2 {
 		t.Fatalf("bad password: %+v", m.acct.form)
@@ -553,7 +553,7 @@ func TestAccountsSignInSignOutNeverShowsSecrets(t *testing.T) {
 	if strings.Contains(m.View(), "s3cret-pw") {
 		t.Fatal("⌃t hides it again")
 	}
-	m = keys(t, m, "enter")
+	m = keyAwait[loginDoneMsg](t, m, "enter")
 	f, err := account.Load()
 	if err != nil || len(f.Accounts) != 1 || f.Accounts[0].Token != "tok-SECRET-123" || f.Accounts[0].Username != "ana" {
 		t.Fatalf("accounts.yaml: %+v %v (screen err %q)", f, err, m.acct.err)
@@ -565,7 +565,7 @@ func TestAccountsSignInSignOutNeverShowsSecrets(t *testing.T) {
 	if !strings.Contains(stripAnsi(v), "conectada") {
 		t.Fatalf("account row:\n%s", stripAnsi(v))
 	}
-	m = keys(t, m, "s", "y")
+	m = keyAwait[signOutDoneMsg](t, keys(t, m, "s"), "y")
 	f, _ = account.Load()
 	if len(f.Accounts) != 1 || f.Accounts[0].Token != "" || logouts.Load() != 1 {
 		t.Fatalf("sign out: %+v logouts %d", f.Accounts, logouts.Load())

@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The accounts card's sign-in against a locked account (right password,
@@ -16,6 +17,7 @@ func TestAccountsSignInLockedAccount(t *testing.T) {
 			w.WriteHeader(404)
 			return
 		}
+		time.Sleep(100 * time.Millisecond) // like a busy machine
 		w.Header().Set("Retry-After", "840")
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusLocked)
@@ -29,7 +31,7 @@ func TestAccountsSignInLockedAccount(t *testing.T) {
 	m = typeText(t, m, "ana")
 	m = keys(t, m, "tab")
 	m = typeText(t, m, "right-password")
-	m = keys(t, m, "enter")
+	m = keyAwait[loginDoneMsg](t, m, "enter")
 	if m.acct == nil || m.acct.form == nil {
 		t.Fatal("the card stays open")
 	}
