@@ -1,7 +1,6 @@
 package feed
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -277,7 +276,7 @@ func (s *Syncer) SyncNote(ctx context.Context, absPath string) (PushResult, erro
 	}
 	if !sameBody(snap.Text, local.Content) {
 		local.Content = snap.Text
-		if err := filesystem.WriteNote(local); err != nil {
+		if err := filesystem.ReplaceBody(local); err != nil {
 			return res, err
 		}
 		res.Outcome = PushPulled
@@ -352,7 +351,7 @@ func (s *Syncer) writeBack(pushed *domain.Note, snap *account.NoteSnapshot, res 
 	}
 	if !sameBody(cur.Content, snap.Text) {
 		cur.Content = snap.Text
-		if err := filesystem.WriteNote(cur); err != nil {
+		if err := filesystem.ReplaceBody(cur); err != nil {
 			return res, err
 		}
 	}
@@ -391,7 +390,7 @@ func (s *Syncer) conflictAs(local *domain.Note, snap *account.NoteSnapshot, res 
 	res.Outcome, res.ConflictPath = PushConflict, s.rel(cp)
 	note := *local
 	note.Content = snap.Text
-	if err := filesystem.WriteNote(&note); err != nil {
+	if err := filesystem.ReplaceBody(&note); err != nil {
 		return res, err
 	}
 	return res, s.Record(local.ID, local.Path, snap)
@@ -401,7 +400,7 @@ func (s *Syncer) conflictAs(local *domain.Note, snap *account.NoteSnapshot, res 
 const ConflictSuffix = ".conflict-"
 
 // writeConflictCopy saves n next to itself as a local-only note: same
-// body and tags, a "(conflito …)" title and no `id`, so neither sync nor
+// body and header, a "(conflito …)" title and no `id`, so neither sync nor
 // the mirror ever mistakes it for the server note.
 func (s *Syncer) writeConflictCopy(n *domain.Note) (string, error) {
 	return s.writeConflictCopyAs(n, "")
@@ -424,32 +423,15 @@ func (s *Syncer) writeConflictCopyAs(n *domain.Note, suffix string) (string, err
 		}
 		dest = filepath.Join(dir, fmt.Sprintf("%s%s%s-%d%s", stem, ConflictSuffix, ts, i, ext))
 	}
-	cp := *n
-	cp.Path = dest
-	cp.ID = ""
 	if suffix == "" {
 		suffix = " (conflito " + s.now().Format("2006-01-02 15:04") + ")"
 	}
-	if cp.Title == "" {
-		cp.Title = stem
+	title := n.Title
+	if title == "" {
+		title = stem
 	}
-	cp.Title += suffix
-	if len(cp.RawFrontmatter) > 0 {
-		cp.RawFrontmatter = stripIDLine(cp.RawFrontmatter)
-	}
-	if err := filesystem.WriteNote(&cp); err != nil {
+	if err := filesystem.ConflictCopy(n, dest, title+suffix); err != nil {
 		return "", fmt.Errorf("save conflict copy: %w", err)
 	}
 	return dest, nil
-}
-
-func stripIDLine(fm []byte) []byte {
-	var out [][]byte
-	for _, line := range bytes.Split(fm, []byte("\n")) {
-		if bytes.HasPrefix(bytes.TrimSpace(line), []byte("id:")) && !bytes.HasPrefix(line, []byte(" ")) && !bytes.HasPrefix(line, []byte("\t")) {
-			continue
-		}
-		out = append(out, line)
-	}
-	return bytes.Join(out, []byte("\n"))
 }

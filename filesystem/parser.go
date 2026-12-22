@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -68,18 +68,24 @@ func ParseNote(path string, data []byte) (*domain.Note, error) {
 		fillAutoMetadata(note, path, data)
 		return note, nil
 	}
+	note.Head, _ = splitHead(data)
 
 	// Try to parse the frontmatter. If it fails, fall back to plain
-	// metadata so the note still appears in lists — but stash the
-	// original YAML bytes on the note so WriteNote can re-emit them
-	// verbatim. Previously a parse failure silently destroyed the
-	// frontmatter on the next save; the user lost tags, custom
-	// fields, and timestamps the moment they edited body text.
+	// metadata so the note still appears in lists — but keep the
+	// original YAML bytes on the note, which marks its fields as not the
+	// header's own.
 	if err := yaml.Unmarshal(yamlBytes, note); err != nil {
 		fillAutoMetadata(note, path, body)
 		note.HadFrontmatter = true
 		note.RawFrontmatter = append([]byte(nil), bytes.TrimRight(yamlBytes, "\n")...)
 		note.Content = string(bytes.TrimSpace(body))
+		// valid YAML with a value of another type (`tags: a`): the title
+		// still counts, and renaming works on it
+		if r, err := headerRoot(string(yamlBytes)); err == nil {
+			if i := find(r, "title"); i >= 0 && r.Content[i+1].Kind == yaml.ScalarNode && r.Content[i+1].Value != "" {
+				note.Title = r.Content[i+1].Value
+			}
+		}
 		// Return the note plus a soft error so callers (e.g. a future
 		// "show warnings" mode) can surface the parse problem. The
 		// caller's contract: a non-nil note + non-nil error means
@@ -225,62 +231,84 @@ func fillAutoMetadata(note *domain.Note, path string, data []byte) {
 	}
 }
 
-// WriteNote serialises a note to disk. Behaviour depends on
-// note.HadFrontmatter:
+// WriteNote writes a note to disk, atomically.
 //
-//   - true: emit a fresh frontmatter block via yaml.Marshal (safe for
-//     punctuation, tags, accents — replaces the old fmt.Sprintf-based
-//     writer that corrupted YAML on edge cases).
-//   - false: write only note.Content. The user's plain markdown stays
-//     plain markdown.
-//
-// In both branches the write is atomic: temp file in the same
-// directory + os.Rename, so a crash mid-write never leaves a
-// partially-written note on disk.
-func WriteNote(note *domain.Note) error {
-	var payload []byte
-	if note.HadFrontmatter {
-		// Two paths into the FM branch:
-		//   1. Parsed cleanly on read → re-marshal from struct fields
-		//      so any UI edits to Title/Tags/etc. round-trip.
-		//   2. Parse failed on read → emit RawFrontmatter verbatim so
-		//      custom fields / malformed YAML / comments survive.
-		var fmBytes []byte
-		if len(note.RawFrontmatter) > 0 {
-			fmBytes = note.RawFrontmatter
-		} else {
-			var fmBuf bytes.Buffer
-			enc := yaml.NewEncoder(&fmBuf)
-			enc.SetIndent(2)
-			if err := enc.Encode(note); err != nil {
-				_ = enc.Close()
-				return fmt.Errorf("encode frontmatter: %w", err)
-			}
-			if err := enc.Close(); err != nil {
-				return fmt.Errorf("close encoder: %w", err)
-			}
-			fmBytes = bytes.TrimRight(fmBuf.Bytes(), "\n")
-		}
+//   - HadFrontmatter false: only the content. Plain markdown stays plain.
+//   - A header that exists (in the file, else note.Head) keeps its bytes;
+//     only the lines of id, title, tags and dates that differ from what was
+//     read change. One lumi cannot parse is not touched at all.
+//   - Neither: a new note, with a whole header from the struct.
+func WriteNote(note *domain.Note) error { return writeNote(note, true) }
 
-		var buf bytes.Buffer
-		buf.WriteString("---\n")
-		buf.Write(fmBytes)
-		if !bytes.HasSuffix(fmBytes, []byte{'\n'}) {
-			buf.WriteByte('\n')
+// ReplaceBody writes note.Content under the header the file has now (else
+// note.Head), whatever the other fields say.
+func ReplaceBody(note *domain.Note) error { return writeNote(note, false) }
+
+func writeNote(note *domain.Note, fields bool) error {
+	if !note.HadFrontmatter {
+		return writeHeadBody(note.Path, "", note.Content)
+	}
+	head := ""
+	data, err := os.ReadFile(note.Path)
+	switch {
+	case err == nil:
+		head, _ = splitHead(data)
+	case !os.IsNotExist(err):
+		return err
+	}
+	if head == "" {
+		head = note.Head
+	}
+	if head == "" {
+		var fm bytes.Buffer
+		enc := yaml.NewEncoder(&fm)
+		enc.SetIndent(2)
+		if err := enc.Encode(note); err != nil {
+			return fmt.Errorf("encode frontmatter: %w", err)
 		}
-		buf.WriteString("---\n\n")
-		buf.WriteString(note.Content)
-		payload = buf.Bytes()
-	} else {
-		// Plain markdown: write content as-is, but ensure exactly one
-		// trailing newline (POSIX text-file convention; most editors,
-		// linters, and `cat`-into-pipeline workflows expect it).
-		payload = []byte(note.Content)
-		if len(payload) == 0 || payload[len(payload)-1] != '\n' {
-			payload = append(payload, '\n')
+		_ = enc.Close()
+		return writeHeadBody(note.Path, "---\n"+fm.String()+"---\n\n", note.Content)
+	}
+	if fields && len(note.RawFrontmatter) == 0 {
+		read := note.Head
+		if read == "" {
+			read = head
+		}
+		was, err := ParseNote(note.Path, []byte(read))
+		if err != nil {
+			return ErrHeader
+		}
+		if head, err = editHead(head, fieldChanges(was, note)...); err != nil {
+			return err
 		}
 	}
-	return atomicWriteFile(note.Path, payload, 0644)
+	return writeHeadBody(note.Path, head, note.Content)
+}
+
+// fieldChanges are the header changes that make was into now.
+func fieldChanges(was, now *domain.Note) (out []headerChange) {
+	if now.ID != was.ID {
+		c := headerChange{key: "id"}
+		if now.ID != "" {
+			c = setText("id", now.ID)
+		}
+		out = append(out, c)
+	}
+	if now.Title != was.Title {
+		out = append(out, setText("title", now.Title))
+	}
+	if !now.CreatedAt.IsZero() && !now.CreatedAt.Equal(was.CreatedAt) {
+		out = append(out, setTime("created_at", now.CreatedAt))
+	}
+	if !now.UpdatedAt.IsZero() && !now.UpdatedAt.Equal(was.UpdatedAt) {
+		out = append(out, setTime("updated_at", now.UpdatedAt))
+	}
+	if !slices.Equal(now.Tags, was.Tags) {
+		n := &yaml.Node{}
+		_ = n.Encode(append([]string{}, now.Tags...))
+		out = append(out, headerChange{key: "tags", value: n})
+	}
+	return out
 }
 
 // atomicWriteFile writes data to path via temp + rename, so readers
@@ -450,12 +478,9 @@ func splitHead(data []byte) (string, []byte) {
 	return string(data[:headLen]), trimmed
 }
 
-var reUpdatedAt = regexp.MustCompile(`(?m)^updated_at:[^\n]*$`)
-
 // WriteBody replaces a note's body and keeps its frontmatter byte for
-// byte (unknown keys such as `kanban-plugin` survive, unlike WriteNote's
-// re-marshal). When bump is set and the frontmatter has an
-// `updated_at:` line, only that value changes. Atomic.
+// byte. When bump is set and the frontmatter has an `updated_at:` line,
+// only that value changes. Atomic.
 func WriteBody(path, body string, bump bool, now time.Time) error {
 	data, err := os.ReadFile(path)
 	if err != nil && !os.IsNotExist(err) {
@@ -463,8 +488,13 @@ func WriteBody(path, body string, bump bool, now time.Time) error {
 	}
 	head, _ := splitHead(data)
 	if head != "" && bump {
-		head = reUpdatedAt.ReplaceAllString(head, "updated_at: "+now.Format(time.RFC3339))
+		head, _ = editHead(head, setTime("updated_at", now).ifPresent())
 	}
+	return writeHeadBody(path, head, body)
+}
+
+// writeHeadBody writes a note file, keeping the mode of one that is there.
+func writeHeadBody(path, head, body string) error {
 	if head != "" && !strings.HasSuffix(head, "\n") {
 		head += "\n"
 	}

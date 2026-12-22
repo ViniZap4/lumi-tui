@@ -90,6 +90,7 @@ const (
 	CoreErrTypeFolderName   Key = "core.err_type_folder_name"
 	CoreErrFolderInto       Key = "core.err_folder_into"
 	CoreErrExists           Key = "core.err_exists"
+	CoreErrHeader           Key = "core.err_header"
 	CoreErrRuleTemplate     Key = "core.err_rule_template"
 	CoreErrUnexpectedPlan   Key = "core.err_unexpected_plan"
 	CoreErrOutsideBook      Key = "core.err_outside_book"
@@ -229,6 +230,7 @@ func init() {
 		CoreErrTypeFolderName:   {"digite o novo nome da pasta", "type the folder's new name"},
 		CoreErrFolderInto:       {"uma pasta não pode ir para dentro dela mesma", "a folder cannot move into itself"},
 		CoreErrExists:           {"%s já existe", "%s already exists"},
+		CoreErrHeader:           {"o cabeçalho desta nota não é um YAML que o lumi consegue editar; mude o título no editor", "this note's header is not YAML lumi can edit; change the title in the editor"},
 		CoreErrRuleTemplate:     {"o modelo da regra de %q não existe (%s)", "the template of the %q rule does not exist (%s)"},
 		CoreErrUnexpectedPlan:   {"plano inesperado", "unexpected plan"},
 		CoreErrOutsideBook:      {"caminho fora do livro: %s", "path outside the book: %s"},

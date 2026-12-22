@@ -4,10 +4,10 @@ package domain
 import "time"
 
 type Note struct {
-	ID        string    `yaml:"id"`
+	ID        string    `yaml:"id,omitempty"`
 	Title     string    `yaml:"title"`
-	CreatedAt time.Time `yaml:"created_at"`
-	UpdatedAt time.Time `yaml:"updated_at"`
+	CreatedAt time.Time `yaml:"created_at,omitempty"`
+	UpdatedAt time.Time `yaml:"updated_at,omitempty"`
 	Tags      []string  `yaml:"tags"`
 	Path      string    `yaml:"-"`
 	Content   string    `yaml:"-"`
@@ -20,14 +20,14 @@ type Note struct {
 	// never round-trips into a frontmatter value.
 	HadFrontmatter bool `yaml:"-"`
 
-	// RawFrontmatter holds the original YAML bytes when the file's
-	// frontmatter couldn't be parsed structurally. Set by ReadNote on
-	// parse failure; honoured by WriteNote, which emits these bytes
-	// verbatim instead of re-marshalling — that way a corrupted
-	// frontmatter block (custom fields, malformed YAML, comments)
-	// survives a round-trip through lumi instead of being silently
-	// dropped on the next save. Empty when the frontmatter parsed
-	// cleanly.
+	// Head is the header as read: both `---` lines, everything between
+	// them and the blank lines after. Writers keep these bytes and edit
+	// only the lines of a field that changed.
+	Head string `yaml:"-"`
+
+	// RawFrontmatter holds the YAML bytes when the header could not be
+	// parsed into this struct (its fields then come from the file). Set by
+	// ReadNote; such a header is never edited through this struct.
 	RawFrontmatter []byte `yaml:"-"`
 }
 

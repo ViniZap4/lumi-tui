@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -145,6 +146,11 @@ func (m Model) submitInput(mode, value string) (tea.Model, tea.Cmd) {
 			return m.inputErr(p.err)
 		case planNone:
 			return m, nil
+		}
+		if p.title != "" { // before the file moves
+			if err := filesystem.CheckRename(it.Note, p.title); errors.Is(err, filesystem.ErrHeader) {
+				return m.inputErr(i18n.T(i18n.CoreErrHeader))
+			}
 		}
 		// A path change (or a plain note's title rename, which renames its
 		// file) runs through note.move so links follow the note.

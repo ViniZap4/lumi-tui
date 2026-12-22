@@ -9,7 +9,9 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/vinizap/lumi/tui-client/domain"
 	"github.com/vinizap/lumi/tui-client/filesystem"
+	"github.com/vinizap/lumi/tui-client/i18n"
 )
 
 // keyMsg builds the KeyMsg Bubbletea would deliver for a key name.
@@ -261,6 +263,61 @@ func TestYankPasteMakesCopyWithNewID(t *testing.T) {
 	m = keys(t, m, "p")
 	if _, err := os.Stat(filepath.Join(root, "beta", "one-copy-2.md")); err != nil {
 		t.Fatalf("second paste: %v (items %v)", err, names(m))
+	}
+}
+
+// A copy is a new note (id, title, dates) with every other property of the
+// source, line by line.
+func TestPasteKeepsTheOtherProperties(t *testing.T) {
+	src := "---\n# meu\nkey: LUMI-7\ndue: 2026-03-01 # prazo\ncreated_at: 2020-02-16 # c\nid: a\ntitle: \"A\" # t\nlongform:\n  id: dentro\n  n: 007\ntags: [x,  y]\n---\n\ncorpo\n"
+	twice := "---\nid: a\ntitle: A\ntitle: B\ndue: 2026-03-01\n---\n\ncorpo\n"
+	paste := func(text string) (string, *domain.Note) {
+		t.Helper()
+		dir := t.TempDir()
+		p := filepath.Join(dir, "a.md")
+		if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		n, _ := filesystem.ReadNote(p)
+		cp, err := pasteNote(n, dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := os.ReadFile(cp.Path)
+		if orig, _ := os.ReadFile(p); string(orig) != text {
+			t.Fatalf("source changed:\n%s", orig)
+		}
+		return string(raw), cp
+	}
+	got, cp := paste(src)
+	want := strings.Replace(src, "id: a\n", "id: "+cp.ID+"\n", 1)
+	want = strings.Replace(want, `"A"`, `"A copy"`, 1)
+	want = strings.Replace(want, "2020-02-16", cp.CreatedAt.Format(time.RFC3339), 1)
+	if got != want || cp.ID == "a" || cp.ID == "" {
+		t.Errorf("copy:\n%s\nwant:\n%s", got, want)
+	}
+	if got, _ := paste(twice); got != strings.Replace(twice, "id: a\n", "", 1) {
+		t.Errorf("copy of a broken header:\n%s", got)
+	}
+}
+
+// A header lumi cannot edit: the rename says so and nothing moves.
+func TestRenameOfABrokenHeaderChangesNothing(t *testing.T) {
+	m, root := explorer(t)
+	p := filepath.Join(root, "quebrada.md")
+	text := "---\nid: q\ntitle: A\ntitle: B\n---\n\ncorpo\n"
+	if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	m = keys(t, m, "R")
+	m = moveTo(t, m, "Quebrada")
+	mm, _ := m.submitInput("rename", "beta/Novo nome")
+	m = mm.(Model)
+	if raw, _ := os.ReadFile(p); string(raw) != text {
+		t.Fatalf("file:\n%s", raw)
+	}
+	if m.toastMsg != i18n.T(i18n.CoreErrHeader) {
+		t.Fatalf("message %q", m.toastMsg)
 	}
 }
 

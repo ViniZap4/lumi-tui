@@ -381,7 +381,9 @@ func (m Model) applyFolderRename(p folderRenamePlan) (string, error) {
 }
 
 // pasteNote writes a copy of src into dir with a non-colliding title.
-// The copy never inherits the source's id (it is a new note).
+// The copy never inherits the source's id (it is a new note) and keeps its
+// other properties, an issue's key included (SPEC-PROJECTS-V2 §3: lumi
+// reports the duplicate and never renumbers by itself).
 func pasteNote(src *domain.Note, dir string) (*domain.Note, error) {
 	taken := map[string]bool{}
 	if notes, err := filesystem.ListNotes(dir); err == nil {
@@ -390,14 +392,5 @@ func pasteNote(src *domain.Note, dir string) (*domain.Note, error) {
 		}
 	}
 	title := copyTitle(src.Title, taken)
-	n, err := filesystem.CreateNote(dir, title)
-	if err != nil {
-		return nil, err
-	}
-	n.Content = src.Content
-	n.Tags = append([]string(nil), src.Tags...)
-	if err := filesystem.WriteNote(n); err != nil {
-		return nil, err
-	}
-	return n, nil
+	return filesystem.CopyNote(src, dir, title)
 }

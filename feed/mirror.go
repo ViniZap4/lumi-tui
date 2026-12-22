@@ -194,10 +194,11 @@ func (m *Mirror) ApplyNote(ctx context.Context, rn account.RemoteNote, st *Mirro
 		}
 		switch {
 		case fmKnown:
-			// The server's frontmatter, verbatim keys and all: Obsidian,
-			// other tools and every detector (kanban-plugin, lumi-view)
-			// see the file the server holds.
-			if wrote, err = filesystem.WriteIfChanged(dest, filesystem.MarkdownBytes(fm, text)); err != nil {
+			// The server's frontmatter, every key: Obsidian, other tools
+			// and every detector (kanban-plugin, lumi-view) see what the
+			// server holds. It comes as JSON, so lines that already say
+			// the same keep their bytes (comments, order, spelling).
+			if wrote, err = filesystem.MirrorNote(dest, fm, text); err != nil {
 				return err
 			}
 		case !canvas && local.HadFrontmatter:

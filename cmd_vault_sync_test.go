@@ -5,6 +5,8 @@ import (
 	"github.com/vinizap/lumi/tui-client/i18n"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -334,5 +336,58 @@ func TestRunVaultSyncCmdMissingAccount(t *testing.T) {
 	}
 	if !strings.Contains(stderr.String(), "nenhuma conta conectada") {
 		t.Errorf("error message missing 'no signed-in account': %s", stderr.String())
+	}
+}
+
+// A note this folder never had arrives with every property the server holds.
+// When they cannot be read it is left for the next sync: without its id it
+// would be sent as a new note.
+func TestVaultSyncFirstPullWritesServerHeader(t *testing.T) {
+	withLang(t, i18n.En)
+	tmp := t.TempDir()
+	t.Setenv("HOME", tmp)
+	srv := fakeserver.New("v1", "work")
+	defer srv.Close()
+	fail := true
+	front, err := url.Parse(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxy := httputil.NewSingleHostReverseProxy(front)
+	gate := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if fail && strings.HasSuffix(r.URL.Path, "/content") {
+			http.Error(w, "{}", http.StatusInternalServerError)
+			return
+		}
+		proxy.ServeHTTP(w, r)
+	}))
+	defer gate.Close()
+	seedAccount(t, gate.URL)
+	srv.AddNote("n1", "a.md", "corpo")
+	srv.SetFrontmatter("n1", map[string]any{"title": "A", "due": "2026-03-01T00:00:00Z", "longform": map[string]any{"format": "scenes"}, "tags": []any{"x"}})
+	dir := filepath.Join(tmp, "work")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(dir, "a.md")
+	var out, errOut bytes.Buffer
+	sync := func() int { return runVaultSyncCmd([]string{gate.URL + "/work", dir}, &out, &errOut) }
+	if code := sync(); code == 0 {
+		t.Errorf("exit 0 with a note not pulled: %s", out.String())
+	}
+	if raw, err := os.ReadFile(file); err == nil {
+		t.Errorf("file written with a partial header:\n%s", raw)
+	}
+	fail = false
+	if code := sync(); code != 0 {
+		t.Fatalf("exit %d: %s", code, errOut.String())
+	}
+	raw, _ := os.ReadFile(file)
+	want := "---\nid: n1\ntitle: A\ntags:\n  - x\ndue: 2026-03-01\nlongform:\n  format: scenes\n---\n\ncorpo\n"
+	if string(raw) != want {
+		t.Fatalf("file:\n%s\nwant:\n%s", raw, want)
+	}
+	if got := srv.ImportedPaths(); len(got) != 0 {
+		t.Fatalf("sent back as new: %v", got)
 	}
 }

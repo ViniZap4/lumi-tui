@@ -60,15 +60,28 @@ func nextAvailablePath(dir, id string) (string, string, error) {
 	return "", "", fmt.Errorf("could not find available filename for %q", id)
 }
 
-// RenameNote updates the title and timestamp of an existing note and
-// writes it back. For plain-markdown notes (HadFrontmatter == false)
+// RenameNote updates the title and timestamp of an existing note in its
+// file, whose text stays as it is on disk. A header that cannot be edited
+// is ErrHeader. For plain-markdown notes (HadFrontmatter == false)
 // the title lives in the filename and there's no metadata to mutate;
 // in that case we rename the file on disk to track the new title.
 func RenameNote(note *domain.Note, newTitle string) error {
 	if note.HadFrontmatter {
-		note.Title = newTitle
-		note.UpdatedAt = time.Now()
-		return WriteNote(note)
+		data, err := os.ReadFile(note.Path)
+		if err != nil {
+			return err
+		}
+		now := time.Now()
+		head, _ := splitHead(data)
+		next, err := editHead(head, setText("title", newTitle), setTime("updated_at", now).ifPresent())
+		if err != nil {
+			return err
+		}
+		if _, err := WriteIfChanged(note.Path, append([]byte(next), data[len(head):]...)); err != nil {
+			return err
+		}
+		note.Title, note.UpdatedAt, note.Head = newTitle, now, next
+		return nil
 	}
 	// Plain markdown: there's no in-file title to update. Rename the
 	// file on disk so listing reflects the new name. Title in memory
@@ -86,6 +99,21 @@ func RenameNote(note *domain.Note, newTitle string) error {
 	note.ID = finalID
 	note.Title = newTitle
 	return nil
+}
+
+// CheckRename says whether RenameNote can write newTitle in a note's header
+// (ErrHeader when not), without writing.
+func CheckRename(note *domain.Note, newTitle string) error {
+	if !note.HadFrontmatter {
+		return nil
+	}
+	data, err := os.ReadFile(note.Path)
+	if err != nil {
+		return err
+	}
+	head, _ := splitHead(data)
+	_, err = editHead(head, setText("title", newTitle))
+	return err
 }
 
 // RenameTarget is the file RenameNote would move a plain markdown note
@@ -112,32 +140,32 @@ func DeleteNote(note *domain.Note) error {
 	return os.Remove(note.Path)
 }
 
-// DuplicateNote writes a copy of an existing note next to it. The
-// duplicate inherits the frontmatter mode of the original (a plain
-// markdown duplicate stays plain).
-func DuplicateNote(note *domain.Note) (*domain.Note, error) {
-	dir := filepath.Dir(note.Path)
-	baseID := generateIDFromStem(note.Title + " copy")
-	newPath, finalID, err := nextAvailablePath(dir, baseID)
+// CopyNote writes src as a new note titled title in dir. The copy keeps
+// the header of src line by line, with an id, a title and dates of its own.
+func CopyNote(src *domain.Note, dir, title string) (*domain.Note, error) {
+	path, id, err := nextAvailablePath(dir, generateIDFromStem(title))
 	if err != nil {
 		return nil, err
 	}
-
 	now := time.Now()
-	newNote := &domain.Note{
-		ID:             finalID,
-		Title:          note.Title + " (copy)",
-		Content:        note.Content,
-		Tags:           append([]string(nil), note.Tags...),
-		CreatedAt:      now,
-		UpdatedAt:      now,
-		Path:           newPath,
-		HadFrontmatter: note.HadFrontmatter,
+	n := &domain.Note{ID: id, Title: title, Tags: append([]string{}, src.Tags...), CreatedAt: now, UpdatedAt: now,
+		Path: path, Content: src.Content, HadFrontmatter: true}
+	if src.Head == "" {
+		return n, WriteNote(n)
 	}
-	if err := WriteNote(newNote); err != nil {
-		return nil, err
+	n.Head = copyHead(src.Head, id, title, setTime("created_at", now).ifPresent(), setTime("updated_at", now).ifPresent())
+	return n, ReplaceBody(n)
+}
+
+// ConflictCopy writes src to path as a note without an id (it stays on this
+// device) and with the title given. The rest of its header is unchanged.
+func ConflictCopy(src *domain.Note, path, title string) error {
+	n := *src
+	n.Path, n.ID, n.Title = path, "", title
+	if n.Head != "" {
+		n.Head = copyHead(n.Head, "", title)
 	}
-	return newNote, nil
+	return ReplaceBody(&n)
 }
 
 // MoveFolder moves a directory tree to a new parent. Refuses
@@ -159,20 +187,6 @@ func MoveNote(note *domain.Note, destDir string) error {
 	}
 	note.Path = newPath
 	return nil
-}
-
-// SaveNote writes the current state of a note. Routes through
-// WriteNote so the HadFrontmatter branch is honoured (lumi-managed
-// notes get fresh YAML; plain-markdown notes are preserved verbatim
-// to avoid silent file mutation).
-//
-// UpdatedAt is bumped automatically for lumi-managed notes; plain
-// notes don't carry an UpdatedAt anyway.
-func SaveNote(note *domain.Note) error {
-	if note.HadFrontmatter {
-		note.UpdatedAt = time.Now()
-	}
-	return WriteNote(note)
 }
 
 func CreateFolder(parentDir, name string) error {

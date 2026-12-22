@@ -89,3 +89,38 @@ func FuzzReadNoteWriteBody(f *testing.F) {
 		}
 	})
 }
+
+// FuzzRenameKeepsHeader: a rename never panics, and it either reports an
+// error and leaves the file alone or keeps the body and every key but
+// title and updated_at.
+func FuzzRenameKeepsHeader(f *testing.F) {
+	seedNotes(f)
+	f.Add([]byte("---\n" + richHeader + "---\n\ncorpo\n"))
+	f.Fuzz(func(t *testing.T, data []byte) {
+		p := filepath.Join(t.TempDir(), "n.md")
+		if err := os.WriteFile(p, data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		n, _ := ReadNote(p)
+		if n == nil || !n.HadFrontmatter {
+			return
+		}
+		err := RenameNote(n, "Novo: título")
+		out, _ := os.ReadFile(p)
+		if err != nil {
+			if !bytes.Equal(out, data) {
+				t.Fatalf("%v, but the file changed:\n%q\n%q", err, data, out)
+			}
+			return
+		}
+		_, was, _ := splitFrontmatter(data)
+		y, is, ok := splitFrontmatter(out)
+		if !ok || !bytes.Equal(was, is) {
+			t.Fatalf("body changed:\n%q\n%q", data, out)
+		}
+		r, err := headerRoot(string(y))
+		if err != nil || r.Content[find(r, "title")+1].Value != "Novo: título" {
+			t.Fatalf("title not written:\n%q\n%q", data, out)
+		}
+	})
+}

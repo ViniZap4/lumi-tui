@@ -331,8 +331,25 @@ func runVaultSyncCmd(args []string, stdout, stderr io.Writer) int {
 			stats.PullFailed++
 			continue
 		}
-		note := buildNoteFromRemote(n, snap, dest)
-		if err := filesystem.WriteNote(note); err != nil {
+		data := []byte(snap.Text) // a canvas is raw JSON
+		if !filesystem.IsCanvas(dest) {
+			// The server's header, every key. When it cannot be read the
+			// note is left for the next sync: a file without its id would
+			// be sent as a new note, and one with half its properties
+			// would look complete.
+			var fm []byte
+			c, err := client.GetNoteContent(ctx, vault.ID, n.ID)
+			if err == nil {
+				fm, err = filesystem.RenderFrontmatter(c.Frontmatter, n.ID)
+			}
+			if err != nil {
+				fmt.Fprintf(stderr, i18n.T(i18n.CliSyncErrPull), n.Path, err)
+				stats.PullFailed++
+				continue
+			}
+			data = filesystem.MarkdownBytes(fm, snap.Text)
+		}
+		if _, err := filesystem.WriteIfChanged(dest, data); err != nil {
 			fmt.Fprintf(stderr, i18n.T(i18n.CliSyncErrWrite), dest, err)
 			stats.PullFailed++
 			continue
@@ -478,26 +495,6 @@ func scanLocalNotesDetail(root string) (map[string]*domain.Note, []string, error
 		return nil, nil, err
 	}
 	return out, noID, nil
-}
-
-// buildNoteFromRemote constructs a fresh domain.Note ready for a first
-// write to disk. Frontmatter is synthesized from the list-row metadata
-// (we have id/title/timestamps) plus the snapshot body.
-func buildNoteFromRemote(meta account.RemoteNote, snap *account.NoteSnapshot, dest string) *domain.Note {
-	note := &domain.Note{
-		ID:             meta.ID,
-		Title:          meta.Title,
-		Path:           dest,
-		Content:        snap.Text,
-		HadFrontmatter: !filesystem.IsCanvas(dest), // canvases are raw JSON
-	}
-	if t, err := time.Parse(time.RFC3339, meta.CreatedAt); err == nil {
-		note.CreatedAt = t
-	}
-	if t, err := time.Parse(time.RFC3339, meta.UpdatedAt); err == nil {
-		note.UpdatedAt = t
-	}
-	return note
 }
 
 // assertSafeRelPath rejects server-supplied paths that would escape the
