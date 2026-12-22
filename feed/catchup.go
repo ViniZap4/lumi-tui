@@ -113,6 +113,7 @@ func (s *Syncer) CatchUp(ctx context.Context, api ChangesAPI) (CatchUpResult, er
 		}
 		return nil
 	}
+	s.RefreshMarks(false)
 	s.AdoptHeaderIDs(ctx, false)
 	if m != nil {
 		for id, sn := range maps.Clone(cache.Stuck) {

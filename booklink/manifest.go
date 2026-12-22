@@ -383,9 +383,9 @@ func WithID(content, id string) string {
 	}
 	if frontmatter(content) != "" {
 		i := strings.Index(content, "\n") + 1
-		return content[:i] + "id: " + id + nl + content[i:]
+		return content[:i] + "id: " + filesystem.YAMLID(id) + nl + content[i:]
 	}
-	return "---" + nl + "id: " + id + nl + "---" + nl + nl + content
+	return "---" + nl + "id: " + filesystem.YAMLID(id) + nl + "---" + nl + nl + content
 }
 
 var idLineRE = regexp.MustCompile(`(?m)^id:[^\r\n]*`)
@@ -396,7 +396,7 @@ func SetID(content, id string) string {
 	if fm != "" {
 		start := strings.Index(content, "\n") + 1
 		if loc := idLineRE.FindStringIndex(fm); loc != nil {
-			return content[:start+loc[0]] + "id: " + id + content[start+loc[1]:]
+			return content[:start+loc[0]] + "id: " + filesystem.YAMLID(id) + content[start+loc[1]:]
 		}
 	}
 	return WithID(content, id)

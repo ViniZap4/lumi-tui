@@ -74,7 +74,8 @@ func (m *Mirror) buildIndex() {
 			m.broken[string(g[1])] = p
 		}
 		id := m.idOf(p, n)
-		if _, dup := m.index[id]; !dup {
+		// the note's own file wins
+		if _, dup := m.index[id]; !dup || filepath.ToSlash(m.Cache.Notes[id].Path) == m.rel(p) {
 			m.index[id] = p
 		}
 		return true
@@ -157,11 +158,17 @@ type UnreadableError struct {
 	// Outside: the path goes through a link that leaves the book folder, so
 	// nothing was read or written.
 	Outside bool
+	// NoAccess: it is the file of a note this account no longer sees, at the
+	// path of another.
+	NoAccess bool
 }
 
 func (e *UnreadableError) Error() string {
 	if e.Outside {
 		return filesystem.ErrOutside.Error()
+	}
+	if e.NoAccess {
+		return i18n.T(i18n.CliFeedPathNoAccess)
 	}
 	return i18n.T(i18n.CliFeedUnreadable)
 }
@@ -169,6 +176,15 @@ func (e *UnreadableError) Error() string {
 // fileError is the UnreadableError of the file at p.
 func (s *Syncer) fileError(p string) *UnreadableError {
 	return &UnreadableError{Path: s.rel(p), Outside: !s.inside(p)}
+}
+
+// TakenError is for a note whose path has another file.
+func (s *Syncer) TakenError(p string) *UnreadableError {
+	e := s.fileError(p)
+	for id, u := range s.Cache.Unsynced {
+		e.NoAccess = e.NoAccess || s.isHidden(id) && filepath.ToSlash(u.Path) == e.Path
+	}
+	return e
 }
 
 // ApplyNote brings one changed note into the folder.
@@ -252,7 +268,7 @@ func (m *Mirror) ApplyNote(ctx context.Context, rn account.RemoteNote, st *Mirro
 		// Another file, or this note with a header lumi cannot read, sits at
 		// the path: never clobber (checked again before writing).
 		if _, err := os.Lstat(dest); err == nil || !m.inside(dest) {
-			return m.fileError(dest)
+			return m.TakenError(dest)
 		}
 		// The same note under another name, its header with a slip: a second
 		// file would have its id.
@@ -352,7 +368,7 @@ func (m *Mirror) ApplyNote(ctx context.Context, rn account.RemoteNote, st *Mirro
 		}
 	} else {
 		if _, err := os.Lstat(dest); err == nil || !m.inside(dest) {
-			return m.fileError(dest)
+			return m.TakenError(dest)
 		}
 		if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 			return err
@@ -493,8 +509,18 @@ func (s *Syncer) stopHidden(id, p string, st *MirrorStats) error {
 			_, err = os.Lstat(filepath.Join(s.Root, rel))
 		}
 		if errors.Is(err, os.ErrNotExist) {
-			delete(s.Cache.Stuck, id)
-			return s.Forget(id)
+			if e := s.Cache.Notes[id]; !e.byPath(id) {
+				delete(s.Cache.Stuck, id)
+				return s.Forget(id)
+			}
+			// maybe moved: its text must not come back as a new note
+			if err := s.StopSyncing(id, UnsyncedHidden); err != nil {
+				return err
+			}
+			u := s.Cache.Unsynced[id]
+			u.Path = ""
+			s.Cache.Unsynced[id] = u
+			return nil
 		}
 	}
 	if err := s.StopSyncing(id, UnsyncedHidden); err != nil {
@@ -504,6 +530,7 @@ func (s *Syncer) stopHidden(id, p string, st *MirrorStats) error {
 	if p != "" {
 		u.Path = s.rel(p)
 		s.Cache.Unsynced[id] = u
+		s.markHash(id)
 	}
 	if rel, err := safeRel(u.Path); err == nil && s.Root != "" {
 		if _, err := os.Lstat(filepath.Join(s.Root, rel)); err == nil {

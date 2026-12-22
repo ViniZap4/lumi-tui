@@ -782,16 +782,139 @@ func TestVaultSyncWritesTheIDOfAnImport(t *testing.T) {
 	if code, out := sync(); code != 0 || len(srv.ImportedPaths()) != 3 || strings.TrimSpace(srv.Text("n0tr")) != "um, meu" {
 		t.Fatalf("exit %d, imported %v, server %q\n%s", code, srv.ImportedPaths(), srv.Text("n0tr"), out)
 	}
-	// that id turns out to be a real note: the file is named, and neither note
-	// is touched
+	// that id turns out to be a real note: they are two
 	srv.AddNote("preso", "deles.md", "deles")
 	writeFile(t, dir, "trava.md", "---\nid: &x preso\n---\n\num, meu, dois\n")
-	code, out := sync()
-	if code != 2 || !strings.Contains(out, "trava.md: the file could not be read as this note") || srv.Text("preso") != "deles" {
-		t.Fatalf("exit %d, server %q\n%s", code, srv.Text("preso"), out)
+	if code, out := sync(); code != 0 || srv.Text("preso") != "deles" || strings.TrimSpace(srv.Text("n0tr")) != "um, meu, dois" {
+		t.Fatalf("exit %d, server %q and %q\n%s", code, srv.Text("preso"), srv.Text("n0tr"), out)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "deles.md")); err == nil || strings.TrimSpace(srv.Text("n0tr")) != "um, meu, dois" {
-		t.Fatalf("%v, server %q", err, srv.Text("n0tr"))
+	if readBody(t, filepath.Join(dir, "deles.md")).Content != "deles" {
+		t.Fatal("not received")
+	}
+}
+
+// The same line in a file that was renamed too: nothing says which note it is
+// once its id is a real one, so the file is named and neither note is touched.
+func TestVaultSyncNamesAFileItCannotRelease(t *testing.T) {
+	srv, dir, sync := syncEnv(t)
+	srv.TakenIDs = map[string]string{"trava": "n0tr"}
+	writeFile(t, dir, "trava.md", "---\nid: &x preso\n---\n\num\n")
+	if code, out := sync(); code != 0 {
+		t.Fatal(out)
+	}
+	if err := os.Rename(filepath.Join(dir, "trava.md"), filepath.Join(dir, "outra.md")); err != nil {
+		t.Fatal(err)
+	}
+	srv.AddNote("preso", "deles.md", "deles")
+	code, out := sync()
+	if code != 2 || !strings.Contains(out, "outra.md: the file could not be read as this note") || srv.Text("preso") != "deles" || strings.TrimSpace(srv.Text("n0tr")) != "um" {
+		t.Fatalf("exit %d, server %q and %q\n%s", code, srv.Text("preso"), srv.Text("n0tr"), out)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "deles.md")); err == nil {
+		t.Fatal("received")
+	}
+}
+
+// An import gave the note another id; a second file with the old one, first in
+// the folder, is another note. Its text never reaches the first one.
+func TestVaultSyncASecondFileWithTheOldID(t *testing.T) {
+	srv, dir, sync := syncEnv(t)
+	srv.TakenIDs = map[string]string{"meu": "n0op"}
+	writeFile(t, dir, "novo.md", "---\nid: meu\n---\n\num\n")
+	if code, out := sync(); code != 0 {
+		t.Fatal(out)
+	}
+	srv.TakenIDs["meu"] = "n0dois"
+	writeFile(t, dir, "a.md", "---\nid: meu\n---\n\noutra coisa\n")
+	srv.RemoteEdit("n0op", "um, dela")
+	for range 2 {
+		if code, out := sync(); code != 0 || srv.Text("n0op") != "um, dela" || strings.TrimSpace(srv.Text("n0dois")) != "outra coisa" || len(srv.ImportedPaths()) != 2 {
+			t.Fatalf("exit %d, server %q and %q, imported %v\n%s", code, srv.Text("n0op"), srv.Text("n0dois"), srv.ImportedPaths(), out)
+		}
+	}
+	if a, b := readBody(t, filepath.Join(dir, "novo.md")), readBody(t, filepath.Join(dir, "a.md")); a.Content != "um, dela" || b.Content != "outra coisa" || a.ID != "n0op" || b.ID != "n0dois" {
+		t.Fatalf("%+v\n%+v", a, b)
+	}
+	if len(srv.Diffs()) != 0 {
+		t.Fatalf("sent %v", srv.Diffs())
+	}
+}
+
+// A plain file named after the old id is not that note either, not even when
+// the note's own file is gone.
+func TestVaultSyncAFileNamedAfterTheOldID(t *testing.T) {
+	srv, dir, sync := syncEnv(t)
+	srv.TakenIDs = map[string]string{"meu": "n0op"}
+	writeFile(t, dir, "novo.md", "---\nid: meu\n---\n\num\n")
+	if code, out := sync(); code != 0 {
+		t.Fatal(out)
+	}
+	srv.TakenIDs = nil
+	if err := os.Remove(filepath.Join(dir, "novo.md")); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, dir, "meu.md", "outra coisa\n")
+	if code, out := sync(); code != 0 || strings.TrimSpace(srv.Text("n0op")) != "um" || len(srv.Diffs()) != 0 || strings.TrimSpace(srv.Text("meu")) != "outra coisa" {
+		t.Fatalf("exit %d, server %q, imported %v\n%s", code, srv.Text("n0op"), srv.ImportedPaths(), out)
+	}
+}
+
+// A file without a header loses its "no access" mark when it is moved inside
+// the book: its text still does not go back as a new note.
+func TestVaultSyncAMovedHiddenFileIsNotImported(t *testing.T) {
+	for _, when := range []string{"after a sync", "edited, after a sync", "before any sync", "deleted"} {
+		t.Run(when, func(t *testing.T) {
+			srv, dir, sync := syncEnv(t)
+			writeFile(t, dir, "sub/leia.md", "texto da nota\n")
+			if code, out := sync(); code != 0 {
+				t.Fatal(out)
+			}
+			reason := "hidden"
+			if when == "deleted" { // the server says so: the file is the person's
+				reason = "deleted"
+			}
+			srv.RemoveNote("sub-leia", reason, "")
+			if when == "edited, after a sync" {
+				writeFile(t, dir, "sub/leia.md", "texto da nota, meu\n")
+			}
+			if strings.HasSuffix(when, "after a sync") {
+				if _, out := sync(); !strings.Contains(out, "no access") {
+					t.Fatal(out)
+				}
+			}
+			writeFile(t, dir, "outra/x", "")
+			if err := os.Rename(filepath.Join(dir, "sub", "leia.md"), filepath.Join(dir, "outra", "nome.md")); err != nil {
+				t.Fatal(err)
+			}
+			want := 1
+			if when == "deleted" {
+				want = 2
+			}
+			for range 2 {
+				_, out := sync()
+				if len(srv.ImportedPaths()) != want || want == 1 && !strings.Contains(out, "nome.md: it has the same text as a note you no longer have access to") {
+					t.Fatalf("imported %v\n%s", srv.ImportedPaths(), out)
+				}
+			}
+		})
+	}
+}
+
+// The path of a new note is held by the file of one without access.
+func TestVaultSyncSaysWhatHoldsThePath(t *testing.T) {
+	srv, dir, sync := syncEnv(t)
+	srv.RemoveNote("n1", "hidden", "")
+	sync()
+	srv.AddNote("n0op", "um.md", "do servidor")
+	code, out := sync()
+	if code != 2 || !strings.Contains(out, "um.md: a file without access holds this path; move it out of the book") {
+		t.Fatalf("exit %d\n%s", code, out)
+	}
+	if err := os.Rename(filepath.Join(dir, "um.md"), filepath.Join(t.TempDir(), "um.md")); err != nil {
+		t.Fatal(err)
+	}
+	if code, out = sync(); code != 0 || readBody(t, filepath.Join(dir, "um.md")).Content != "do servidor" {
+		t.Fatalf("exit %d\n%s", code, out)
 	}
 }
 

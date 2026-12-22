@@ -57,9 +57,9 @@ func (s *Syncer) IsUnsynced(noteID string) bool {
 // the note (its cache entry and 3-way base) and marks the local file as
 // no longer synced. The file itself is left alone.
 func (s *Syncer) StopSyncing(noteID, reason string) error {
-	rel := ""
+	rel, hash := "", ""
 	if e, ok := s.Cache.Notes[noteID]; ok {
-		rel = e.Path
+		rel, hash = e.Path, e.Hash
 	} else if sn, ok := s.Cache.Stuck[noteID]; ok {
 		rel = sn.Path
 	}
@@ -68,11 +68,96 @@ func (s *Syncer) StopSyncing(noteID, reason string) error {
 	if s.Cache.Unsynced == nil {
 		s.Cache.Unsynced = map[string]UnsyncedNote{}
 	}
-	if prev, ok := s.Cache.Unsynced[noteID]; ok && rel == "" {
+	prev := s.Cache.Unsynced[noteID]
+	if rel == "" {
 		rel = prev.Path
 	}
-	s.Cache.Unsynced[noteID] = UnsyncedNote{Path: rel, Reason: reason, Since: s.now().UTC()}
+	u := UnsyncedNote{Path: rel, Reason: reason, Since: s.now().UTC(), Hashes: prev.Hashes}
+	u.addHash(hash)
+	s.Cache.Unsynced[noteID] = u
+	s.markHash(noteID)
 	return s.Bases.Delete(noteID)
+}
+
+// addHash keeps the text as last synced and the newest one seen.
+func (u *UnsyncedNote) addHash(h string) {
+	if h == "" || h == BodyHash("") || slices.Contains(u.Hashes, h) {
+		return
+	}
+	if len(u.Hashes) > 1 {
+		u.Hashes = u.Hashes[:1:1]
+	}
+	u.Hashes = append(u.Hashes, h)
+}
+
+// markHash records the text the file of an unsynced note has now.
+func (s *Syncer) markHash(id string) {
+	u := s.Cache.Unsynced[id]
+	if s.Root == "" || u.Path == "" {
+		return
+	}
+	p, n := s.fileOf(NoteEntry{Path: u.Path})
+	if n == nil || filesystem.HasHeaderID(n) && !filesystem.IsCanvas(p) && n.ID != id && s.ServerID(n.ID) != id {
+		return // gone, or another note by now
+	}
+	u.addHash(BodyHash(n.Content))
+	s.Cache.Unsynced[id] = u
+}
+
+// RefreshMarks is markHash for every unsynced note; without all, only for the
+// marks of an older version, which kept no hash.
+func (s *Syncer) RefreshMarks(all bool) {
+	for id, u := range s.Cache.Unsynced {
+		if all || len(u.Hashes) == 0 {
+			s.markHash(id)
+		}
+	}
+}
+
+// IsHiddenText says whether a file about to be sent as a new note has the text
+// of a note this account no longer sees: a file known only by its path loses
+// its mark when it is moved. listed says which ids are in the server's list. A
+// moved file whose note went away before any sync noticed counts too, so the
+// server is asked about that note; dry skips it, because it writes. After an
+// error the file must wait.
+func (s *Syncer) IsHiddenText(ctx context.Context, n *domain.Note, listed func(id string) bool, dry bool) (bool, error) {
+	if strings.TrimSpace(n.Content) == "" {
+		return false, nil
+	}
+	h := BodyHash(n.Content)
+	for id, u := range s.Cache.Unsynced {
+		if s.isHidden(id) && slices.Contains(u.Hashes, h) {
+			return true, nil
+		}
+	}
+	if dry {
+		return false, nil
+	}
+	var same []string
+	for id, e := range s.Cache.Notes {
+		if e.Hash != h || listed(id) || !e.byPath(id) {
+			continue
+		}
+		if _, gone := s.place(e, n.Path); gone {
+			same = append(same, id)
+		}
+	}
+	for _, id := range same {
+		if there, err := s.StillThere(ctx, id); err != nil {
+			return false, err
+		} else if there != nil {
+			continue
+		}
+		if _, how, _ := s.SettleMissing(ctx, id, ""); how == SettledUnsynced {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// byPath: only its path says which note the file is.
+func (e NoteEntry) byPath(id string) bool {
+	return e.Plain || e.maybePlain(id) || filesystem.IsCanvas(e.Path)
 }
 
 // Resume clears the unsynced mark of a note the server shows again. Its file,
@@ -142,9 +227,9 @@ func (s *Syncer) ReleaseAlias(id string) error {
 		p = ""
 	case n != nil && !filesystem.HasHeaderID(n) && !filesystem.IsCanvas(p):
 		return s.fileError(p) // its header cannot be read
-	case n != nil && n.ID == to:
-		p = ""
-	case n == nil || n.ID != id: // renamed since the last sync
+	case n != nil && (n.ID != id || s.Cache.Aliases[aliasAt(id, s.rel(p))] == to):
+		p = "" // its header does not say id, or cannot say another
+	case n == nil: // renamed since the last sync
 		var found []string
 		s.walkNotes(func(q string, n *domain.Note) bool {
 			if filesystem.HasHeaderID(n) && n.ID == id {
@@ -386,11 +471,53 @@ func (s *Syncer) idOf(absPath string, n *domain.Note) string {
 	if id == "" {
 		return ""
 	}
-	id = s.ServerID(id)
+	if a, ok := s.Cache.Aliases[aliasAt(id, s.rel(absPath))]; ok && filesystem.HasHeaderID(n) {
+		return a
+	}
+	if a, ok := s.Cache.Aliases[id]; ok && s.aliasCounts(a, absPath, n) {
+		id = a
+	}
 	if s.isOther(id, absPath, n) {
 		return ""
 	}
 	return id
+}
+
+// aliasCounts: the file at absPath, whose own id is another name for id, is
+// that note's file. The one at the note's path is. One elsewhere is only when
+// its header says so and the note's file is gone (a rename); else it is a note
+// of its own, whose text must never replace the other's. A note without a
+// cache entry (hidden, say) has no file to compare: its name keeps the text
+// from being sent.
+func (s *Syncer) aliasCounts(id, absPath string, n *domain.Note) bool {
+	e, known := s.Cache.Notes[id]
+	if !known {
+		e.Path = firstNonEmpty(s.Cache.Unsynced[id].Path, s.Cache.Stuck[id].Path)
+	}
+	own, gone := s.place(e, absPath)
+	if own || filesystem.IsCanvas(absPath) || !filesystem.HasHeaderID(n) {
+		return own
+	}
+	return gone || !known
+}
+
+// place compares the file at absPath with the one of a cache entry: own when
+// it is that one (links and other spellings of the name included), gone when
+// there is none at the entry's path.
+func (s *Syncer) place(e NoteEntry, absPath string) (own, gone bool) {
+	if filepath.ToSlash(e.Path) == s.rel(absPath) {
+		return true, false
+	}
+	rel, err := safeRel(e.Path)
+	if err != nil {
+		return false, true
+	}
+	other, err := os.Stat(filepath.Join(s.Root, rel))
+	if err != nil {
+		return false, errors.Is(err, os.ErrNotExist)
+	}
+	this, err := os.Stat(absPath)
+	return err == nil && os.SameFile(this, other), false
 }
 
 // isOther: the id of the file at absPath was only made from its name
@@ -398,32 +525,18 @@ func (s *Syncer) idOf(absPath string, n *domain.Note) string {
 // (z/leia.md).
 func (s *Syncer) isOther(id, absPath string, n *domain.Note) bool {
 	e, ok := s.Cache.Notes[id]
-	if !ok || filesystem.IsCanvas(absPath) || filesystem.HasHeaderID(n) || e.Path == s.rel(absPath) {
+	if !ok || filesystem.IsCanvas(absPath) || filesystem.HasHeaderID(n) {
 		return false
 	}
-	rel, err := safeRel(e.Path)
-	if err != nil {
-		return false
-	}
-	other, err := os.Stat(filepath.Join(s.Root, rel))
-	if err != nil {
-		return false
-	}
-	this, err := os.Stat(absPath)
-	return err != nil || !os.SameFile(this, other)
+	own, gone := s.place(e, absPath)
+	return !own && !gone
 }
 
-// FileID is the id a file has for this client, before the aliases: "" when it
-// has none of its own. known: the last sync left it at this path without an
-// id in its header.
+// FileID is the server id of a file (idOf): "" when it has none of its own.
+// known: the last sync left it at this path without an id in its header.
 func (s *Syncer) FileID(absPath string, n *domain.Note) (id string, known bool) {
-	if id, ok := s.PlainID(absPath, n); ok {
-		return id, true
-	}
-	if s.isOther(s.ServerID(n.ID), absPath, n) {
-		return "", false
-	}
-	return n.ID, false
+	_, known = s.PlainID(absPath, n)
+	return s.idOf(absPath, n), known
 }
 
 // AdoptHeaderIDs is for the files known by their path that got a header with
@@ -468,7 +581,7 @@ func (s *Syncer) AdoptHeaderIDs(ctx context.Context, all bool) {
 			ids, moved = map[string]string{}, map[string]bool{}
 			s.walkNotes(func(p string, n *domain.Note) bool {
 				if filesystem.HasHeaderID(n) {
-					ids[s.ServerID(n.ID)] = p
+					ids[s.idOf(p, n)] = p
 				} else if _, known := s.PlainID(p, n); !known {
 					moved[BodyHash(n.Content)] = true
 				}
@@ -605,6 +718,25 @@ func (s *Syncer) Alias(localID, id string) {
 	s.Cache.Aliases[localID] = id
 }
 
+// aliasAt is the key of an alias for one file only: the one at rel, whose
+// header says localID and could not be rewritten.
+func aliasAt(localID, rel string) string { return localID + "\n" + rel }
+
+// takeAlias records that the file at absPath, whose header says (or said)
+// localID, is note id. rewritten: the header says id now, and localID is only
+// what an old copy may bring back; the first note that had it keeps it.
+func (s *Syncer) takeAlias(absPath, localID, id string, rewritten bool) {
+	if localID == "" || localID == id {
+		return
+	}
+	if !rewritten {
+		s.Alias(aliasAt(localID, s.rel(absPath)), id)
+	}
+	if a, ok := s.Cache.Aliases[localID]; !ok || !s.Known(a) && !s.IsUnsynced(a) {
+		s.Alias(localID, id)
+	}
+}
+
 // ServerID maps a local id through the re-key aliases.
 func (s *Syncer) ServerID(localID string) string {
 	if a, ok := s.Cache.Aliases[localID]; ok {
@@ -695,13 +827,14 @@ func (s *Syncer) Rekey(oldID, newID, absPath string) (*Conflict, error) {
 			return nil, nil // an alias of "" would take every note without an id
 		}
 	}
+	ok := false
 	if localID == oldID && s.inside(absPath) {
-		if _, err := rewriteFrontmatterID(absPath, oldID, newID); err != nil {
+		var err error
+		if ok, err = rewriteFrontmatterID(absPath, oldID, newID); err != nil {
 			return nil, err
 		}
 	}
-	// also when the header says newID now: an old copy may bring oldID back
-	s.Alias(localID, newID)
+	s.takeAlias(absPath, localID, newID, ok)
 	return nil, nil
 }
 
@@ -712,10 +845,11 @@ func (s *Syncer) TakeID(absPath, localID, id string) {
 	if localID == id {
 		return
 	}
+	ok := false
 	if s.inside(absPath) {
-		_, _ = rewriteFrontmatterID(absPath, localID, id)
+		ok, _ = rewriteFrontmatterID(absPath, localID, id)
 	}
-	s.Alias(localID, id)
+	s.takeAlias(absPath, localID, id, ok)
 }
 
 // rewriteFrontmatterID replaces the value of the top-level `id:` line of
@@ -748,7 +882,7 @@ func rewriteFrontmatterID(path, oldID, newID string) (bool, error) {
 			if v != oldID {
 				return false, nil
 			}
-			out := text[:off] + "id: " + newID + rest + text[off+len(trimmed):]
+			out := text[:off] + "id: " + filesystem.YAMLID(newID) + rest + text[off+len(trimmed):]
 			info, err := os.Stat(path)
 			if err != nil {
 				return false, err

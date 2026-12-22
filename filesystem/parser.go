@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -550,6 +552,21 @@ func IsCanvas(path string) bool { return strings.HasSuffix(strings.ToLower(path)
 func IsNoteFile(name string) bool {
 	l := strings.ToLower(name)
 	return strings.HasSuffix(l, ".md") || strings.HasSuffix(l, ".canvas")
+}
+
+var plainYAML = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9._-]*$`)
+
+// YAMLID is id as the value of a header's `id:` line, quoted by the server's
+// rule: a bare 2026-12-22 is a date, and `no` a boolean.
+func YAMLID(id string) string {
+	switch strings.ToLower(id) {
+	case "true", "false", "null", "yes", "no", "on", "off", "y", "n":
+		return strconv.Quote(id)
+	}
+	if !plainYAML.MatchString(id) {
+		return strconv.Quote(id)
+	}
+	return id
 }
 
 // HasHeaderID reports whether n.ID is the id its header says, not one made

@@ -727,3 +727,48 @@ func TestAdoptHeaderIDsSkipsFilesNobodyTouched(t *testing.T) {
 		t.Fatal("not read with all")
 	}
 }
+
+// Two files with one id: the one at the note's path is the note, whatever the
+// folder's order; an old id counts for the other only once that file is gone.
+func TestTheFileAtItsPathIsTheNote(t *testing.T) {
+	for _, header := range []string{"n0op", "meu"} {
+		e := newPushEnv(t)
+		e.srv.AddNote("n0op", "novo.md", "um")
+		e.catchUp()
+		e.s.Alias("meu", "n0op")
+		second := "---\nid: " + header + "\n---\n\noutra coisa\n"
+		e.put("a.md", second)
+		e.srv.RemoteEdit("n0op", "um, dela")
+		e.catchUp()
+		flushPending(context.Background(), e.s)
+		if e.file("a.md") != second || e.read("novo.md").Content != "um, dela" || len(e.srv.Diffs()) != 0 || conflictCopies(t, e.root) != 0 {
+			t.Fatalf("%s: a.md %q, novo.md %q, sent %v", header, e.file("a.md"), e.file("novo.md"), e.srv.Diffs())
+		}
+		n := e.read("a.md")
+		if id := e.s.idOf(e.path("a.md"), n); header == "meu" && id != "meu" {
+			t.Fatalf("id %q", id)
+		}
+		if err := os.Remove(e.path("novo.md")); err != nil {
+			t.Fatal(err)
+		}
+		if id := e.s.idOf(e.path("a.md"), n); id != "n0op" { // renamed
+			t.Fatalf("%s: id %q", header, id)
+		}
+	}
+}
+
+func TestRewrittenIDIsQuotedAsTheServerDoes(t *testing.T) {
+	e := newPushEnv(t)
+	e.put("a.md", "---\nid: a # nota\n---\n\num\n")
+	if ok, err := rewriteFrontmatterID(e.path("a.md"), "a", "2026-12-22"); !ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	if e.file("a.md") != "---\nid: \"2026-12-22\" # nota\n---\n\num\n" || e.read("a.md").ID != "2026-12-22" {
+		t.Fatal(e.file("a.md"))
+	}
+	for id, want := range map[string]string{"n0op": "n0op", "no": `"no"`, "12": `"12"`, "a b": `"a b"`} {
+		if got := filesystem.YAMLID(id); got != want {
+			t.Errorf("%s: %s", id, got)
+		}
+	}
+}

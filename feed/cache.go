@@ -55,6 +55,9 @@ type UnsyncedNote struct {
 	Path   string    `json:"path,omitempty"` // relative to the book folder
 	Reason string    `json:"reason"`         // hidden | denied
 	Since  time.Time `json:"since"`
+	// Hashes of its text (BodyHash), never the text: as last synced, and as
+	// the file last had it.
+	Hashes []string `json:"hashes,omitempty"`
 }
 
 // StuckNote is a note a catch-up could not apply, kept for retry.

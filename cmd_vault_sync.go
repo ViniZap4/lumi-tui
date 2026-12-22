@@ -196,6 +196,7 @@ func runVaultSyncCmd(args []string, stdout, stderr io.Writer) int {
 	}
 
 	unreleased := syncer.ResumeListed(notes, opts.DryRun) // hidden before, shown again
+	syncer.RefreshMarks(true)
 	syncer.AdoptHeaderIDs(ctx, true)
 
 	scan, err := scanLocalNotesDetail(absTarget, syncer.FileID)
@@ -222,16 +223,14 @@ func runVaultSyncCmd(args []string, stdout, stderr io.Writer) int {
 		delete(localByID, id)
 	}
 	for _, id := range sortedKeys(scan.twice) {
-		sid := syncer.ServerID(id)
-		if _, ok := remoteByID[sid]; !ok && !syncer.Known(sid) && !syncer.IsUnsynced(sid) && !scan.headerID[id] {
+		if _, ok := remoteByID[id]; !ok && !syncer.Known(id) && !syncer.IsUnsynced(id) && !scan.headerID[id] {
 			// names that look alike, unknown to the server: new notes, each
 			// at its own path
 			noID = append(noID, scan.twice[id]...)
 			delete(localByID, id)
 			continue
 		}
-		sameID(sid, scan.twice[id]...)
-		delete(localByID, id)
+		sameID(id, scan.twice[id]...)
 	}
 
 	// Push local files that the server knows about (have matching id).
@@ -247,7 +246,7 @@ func runVaultSyncCmd(args []string, stdout, stderr io.Writer) int {
 		if local == nil {
 			continue // removed below, with the one that has the same id
 		}
-		sid := syncer.ServerID(id)
+		sid := id // the scan went through the aliases
 		if _, ok := remoteByID[sid]; !ok && syncer.Known(sid) && !syncer.IsUnsynced(sid) {
 			// The list can miss a live note: ask before doing anything to it.
 			err := offline
@@ -387,6 +386,26 @@ func runVaultSyncCmd(args []string, stdout, stderr io.Writer) int {
 				continue
 			}
 		}
+		if n, _ := filesystem.ReadNote(p); n != nil {
+			listed := func(id string) bool { _, ok := remoteByID[id]; return ok }
+			hiddenText, err := false, offline
+			if err == nil {
+				hiddenText, err = syncer.IsHiddenText(ctx, n, listed, opts.DryRun)
+			}
+			if feed.StopsPass(err) {
+				offline = err
+			}
+			if err != nil {
+				stats.PushFailed++
+				fmt.Fprintf(stderr, i18n.T(i18n.CliSyncErrPush), rel, err)
+				continue
+			}
+			if hiddenText {
+				stats.Unsynced++
+				fmt.Fprintf(stderr, i18n.T(i18n.CliSyncErrPush), rel, errors.New(i18n.T(i18n.CliFeedHiddenText)))
+				continue
+			}
+		}
 		kept = append(kept, p)
 	}
 	fresh = kept
@@ -424,7 +443,11 @@ func runVaultSyncCmd(args []string, stdout, stderr io.Writer) int {
 		}
 		if _, err := os.Stat(dest); err == nil {
 			// An unrelated local file sits at the path: never clobber.
-			fmt.Fprintf(stderr, i18n.T(i18n.CliSyncPullExists), n.Path)
+			if taken := syncer.TakenError(dest); taken.NoAccess {
+				fmt.Fprintf(stderr, i18n.T(i18n.CliSyncErrPull), n.Path, taken)
+			} else {
+				fmt.Fprintf(stderr, i18n.T(i18n.CliSyncPullExists), n.Path)
+			}
 			stats.PullFailed++
 			continue
 		}
@@ -580,7 +603,7 @@ type localScan struct {
 }
 
 // scanLocalNotesDetail is scanLocalNotes with the rest of what it saw.
-// fileID, when not nil, says the id of a markdown file (Syncer.FileID).
+// fileID, when not nil, says the server id of a file (Syncer.FileID).
 func scanLocalNotesDetail(root string, fileID func(string, *domain.Note) (string, bool)) (localScan, error) {
 	s := localScan{byID: map[string]*domain.Note{}, twice: map[string][]string{}, headerID: map[string]bool{}}
 	err := filesystem.WalkDir(root, func(p string, d os.DirEntry, err error) error {
@@ -614,7 +637,7 @@ func scanLocalNotesDetail(root string, fileID func(string, *domain.Note) (string
 			}
 		}
 		known := false
-		if note != nil && fileID != nil && !filesystem.IsCanvas(p) {
+		if note != nil && fileID != nil {
 			note.ID, known = fileID(p, note)
 		}
 		if readErr != nil && note == nil {
