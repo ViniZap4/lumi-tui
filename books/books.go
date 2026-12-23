@@ -17,6 +17,11 @@
 //   - escapes: \\ \" \n \t \r, other C0/DEL as \u00XX (uppercase hex);
 //   - LF line endings and a single trailing newline.
 //
+// A key this lumi does not know, in the file or in a row, is written back
+// after the known ones (Registry.Extra, Book.Extra, Disclosure.Extra); `keeper`
+// is the last key of a row. The rows of another keeper are written back as they
+// are (Registry.Others).
+//
 // Reading goes through yaml.v3 (tolerant of hand edits). A file whose
 // `version` is newer than this build understands is loaded read-only:
 // Save refuses to write it, so an older binary can never strip fields it
@@ -36,6 +41,7 @@ import (
 	"time"
 
 	"github.com/vinizap/lumi/tui-client/account"
+	"github.com/vinizap/lumi/tui-client/internal/yamlrest"
 	"gopkg.in/yaml.v3"
 )
 
@@ -77,9 +83,15 @@ type Book struct {
 	// when none was accepted. Counts only, never content.
 	Disclosure *Disclosure
 
+	// Keeper is the program that mirrors the folder (SPEC-LIVROS §2.3.1), "" when
+	// the row does not say.
+	Keeper string
+
 	// Alternates are other servers where the same vault_id is reachable
 	// through one of this client's accounts (§2.4). In memory only.
 	Alternates []Alternate
+	// Extra is the YAML of the keys of the row this lumi does not know.
+	Extra string
 }
 
 // Disclosure is the books.yaml `disclosure` block of a book entry:
@@ -94,6 +106,8 @@ type Disclosure struct {
 	At     time.Time
 	Files  int
 	Bytes  int64
+	// Extra is the YAML of the keys this lumi does not know.
+	Extra string
 }
 
 // Alternate is another (server, account) through which a bound book's
@@ -120,17 +134,40 @@ type Registry struct {
 	Version int
 	Active  string // TUI-only: id of the active book; "" = none recorded
 	Books   []Book
+	// Others are the rows another program looks after (Book.Keeper): they stay in
+	// the file, and nothing here shows, mirrors, changes or removes them.
+	Others []Book
 
 	// ReadOnly is set when the file is newer than this build or has rows
 	// this build cannot represent. Save refuses to overwrite it.
 	ReadOnly bool
 	// Problems lists human-readable reasons for ReadOnly.
 	Problems []string
+	// Damaged says that ReadOnly is because the file has no list of books,
+	// which lumi always writes: it is blank or was cut short.
+	Damaged bool
+	// Extra is the YAML of the keys of the file this lumi does not know.
+	Extra string
 }
 
 // ErrReadOnly is returned by Save on a registry that must not be
 // rewritten by this build.
 var ErrReadOnly = errors.New("books.yaml was written by a newer lumi or has rows this version cannot represent; refusing to overwrite it")
+
+// ErrDamaged is ErrReadOnly for a Damaged registry. Writing would replace
+// what may still be recovered, and the other programs would drop its books.
+var ErrDamaged error = i18n.Error(i18n.CliErrBooksDamaged)
+
+// Refused is why Save refuses to write r, or nil.
+func (r *Registry) Refused() error {
+	switch {
+	case r.Damaged:
+		return ErrDamaged
+	case r.ReadOnly:
+		return ErrReadOnly
+	}
+	return nil
+}
 
 // DefaultPath resolves `~/.config/lumi/books.yaml`.
 func DefaultPath() (string, error) {
@@ -144,10 +181,17 @@ func DefaultPath() (string, error) {
 // --- reading ---------------------------------------------------------
 
 type rawFile struct {
-	Version *int      `yaml:"version"`
-	Active  *string   `yaml:"active"`
-	Books   []rawBook `yaml:"books"`
+	Version *int       `yaml:"version"`
+	Active  *string    `yaml:"active"`
+	Books   *[]rawBook `yaml:"books"` // nil: no list
 }
+
+// The keys of rawFile, rawBook and its disclosure.
+var (
+	fileKeys       = []string{"version", "active", "books"}
+	bookKeys       = []string{"id", "name", "kind", "server_url", "account", "vault_id", "path", "sort", "added_at", "last_opened_at", "placement", "disclosure", "keeper"}
+	disclosureKeys = []string{"server", "at", "files", "bytes"}
+)
 
 type rawBook struct {
 	ID           *string `yaml:"id"`
@@ -167,6 +211,7 @@ type rawBook struct {
 		Files  *int    `yaml:"files"`
 		Bytes  *int64  `yaml:"bytes"`
 	} `yaml:"disclosure"`
+	Keeper *string `yaml:"keeper"`
 }
 
 // Parse decodes a books.yaml document.
@@ -184,17 +229,52 @@ func Parse(data []byte) (*Registry, error) {
 		r.Problems = append(r.Problems, fmt.Sprintf("format version %d is newer than %d", r.Version, FormatVersion))
 	}
 	r.Active = NormalizeID(str(raw.Active))
-	for i, rb := range raw.Books {
+	if raw.Books == nil {
+		if !r.ReadOnly { // a newer format may have no such list
+			r.ReadOnly, r.Damaged = true, true
+			r.Problems = append(r.Problems, ErrDamaged.Error())
+		}
+		return r, nil
+	}
+	root, err := yamlrest.Root(data)
+	if err == nil {
+		r.Extra, err = yamlrest.Rest(root, fileKeys...)
+	}
+	if err != nil {
+		r.ReadOnly = true
+		r.Problems = append(r.Problems, err.Error())
+	}
+	rows := yamlrest.Items(yamlrest.Child(root, "books"))
+	for i, rb := range *raw.Books {
 		b, err := bookFromRaw(rb)
+		if err == nil {
+			err = b.keepExtra(rows, i, len(*raw.Books))
+		}
 		if err != nil {
 			r.ReadOnly = true
 			r.Problems = append(r.Problems, fmt.Sprintf("book #%d: %v", i+1, err))
+			continue
+		}
+		if b.Keeper != "" && b.Keeper != KeeperTUI {
+			r.Others = append(r.Others, b)
 			continue
 		}
 		r.Books = append(r.Books, b)
 	}
 	r.sortBooks()
 	return r, nil
+}
+
+// keepExtra notes the keys lumi does not know in row i of the n of the file.
+func (b *Book) keepExtra(rows []*yaml.Node, i, n int) (err error) {
+	if len(rows) != n {
+		return errors.New("the list of books has rows that cannot be told apart")
+	}
+	if b.Extra, err = yamlrest.Rest(rows[i], bookKeys...); err != nil || b.Disclosure == nil {
+		return err
+	}
+	b.Disclosure.Extra, err = yamlrest.Rest(yamlrest.Child(rows[i], "disclosure"), disclosureKeys...)
+	return err
 }
 
 func bookFromRaw(rb rawBook) (Book, error) {
@@ -225,7 +305,7 @@ func bookFromRaw(rb rawBook) (Book, error) {
 	if b.LastOpenedAt, err = parseTime(str(rb.LastOpenedAt)); err != nil {
 		return Book{}, fmt.Errorf("last_opened_at: %w", err)
 	}
-	b.Placement = str(rb.Placement)
+	b.Placement, b.Keeper = str(rb.Placement), str(rb.Keeper)
 	if d := rb.Disclosure; d != nil {
 		disc := &Disclosure{Server: normalizeServer(str(d.Server))}
 		if disc.At, err = parseTime(str(d.At)); err != nil {
@@ -280,17 +360,19 @@ func Load(path string) (*Registry, error) {
 // Marshal renders the canonical byte form.
 func (r *Registry) Marshal() []byte {
 	r.sortBooks()
+	rows := append(append([]Book(nil), r.Books...), r.Others...)
+	bySort(rows)
 	var b strings.Builder
 	b.WriteString(Header)
 	b.WriteString("\n")
 	b.WriteString("version: " + strconv.Itoa(FormatVersion) + "\n")
 	b.WriteString("active: " + idToken(r.Active) + "\n")
-	if len(r.Books) == 0 {
+	if len(rows) == 0 {
 		b.WriteString("books: []\n")
-		return []byte(b.String())
+	} else {
+		b.WriteString("books:\n")
 	}
-	b.WriteString("books:\n")
-	for _, bk := range r.Books {
+	for _, bk := range rows {
 		b.WriteString("  - id: " + idToken(bk.ID) + "\n")
 		b.WriteString("    name: " + quoted(bk.Name) + "\n")
 		b.WriteString("    kind: " + string(bk.Kind) + "\n")
@@ -310,8 +392,14 @@ func (r *Registry) Marshal() []byte {
 			b.WriteString("      at: " + stamp(d.At) + "\n")
 			b.WriteString("      files: " + strconv.Itoa(d.Files) + "\n")
 			b.WriteString("      bytes: " + strconv.FormatInt(d.Bytes, 10) + "\n")
+			yamlrest.Write(&b, d.Extra, "      ")
+		}
+		yamlrest.Write(&b, bk.Extra, "    ")
+		if bk.Keeper != "" {
+			b.WriteString("    keeper: " + quoted(bk.Keeper) + "\n")
 		}
 	}
+	yamlrest.Write(&b, r.Extra, "")
 	return []byte(b.String())
 }
 
@@ -417,8 +505,8 @@ func stamp(t time.Time) string {
 // this in-memory registry: concurrent writers must go through Update or
 // Store.Save, which hold the shared lock and merge with the file on disk.
 func (r *Registry) Save(path string) error {
-	if r.ReadOnly {
-		return ErrReadOnly
+	if err := r.Refused(); err != nil {
+		return err
 	}
 	return account.WriteFileAtomic(path, r.Marshal())
 }
@@ -441,8 +529,8 @@ func Update(path string, fn func(*Registry) error) (*Registry, error) {
 		if reg == nil {
 			reg = &Registry{Version: FormatVersion}
 		}
-		if reg.ReadOnly {
-			return ErrReadOnly
+		if err := reg.Refused(); err != nil {
+			return err
 		}
 		if err := fn(reg); err != nil {
 			return err
@@ -468,6 +556,7 @@ func (r *Registry) Clone() *Registry {
 		b.Alternates = append([]Alternate(nil), b.Alternates...)
 		c.Books[i] = b
 	}
+	c.Others = append([]Book(nil), r.Others...)
 	c.Problems = append([]string(nil), r.Problems...)
 	return &c
 }
@@ -475,7 +564,7 @@ func (r *Registry) Clone() *Registry {
 func sameBook(a, b Book) bool {
 	if a.ID != b.ID || a.Name != b.Name || a.Kind != b.Kind || a.ServerURL != b.ServerURL ||
 		a.Account != b.Account || a.VaultID != b.VaultID || a.Path != b.Path || a.Sort != b.Sort ||
-		!a.AddedAt.Equal(b.AddedAt) || !a.LastOpenedAt.Equal(b.LastOpenedAt) || a.Placement != b.Placement {
+		!a.AddedAt.Equal(b.AddedAt) || !a.LastOpenedAt.Equal(b.LastOpenedAt) || a.Placement != b.Placement || a.Keeper != b.Keeper {
 		return false
 	}
 	if (a.Disclosure == nil) != (b.Disclosure == nil) {
@@ -490,7 +579,9 @@ func sameBook(a, b Book) bool {
 
 // applyDiff replays on disk only what changed between base (as loaded or
 // last saved) and mem (the caller's registry): books added, removed or
-// edited by id, and the active pointer.
+// edited by id, and the active pointer. The keys lumi does not know stay as
+// they are on disk, and so does a row that is another program's by now, or that
+// has the same book of a server.
 func applyDiff(disk, base, mem *Registry) {
 	baseBy := map[string]Book{}
 	for _, b := range base.Books {
@@ -503,8 +594,17 @@ func applyDiff(disk, base, mem *Registry) {
 		if had && sameBook(old, m) {
 			continue
 		}
+		if disk.other(m.ID) || m.IsBound() && disk.OtherByVaultID(m.VaultID) != nil {
+			continue
+		}
 		m.Alternates = nil
 		if d := disk.Get(m.ID); d != nil {
+			m.Extra = d.Extra
+			if m.Disclosure != nil && d.Disclosure != nil {
+				disc := *m.Disclosure
+				disc.Extra = d.Disclosure.Extra
+				m.Disclosure = &disc
+			}
 			*d = m
 		} else {
 			disk.Books = append(disk.Books, m)
@@ -526,12 +626,14 @@ func applyDiff(disk, base, mem *Registry) {
 
 // --- queries & mutations --------------------------------------------
 
-func (r *Registry) sortBooks() {
-	sort.SliceStable(r.Books, func(i, j int) bool {
-		if r.Books[i].Sort != r.Books[j].Sort {
-			return r.Books[i].Sort < r.Books[j].Sort
+func (r *Registry) sortBooks() { bySort(r.Books) }
+
+func bySort(rows []Book) {
+	sort.SliceStable(rows, func(i, j int) bool {
+		if rows[i].Sort != rows[j].Sort {
+			return rows[i].Sort < rows[j].Sort
 		}
-		return r.Books[i].ID < r.Books[j].ID
+		return rows[i].ID < rows[j].ID
 	})
 }
 
@@ -609,9 +711,11 @@ func (r *Registry) Find(ref string) *Book {
 // NextSort returns the sort value for a book appended at the end.
 func (r *Registry) NextSort() int {
 	max := 0
-	for _, b := range r.Books {
-		if b.Sort > max {
-			max = b.Sort
+	for _, rows := range [][]Book{r.Books, r.Others} {
+		for _, b := range rows {
+			if b.Sort > max {
+				max = b.Sort
+			}
 		}
 	}
 	return max + SortStep
@@ -625,8 +729,11 @@ func (r *Registry) Add(b Book) (*Book, error) {
 	if b.ID == "" {
 		return nil, errors.New(i18n.T(i18n.CliBooksIDRequired))
 	}
-	if r.Get(b.ID) != nil {
+	if r.HasID(b.ID) {
 		return nil, fmt.Errorf(i18n.T(i18n.CliBooksExists), b.ID)
+	}
+	if other := r.OtherByVaultID(b.VaultID); b.IsBound() && other != nil {
+		return nil, &KeptError{Path: other.AbsPath(), Keeper: other.Keeper}
 	}
 	if b.IsBound() && b.VaultID != "" && r.ByVaultID(b.VaultID) != nil {
 		return nil, fmt.Errorf(i18n.T(i18n.CliBooksVaultBound), b.VaultID)

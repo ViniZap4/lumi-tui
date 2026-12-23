@@ -7,10 +7,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/vinizap/lumi/tui-client/account"
 	"github.com/vinizap/lumi/tui-client/ui"
@@ -118,5 +120,97 @@ func TestTheAccountsFaultLastsAsLongAsTheFault(t *testing.T) {
 	s.tick(context.Background())
 	if err := ui.AccountsFault(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Whatever command reads the accounts first drops a session that Lumi.app
+// ended, and ends it on the server: no later one knows of it.
+func TestAnyCommandEndsADroppedSession(t *testing.T) {
+	wait := linkWaitAfterLogin
+	linkWaitAfterLogin = 0
+	t.Cleanup(func() { linkWaitAfterLogin = wait })
+	for name, run := range map[string]func(url string) int{
+		"accounts": func(string) int {
+			var out, errb bytes.Buffer
+			return runAccountsCmd(nil, &out, &errb)
+		},
+		"login": func(url string) int {
+			var out, errb bytes.Buffer
+			return runLoginCmd([]string{url}, strings.NewReader("ana\npw\n"), &out, &errb)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			reg := lostHome(t)
+			var mu sync.Mutex
+			var ended []string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				switch r.URL.Path {
+				case "/api/auth/login":
+					_, _ = w.Write([]byte(`{"token":"tok-new","expires_at":"2099-01-01T00:00:00Z","user":{"id":"u1","username":"ana"}}`))
+				case "/api/auth/logout":
+					mu.Lock()
+					ended = append(ended, r.Header.Get("X-Lumi-Token"))
+					mu.Unlock()
+					w.WriteHeader(204)
+				default:
+					w.WriteHeader(404)
+				}
+			}))
+			defer srv.Close()
+			f := &account.File{}
+			f.Upsert(account.Account{Server: srv.URL, Username: "leo", Token: "tok-old"})
+			if err := f.Save(); err != nil {
+				t.Fatal(err)
+			}
+			rows := account.EncodeRegistry([]account.Account{{Server: "https://a.example", Username: "ana"}})
+			if err := os.WriteFile(reg, rows, 0o600); err != nil { // Lumi.app removed leo
+				t.Fatal(err)
+			}
+			if code := run(srv.URL); code != 0 {
+				t.Fatalf("exit %d", code)
+			}
+			account.WaitEnded(5 * time.Second)
+			mu.Lock()
+			defer mu.Unlock()
+			if len(ended) != 1 || ended[0] != "tok-old" {
+				t.Fatalf("ended %q", ended)
+			}
+		})
+	}
+}
+
+// exit gives the sessions a command dropped their moment: nobody ends them after
+// it. It runs in a process of its own, which exit ends: only in the temporary
+// home the variable names, never in somebody's own.
+func TestExitWaitsForTheSessions(t *testing.T) {
+	if home := os.Getenv("LUMI_TEST_EXIT_HOME"); home != "" && home == os.Getenv("HOME") {
+		if _, err := account.Load(); err != nil {
+			t.Fatal(err)
+		}
+		exit(7)
+	}
+	reg := lostHome(t)
+	ended := make(chan string, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(200 * time.Millisecond)
+		ended <- r.Header.Get("X-Lumi-Token")
+		w.WriteHeader(204)
+	}))
+	defer srv.Close()
+	f := &account.File{}
+	f.Upsert(account.Account{Server: srv.URL, Username: "leo", Token: "tok-old"})
+	if err := f.Save(); err != nil {
+		t.Fatal(err)
+	}
+	rows := account.EncodeRegistry([]account.Account{{Server: "https://a.example", Username: "ana"}})
+	if err := os.WriteFile(reg, rows, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(os.Args[0], "-test.run=^TestExitWaitsForTheSessions$")
+	cmd.Env = append(os.Environ(), "LUMI_TEST_EXIT_HOME="+os.Getenv("HOME"))
+	out, _ := cmd.CombinedOutput()
+	if code := cmd.ProcessState.ExitCode(); code != 7 || len(ended) != 1 || <-ended != "tok-old" {
+		t.Fatalf("exit %d, %d ended\n%s", code, len(ended), out)
 	}
 }

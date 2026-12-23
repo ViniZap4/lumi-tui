@@ -3,9 +3,11 @@ package ui
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -14,6 +16,8 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/vinizap/lumi/tui-client/account"
+	"github.com/vinizap/lumi/tui-client/books"
+	"github.com/vinizap/lumi/tui-client/feed"
 )
 
 // linkServer wraps the clone server with the device-link endpoints and
@@ -158,6 +162,54 @@ func TestAccountsCardShowsLinkStates(t *testing.T) {
 	m = keys(t, m, "v")
 	if !strings.Contains(m.acct.err, "não está aberto") || m.acct.busy {
 		t.Fatalf("v with the app closed: err %q busy %v", m.acct.err, m.acct.busy)
+	}
+}
+
+// Signing out takes the texts kept for the merges of the account's books, but the
+// unsent ones, and says that those stay.
+func TestSignOutForgetsTheBases(t *testing.T) {
+	ls := newLinkServer(t)
+	m, _ := cloneEnv(t, ls.URL, "tok-ana")
+	root, cacheDir := t.TempDir(), t.TempDir()
+	bases, cache := feed.BasesFor(cacheDir, "b1"), feed.LoadCache(cacheDir, "b1", "v1", ls.URL)
+	ids := []string{"clean", "edited"}
+	for i := range 60 { // more than the first look at a book reads
+		ids = append(ids, fmt.Sprintf("e%02d", i))
+	}
+	for _, id := range ids {
+		if err := os.WriteFile(filepath.Join(root, id+".md"), []byte("---\nid: "+id+"\n---\n\n"+id), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		cache.Notes[id] = feed.NoteEntry{Path: id + ".md", Hash: feed.BodyHash("clean")}
+		if err := bases.Save(feed.Base{NoteID: id, Text: "clean", State: "s"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := cache.Save(cacheDir, "b1"); err != nil {
+		t.Fatal(err)
+	}
+	reg := &books.Registry{}
+	reg.Add(books.Book{ID: "b1", Name: "B", Kind: books.KindBound, ServerURL: ls.URL, Account: "ana", VaultID: "v1", Path: root})
+	m.bookMgr = feed.NewManager(&books.Store{Path: filepath.Join(t.TempDir(), "books.yaml"), Registry: reg}, nil)
+	m.bookMgr.SetCacheDir(cacheDir)
+	m.openAccounts()
+	m.acct.needCheck = false
+	m = rowOf(t, m, "ana")
+	m = keys(t, m, "s", "y")
+	if !strings.Contains(m.acct.info, "61 notas têm texto que ainda não foi enviado") {
+		t.Fatalf("info %q", m.acct.info)
+	}
+	for end := time.Now().Add(3 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		_, clean := bases.Load("clean")
+		if _, edited := bases.Load("edited"); !edited {
+			t.Fatal("the base of an unsent edit is gone")
+		}
+		if !clean {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatal("the base of a clean note stays")
+		}
 	}
 }
 

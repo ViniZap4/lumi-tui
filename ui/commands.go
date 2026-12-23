@@ -12,6 +12,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/vinizap/lumi/tui-client/domain"
 	"github.com/vinizap/lumi/tui-client/filesystem"
+	"github.com/vinizap/lumi/tui-client/internal/termsafe"
 	"github.com/vinizap/lumi/tui-client/theme"
 )
 
@@ -68,7 +69,7 @@ type toastDismissMsg struct {
 // showToast sets the toast state and returns a tick command for auto-dismiss.
 func (m *Model) showToast(msg string, level ToastLevel, d time.Duration) tea.Cmd {
 	m.toastID++
-	m.toastMsg = msg
+	m.toastMsg = termsafe.Text(msg) // it may name files
 	m.toastLevel = level
 	id := m.toastID
 	return tea.Tick(d, func(time.Time) tea.Msg {

@@ -40,6 +40,8 @@ type TokenFile struct {
 	// TUI only (or denied a link for): never ask Lumi.app for a link on
 	// its own for these.
 	OptOut []string `yaml:"opt_out"`
+
+	missing bool // there was no file
 }
 
 const tokensHeader = "# lumi TUI session tokens. DO NOT share: each token signs in as its account.\n" +
@@ -71,7 +73,7 @@ func loadTokens(path string) (*TokenFile, error) {
 	}
 	data, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
-		return &TokenFile{Version: 1}, nil
+		return &TokenFile{Version: 1, missing: true}, nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", path, err)
@@ -94,7 +96,8 @@ func loadTokens(path string) (*TokenFile, error) {
 // not list: with a valid version yes, else only if no session depends on it.
 // tokens.yaml came with RegistryVersion, so an older registry beside sessions
 // it does not list is a copy put back, or a file cut short.
-// Accepted: an old v3 copy put back reads as if the rows it lacks were removed.
+// Accepted: an old v3 copy put back, or a file cut right after a complete row,
+// reads as if the rows it lacks were removed.
 func (t *TokenFile) checkRows(version int, accs []Account) error {
 	if version >= RegistryVersion {
 		return nil

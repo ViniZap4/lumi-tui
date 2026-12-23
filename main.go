@@ -29,6 +29,13 @@ import (
 // Version is overridden at link time via -ldflags="-X main.Version=...".
 var Version = "dev"
 
+// exit is os.Exit after the sessions that an accounts file no longer has were
+// ended, or a moment later: nobody would end them after this program.
+func exit(code int) {
+	account.WaitEnded(2 * time.Second)
+	os.Exit(code)
+}
+
 func usage() string { return i18n.T(i18n.CliUsageMain) }
 
 func main() {
@@ -48,87 +55,87 @@ func main() {
 		localWarn = func(msg string) { fmt.Fprintln(os.Stderr, msg) }
 		switch os.Args[1] {
 		case "login":
-			os.Exit(runLoginCmd(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
+			exit(runLoginCmd(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
 		case "mfa":
-			os.Exit(runMFACmd(os.Args[2:], os.Stdout, os.Stderr))
+			exit(runMFACmd(os.Args[2:], os.Stdout, os.Stderr))
 		case "accounts":
-			os.Exit(runAccountsCmd(os.Args[2:], os.Stdout, os.Stderr))
+			exit(runAccountsCmd(os.Args[2:], os.Stdout, os.Stderr))
 		case "books", "livros":
-			os.Exit(runBooksCmd(os.Args[2:], os.Stdout, os.Stderr))
+			exit(runBooksCmd(os.Args[2:], os.Stdout, os.Stderr))
 		case "vaults":
 			// SPEC-LIVROS §6 T2: `lumi vaults` is an alias of `lumi books list`.
-			os.Exit(runBooksCmd(append([]string{"list"}, os.Args[2:]...), os.Stdout, os.Stderr))
+			exit(runBooksCmd(append([]string{"list"}, os.Args[2:]...), os.Stdout, os.Stderr))
 		case "vault":
-			os.Exit(runVaultCmd(os.Args[2:], os.Stdout, os.Stderr))
+			exit(runVaultCmd(os.Args[2:], os.Stdout, os.Stderr))
 		case "open":
 			if code := runOpenCmd(os.Args[2:], os.Stdout, os.Stderr); code != openFallThrough {
-				os.Exit(code)
+				exit(code)
 			}
 			// `lumi open <path>` off macOS: the TUI opens the file or folder
 			os.Args = []string{os.Args[0], openTUIPath}
 		case "op":
-			os.Exit(runOpCmd(os.Args[2:], os.Stdout, os.Stderr))
+			exit(runOpCmd(os.Args[2:], os.Stdout, os.Stderr))
 		case "changes":
-			os.Exit(runChangesCmd(os.Args[2:], os.Stdout, os.Stderr))
+			exit(runChangesCmd(os.Args[2:], os.Stdout, os.Stderr))
 		case "undo":
-			os.Exit(runUndoCmd(os.Args[2:], os.Stdout, os.Stderr))
+			exit(runUndoCmd(os.Args[2:], os.Stdout, os.Stderr))
 		case "ai":
-			os.Exit(runAICmd(os.Args[2:], os.Stdout, os.Stderr))
+			exit(runAICmd(os.Args[2:], os.Stdout, os.Stderr))
 		case "mcp":
-			os.Exit(runMcpCmd(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
+			exit(runMcpCmd(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
 		case "agenda":
-			os.Exit(runAgendaCmd(os.Args[2:], os.Stdout, os.Stderr))
+			exit(runAgendaCmd(os.Args[2:], os.Stdout, os.Stderr))
 		case "remind":
-			os.Exit(runRemindCmd(os.Args[2:], os.Stdout, os.Stderr))
+			exit(runRemindCmd(os.Args[2:], os.Stdout, os.Stderr))
 		case "daily":
-			os.Exit(runDailyCmd(os.Args[2:], os.Stdout, os.Stderr))
+			exit(runDailyCmd(os.Args[2:], os.Stdout, os.Stderr))
 		case "date":
-			os.Exit(runDateCmd(os.Args[2:], os.Stdout, os.Stderr))
+			exit(runDateCmd(os.Args[2:], os.Stdout, os.Stderr))
 		case "calendar":
-			os.Exit(runCalendarCmd(os.Args[2:], os.Stdout, os.Stderr))
+			exit(runCalendarCmd(os.Args[2:], os.Stdout, os.Stderr))
 		case "project", "projeto":
-			os.Exit(runProjectCmd(os.Args[2:], os.Stdout, os.Stderr))
+			exit(runProjectCmd(os.Args[2:], os.Stdout, os.Stderr))
 		case "milestone", "marco":
-			os.Exit(runMilestoneCmd(os.Args[2:], os.Stdout, os.Stderr))
+			exit(runMilestoneCmd(os.Args[2:], os.Stdout, os.Stderr))
 		case "epic", "epico", "épico":
-			os.Exit(runEpicCmd(os.Args[2:], os.Stdout, os.Stderr))
+			exit(runEpicCmd(os.Args[2:], os.Stdout, os.Stderr))
 		case "issue":
-			os.Exit(runIssueCmd(os.Args[2:], os.Stdout, os.Stderr))
+			exit(runIssueCmd(os.Args[2:], os.Stdout, os.Stderr))
 		case "cycle", "ciclo", "release":
-			os.Exit(runCycleCmd(os.Args[1], os.Args[2:], os.Stdout, os.Stderr))
+			exit(runCycleCmd(os.Args[1], os.Args[2:], os.Stdout, os.Stderr))
 		case "roadmap":
-			os.Exit(runRoadmapCmd(os.Args[2:], os.Stdout, os.Stderr))
+			exit(runRoadmapCmd(os.Args[2:], os.Stdout, os.Stderr))
 		case "book":
 			// SPEC-CORES-TIPOS §7.5: lumi book folder-style (primary form)
-			os.Exit(runBookCmd(os.Args[2:], os.Stdout, os.Stderr))
+			exit(runBookCmd(os.Args[2:], os.Stdout, os.Stderr))
 		case "theme", "tema":
-			os.Exit(runThemeCmd(os.Args[2:], os.Stdout, os.Stderr))
+			exit(runThemeCmd(os.Args[2:], os.Stdout, os.Stderr))
 		case "folder":
 			// alias: lumi folder style
-			os.Exit(runFolderCmd(os.Args[2:], os.Stdout, os.Stderr))
+			exit(runFolderCmd(os.Args[2:], os.Stdout, os.Stderr))
 		case "task":
 			if len(os.Args) >= 3 && os.Args[2] == "status" {
-				os.Exit(runTaskStatusCmd(os.Args[3:], os.Stdout, os.Stderr))
+				exit(runTaskStatusCmd(os.Args[3:], os.Stdout, os.Stderr))
 			}
 			if len(os.Args) >= 3 && os.Args[2] == "statuses" {
-				os.Exit(runTaskStatusesCmd(os.Args[3:], os.Stdout, os.Stderr))
+				exit(runTaskStatusesCmd(os.Args[3:], os.Stdout, os.Stderr))
 			}
 			if isTaskToggle(os.Args[1:]) {
-				os.Exit(runTaskToggleCmd(os.Args[3:], os.Stdout, os.Stderr))
+				exit(runTaskToggleCmd(os.Args[3:], os.Stdout, os.Stderr))
 			}
 		case "help":
 			if len(os.Args) >= 3 && os.Args[2] == "op" {
-				os.Exit(runHelpOp(os.Args[3:], os.Stdout, os.Stderr))
+				exit(runHelpOp(os.Args[3:], os.Stdout, os.Stderr))
 			}
 		}
 		if isCardPromoteAll(os.Args[1:]) {
-			os.Exit(runCardPromoteAll(os.Args[3:], os.Stdout, os.Stderr))
+			exit(runCardPromoteAll(os.Args[3:], os.Stdout, os.Stderr))
 		}
 		if isTaskPromote(os.Args[1:]) {
-			os.Exit(runTaskPromoteCmd(os.Args[3:], os.Stdout, os.Stderr))
+			exit(runTaskPromoteCmd(os.Args[3:], os.Stdout, os.Stderr))
 		}
 		if isSugarVerb(os.Args[1:]) {
-			os.Exit(runSugarCmd(os.Args[1:], os.Stdout, os.Stderr))
+			exit(runSugarCmd(os.Args[1:], os.Stdout, os.Stderr))
 		}
 	}
 
@@ -139,7 +146,7 @@ func main() {
 
 	rootDir, initialNote, splash, exitCode, ok := parseArgs(takeReduceMotion(os.Args[1:]))
 	if !ok {
-		os.Exit(exitCode)
+		exit(exitCode)
 	}
 
 	// Book registry (books.yaml; imported once from vaults.yaml). A
@@ -164,7 +171,7 @@ func main() {
 	}
 	// Not a terminal (a pipe, a file): plain text, never the interface.
 	if !stdoutIsTerminal() {
-		os.Exit(runPiped(rootDir, initialNote, os.Stdout, os.Stderr))
+		exit(runPiped(rootDir, initialNote, os.Stdout, os.Stderr))
 	}
 
 	if splash && initialNote == "" && !startHome {
@@ -202,7 +209,6 @@ func main() {
 	f, err := account.Load()
 	if err == nil {
 		accounts = f.Accounts
-		go f.EndDropped()
 	} else {
 		fmt.Fprintf(os.Stderr, i18n.T(i18n.CliErrReadAccountsFile), err)
 	}
@@ -211,6 +217,9 @@ func main() {
 	defer cancel()
 	mgr := feed.NewManager(store, accounts)
 	mgr.Start(ctx)
+	if err == nil && saysWhoSignedOut(f) {
+		go mgr.ForgetSignedOut()
+	}
 	// Find the image renderer (a PATH walk; inside tmux, tmux processes)
 	// off the event loop, before the first note with an image needs it.
 	go image.TextRenderer()
@@ -266,13 +275,14 @@ func main() {
 		model.Edits().Flush(os.Stderr, errors.Is(err, tea.ErrProgramPanic))
 		if err != nil {
 			fmt.Fprintf(os.Stderr, i18n.T(i18n.CliErrorV), err)
-			os.Exit(1)
+			exit(1)
 		}
 		// `gb` / `g1`–`g9` picked another book: restart the model on it.
 		if fm, ok := final.(ui.Model); ok && fm.SwitchTarget() != "" {
 			rootDir, initialNote, splash = fm.SwitchTarget(), fm.SwitchNote(), false
 			continue
 		}
+		account.WaitEnded(2 * time.Second)
 		return
 	}
 }
@@ -439,4 +449,9 @@ func isSugarVerb(args []string) bool {
 		}
 	}
 	return true
+}
+
+// saysWhoSignedOut: f was read whole, so an account in it without a token has none.
+func saysWhoSignedOut(f *account.File) bool {
+	return f.Version >= account.RegistryVersion && !f.ReadOnly && !f.NoTokens
 }

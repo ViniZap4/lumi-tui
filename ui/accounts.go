@@ -15,6 +15,7 @@ import (
 	"github.com/vinizap/lumi/tui-client/account"
 	"github.com/vinizap/lumi/tui-client/books"
 	"github.com/vinizap/lumi/tui-client/config"
+	"github.com/vinizap/lumi/tui-client/feed"
 	"github.com/vinizap/lumi/tui-client/opener"
 	"github.com/vinizap/lumi/tui-client/theme"
 )
@@ -598,6 +599,10 @@ func (m Model) updateAccounts(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if ok && r.kind == rowBook {
 			return m.acctBookAction(r, key)
 		}
+	case "p", "N":
+		if m.linkAsk != nil {
+			return m.answerLink(key == "p")
+		}
 	case "s":
 		if ok && r.kind == rowAccount && r.known && r.acct.Token != "" {
 			s.confirm = "signout"
@@ -936,6 +941,7 @@ func (m Model) accountAction(kind string, r acctRow) (tea.Model, tea.Cmd) {
 	}
 	now := time.Now().UTC()
 	var cmds []tea.Cmd
+	var gone []account.Account
 	for _, t := range targets {
 		if t.Token != "" {
 			cmds = append(cmds, logoutCmd(t, kind != "signout"))
@@ -957,6 +963,7 @@ func (m Model) accountAction(kind string, r acctRow) (tea.Model, tea.Cmd) {
 		// No token left here either way: stop this account's live feed.
 		if m.bookMgr != nil {
 			m.bookMgr.RemoveAccount(t.Server, t.Username)
+			gone = append(gone, t)
 		}
 	}
 	defer forgetAccountStates()
@@ -979,7 +986,41 @@ func (m Model) accountAction(kind string, r acctRow) (tea.Model, tea.Cmd) {
 	default:
 		s.info = i18n.T(i18n.AcctAccountRemoved)
 	}
+	if len(gone) > 0 {
+		cmds = append(cmds, forgetBasesCmd(m.bookMgr, gone, s.info))
+	}
 	return m, tea.Batch(cmds...)
+}
+
+// basesKeptMsg: n notes of accounts that signed out have something unsent. info is
+// what the screen said of the sign-out.
+type basesKeptMsg struct {
+	n    int
+	info string
+}
+
+// forgetBasesCmd reads the notes of the books of accts, so it does not run in
+// Update; and only then how many have something unsent is known.
+func forgetBasesCmd(mgr *feed.Manager, accts []account.Account, info string) tea.Cmd {
+	return func() tea.Msg {
+		n := 0
+		for _, a := range accts {
+			n += mgr.ForgetBases(a.Server, a.Username).Unsent
+		}
+		if n == 0 {
+			return nil
+		}
+		return basesKeptMsg{n: n, info: info}
+	}
+}
+
+func (m *Model) basesKept(msg basesKeptMsg) tea.Cmd {
+	text := i18n.N(i18n.AcctUnsentStays, msg.n)
+	if m.acct != nil && m.acct.info == msg.info {
+		m.acct.info += ". " + text
+		return nil
+	}
+	return m.showToast(text, ToastInfo, 6*time.Second)
 }
 
 // logoutCmd revokes the session server-side (best effort). device=true
@@ -1136,7 +1177,11 @@ func (m Model) accountsCard() card {
 		c.line(head.Render(i18n.T(i18n.AcctHeadServers)) + dim.Render(i18n.T(i18n.AcctHeadPath)))
 	}
 	// window of rows around the cursor
-	room := max(3, m.contentHeight()-16)
+	room := m.contentHeight() - 16
+	if m.linkAsk != nil {
+		room -= 4
+	}
+	room = max(3, room)
 	start := 0
 	if s.cursor >= room {
 		start = s.cursor - room + 1
@@ -1183,6 +1228,9 @@ func (m Model) accountsCard() card {
 		c.line(dim.Render(i18n.T(i18n.AcctMoreRows, len(s.rows)-start-room)))
 	}
 	c.nl()
+	if m.linkAsk != nil && s.origin == nil && s.confirm == "" {
+		m.linkAskLines(&c, w)
+	}
 	// what the selected row can do
 	r, ok := s.current()
 	switch {

@@ -7,6 +7,9 @@ const (
 	EntNoteUnsynced    Key = "ent.note_unsynced"
 	EntFeedUnsynced    Key = "ent.feed_unsynced"
 	EntSyncUnsynced    Key = "ent.sync_unsynced"
+	EntCanvasWaits     Key = "ent.canvas_waits"
+	EntSyncTakenOver   Key = "ent.sync_taken_over"
+	EntSyncHeaderKept  Key = "ent.sync_header_kept"
 	EntSyncRekeyBoth   Key = "ent.sync_rekey_both"
 	EntNoAccessMark    Key = "ent.no_access_mark"
 	EntDeclassify      Key = "ent.declassify"
@@ -50,12 +53,14 @@ const (
 
 func init() {
 	def(map[Key][2]string{
+		EntCanvasWaits: {"não foi enviado: pode ser um canvas do servidor que mudou de nome ou de pasta, e o servidor não guarda mais essa mudança",
+			"not sent: it may be a canvas of the server that got another name or folder, and the server no longer has that change"},
 		EntNoteUnsynced: {"esta nota não está mais visível para você; o arquivo local deixou de sincronizar",
 			"this note is no longer visible to you; the local file stopped syncing"},
 		EntFeedUnsynced: {"%s: você não tem mais acesso a esta nota no servidor; o arquivo local foi mantido e não sincroniza mais",
 			"%s: you no longer have access to this note on the server; the local file was kept and no longer syncs"},
-		EntSyncUnsynced: {"  sem acesso  %s (não sincroniza mais; o arquivo é seu)\n",
-			"  no access   %s (no longer syncs; the file is yours)\n"},
+		EntSyncUnsynced: {"  sem acesso  %s (não sincroniza mais; o arquivo é seu: para enviar o que você escreveu, cole na nota original ou duplique a nota)\n",
+			"  no access   %s (no longer syncs; the file is yours: to send what you wrote, paste it into the original note or duplicate the note)\n"},
 		EntNoAccessMark: {"sem acesso", "no access"},
 		EntFolderHasFiles: {"a pasta tem anexos que o servidor ainda não move; mova-os antes",
 			"the folder holds attachments the server cannot move yet; move them first"},
@@ -68,6 +73,10 @@ func init() {
 			"moving notes out of a restricted folder needs permission to manage folders (folder.manage)"},
 		EntSyncRekeyBoth: {"  conflito    %s: o servidor deu a esta nota o id de %s, que já existe aqui; as duas ficaram (sua versão em %s)\n",
 			"  conflict    %s: the server gave this note the id of %s, which already exists here; both were kept (yours in %s)\n"},
+		EntSyncHeaderKept: {"  conflito    %s: o título, as tags e as propriedades agora são os do servidor; os que estavam aqui ficaram em %s\n",
+			"  conflict    %s: the title, tags and properties are the server's now; the ones that were here are kept in %s\n"},
+		EntSyncTakenOver: {"  conflito    %s: há outra nota neste lugar; o texto que estava aqui não foi enviado e ficou em %s\n",
+			"  conflict    %s: another note is at this path now; the text that was here was not sent and is kept in %s\n"},
 		EntDeviceStart: {"Entrar em %s pelo navegador (SSO)\n", "Signing in to %s through the browser (SSO)\n"},
 		EntDeviceCode:  {"Código: %s\n", "Code: %s\n"},
 		EntDeviceURL: {"Abra %s em qualquer navegador, confira o código e aprove.\n",

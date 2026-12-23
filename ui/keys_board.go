@@ -41,12 +41,14 @@ func (p *notePane) cardIndex(b *kanban.Board) int {
 }
 
 func (m *Model) applyBoard(p *notePane, edits []kanban.Edit) tea.Cmd {
+	p.buf.copied = "" // for stored
 	if len(edits) == 0 {
 		return nil
 	}
 	body := kanban.Apply(p.buf.eng.Text(), edits)
 	p.buf.eng.SetText(body)
-	return m.saveBuffer(p.buf)
+	cmd, _ := m.saveDone(p.buf, "")
+	return cmd
 }
 
 // boardColumn moves the focus d lanes (h / l).

@@ -106,8 +106,8 @@ type Store struct {
 // book another process (Lumi.app, a second TUI) added in the meantime
 // survives. Registry is updated in place with the merged result.
 func (s *Store) Save() error {
-	if s.Registry.ReadOnly {
-		return ErrReadOnly
+	if err := s.Registry.Refused(); err != nil {
+		return err
 	}
 	base := s.base
 	if base == nil {

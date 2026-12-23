@@ -353,3 +353,19 @@ func TestZoomReducedMotionIsInstant(t *testing.T) {
 		t.Fatal("reduced motion: no frames")
 	}
 }
+
+// x changes the line of the task it is on, with tasks nobody sees before it.
+func TestReaderTogglesTheTaskItShows(t *testing.T) {
+	dir := readerVault(t)
+	p := filepath.Join(dir, "tasks.md")
+	const text = "---\ntitle: Tasks\n---\n\n<!--\n- [ ] oculta\n-->\n\ntexto\n\n    - [ ] codigo\n\n- [ ] alvo\n- [ ] outra\n"
+	mustWrite(t, p, text)
+	m := newTreeModel(t, dir)
+	m.width, m.height = 120, 30
+	m = openNamed(t, m, "Tasks")
+	m = moveToText(t, m, "alvo")
+	m = keys(t, m, "x")
+	if got := m.ws.focus.buf.eng.Text(); !strings.Contains(got, "- [ ] oculta") || !strings.Contains(got, "- [ ] codigo") || !strings.Contains(got, "- [x] alvo") || !strings.Contains(got, "- [ ] outra") {
+		t.Fatalf("%q", got)
+	}
+}

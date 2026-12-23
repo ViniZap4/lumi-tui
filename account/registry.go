@@ -2,11 +2,13 @@ package account
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/vinizap/lumi/tui-client/internal/yamlrest"
 	"gopkg.in/yaml.v3"
 )
 
@@ -40,6 +42,27 @@ type rawFile struct {
 	Accounts *[]rawRow `yaml:"accounts"` // nil: no list
 }
 
+// The keys of rawFile and rawRow.
+var (
+	fileKeys = []string{"version", "accounts"}
+	rowKeys  = []string{"server", "server_url", "username", "user_id", "display_name", "web_origin", "token", "added_at", "expires_at", "signed_out_at"}
+)
+
+// registryRest is the YAML of the keys of accounts.yaml this lumi does not
+// know, written back as they are. Those of a v1/v2 file, which held secrets,
+// are not kept, in the file or in a row.
+func registryRest(data []byte) (string, error) {
+	root, err := yamlrest.Root(bytes.TrimPrefix(data, []byte("\xef\xbb\xbf")))
+	if err != nil {
+		return "", err
+	}
+	var version int
+	if v := yamlrest.Child(root, "version"); v == nil || v.Decode(&version) != nil || version != RegistryVersion {
+		return "", nil
+	}
+	return yamlrest.Rest(root, fileKeys...)
+}
+
 // DecodeRegistry parses accounts.yaml of any version. The reader is
 // tolerant (comments, CRLF, quoting styles, `~`, offsets, fractional
 // seconds). v1/v2 rows keep their `token` in Account.Token so the caller
@@ -68,7 +91,17 @@ func DecodeRegistry(data []byte) ([]Account, int, error) {
 	}
 	out := make([]Account, 0, len(*raw.Accounts))
 	index := map[string]int{}
-	for _, r := range *raw.Accounts {
+	var rows []*yaml.Node // of a file whose unknown keys are kept
+	if version == RegistryVersion {
+		root, err := yamlrest.Root(data)
+		if err != nil {
+			return nil, 0, err
+		}
+		if rows = yamlrest.Items(yamlrest.Child(root, "accounts")); len(rows) != len(*raw.Accounts) {
+			return nil, 0, errors.New("the list of accounts has rows that cannot be told apart")
+		}
+	}
+	for n, r := range *raw.Accounts {
 		server := r.Server
 		if server == "" {
 			server = r.ServerURL
@@ -90,6 +123,12 @@ func DecodeRegistry(data []byte) ([]Account, int, error) {
 			ExpiresAt:   parseStamp(r.ExpiresAt),
 			SignedOutAt: parseStamp(r.SignedOutAt),
 		})
+		if rows != nil {
+			var err error
+			if a.Extra, err = yamlrest.Rest(rows[n], rowKeys...); err != nil {
+				return nil, 0, err
+			}
+		}
 		key := accountKey(a.Server, a.Username)
 		if i, ok := index[key]; ok {
 			// Duplicate: the most recently added row wins; a tie goes to
@@ -175,7 +214,11 @@ func sortRegistry(accs []Account) {
 
 // EncodeRegistry renders the canonical v3 bytes (SPEC-LIVROS §8.3). It
 // never writes a token.
-func EncodeRegistry(accs []Account) []byte {
+func EncodeRegistry(accs []Account) []byte { return encodeRegistry(accs, "") }
+
+// encodeRegistry is EncodeRegistry with rest, the registryRest of the file on
+// disk, at the end.
+func encodeRegistry(accs []Account, rest string) []byte {
 	rows := make([]Account, len(accs))
 	for i, a := range accs {
 		rows[i] = normalizeAccount(a)
@@ -186,9 +229,9 @@ func EncodeRegistry(accs []Account) []byte {
 	fmt.Fprintf(&b, "version: %d\n", RegistryVersion)
 	if len(rows) == 0 {
 		b.WriteString("accounts: []\n")
-		return []byte(b.String())
+	} else {
+		b.WriteString("accounts:\n")
 	}
-	b.WriteString("accounts:\n")
 	for _, a := range rows {
 		b.WriteString("  - server: " + quoted(a.Server) + "\n")
 		b.WriteString("    username: " + quoted(a.Username) + "\n")
@@ -198,7 +241,9 @@ func EncodeRegistry(accs []Account) []byte {
 		b.WriteString("    added_at: " + stamp(a.AddedAt) + "\n")
 		b.WriteString("    expires_at: " + stamp(a.ExpiresAt) + "\n")
 		b.WriteString("    signed_out_at: " + stamp(a.SignedOutAt) + "\n")
+		yamlrest.Write(&b, a.Extra, "    ")
 	}
+	yamlrest.Write(&b, rest, "")
 	return []byte(b.String())
 }
 

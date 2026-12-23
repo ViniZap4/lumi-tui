@@ -63,6 +63,10 @@ const (
 	CliErrListVaults          Key = "cli.err_list_vaults"
 	CliBooksInferVault        Key = "cli.books.infer_vault"
 	CliBooksVaultNotFound     Key = "cli.books.vault_not_found"
+	CliBooksKept              Key = "cli.books.kept"
+	CliBooksKeptSince         Key = "cli.books.kept_since"
+	CliBooksKeeperOther       Key = "cli.books.keeper_other"
+	CliBooksKeeperTUI         Key = "cli.books.keeper_tui"
 	CliBooksVaultAlreadyBound Key = "cli.books.vault_already_bound"
 	CliBooksBound             Key = "cli.books.bound"
 	CliBooksPushHint          Key = "cli.books.push_hint"
@@ -234,6 +238,12 @@ Account saved to %s (token in tokens.yaml).
 		CliBooksVaultNotFound: {`Erro: livro %q não encontrado em %s
 `, `Error: vault %q not found at %s
 `},
+		CliBooksKept: {"a pasta %s já é espelhada por %s: dois programas na mesma pasta tomariam um as gravações do outro por edições suas. Desfaça o vínculo no outro programa; apague .lumi/mirror.json dessa pasta só se nenhum outro programa a usa",
+			"the folder %s is already mirrored by %s: two programs in one folder would each take what the other writes for your edits. Unlink it in the other program; delete .lumi/mirror.json in that folder only if no other program uses it"},
+		CliBooksKeptSince: {"a pasta %s já é espelhada por %s desde %s: dois programas na mesma pasta tomariam um as gravações do outro por edições suas. Desfaça o vínculo no outro programa; apague .lumi/mirror.json dessa pasta só se nenhum outro programa a usa",
+			"the folder %s has been mirrored by %s since %s: two programs in one folder would each take what the other writes for your edits. Unlink it in the other program; delete .lumi/mirror.json in that folder only if no other program uses it"},
+		CliBooksKeeperOther: {"outro programa", "another program"},
+		CliBooksKeeperTUI:   {"outro lumi no terminal", "another lumi in the terminal"},
 		CliBooksVaultAlreadyBound: {`Erro: o livro do servidor %q já está ligado ao livro %q (um livro por livro do servidor). Desligue-o antes.
 `, `Error: vault %q is already bound to book %q (one book per vault). Unlink it first.
 `},

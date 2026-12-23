@@ -514,7 +514,12 @@ func TestSyncerCatchUpNoPushLeavesDirtyAlone(t *testing.T) {
 func TestSendText(t *testing.T) {
 	for _, c := range []struct{ base, body, want string }{
 		{"hello\n", "hi", "hi\n"},
-		{"\n\nhello  \n", "hi", "\n\nhi  \n"},
+		{"\n\nhello  \n", "hi", "\n\nhi\n"},
+		{"    a\nb  \n", "a\nx\nb", "    a\nx\nb  \n"},   // an older lumi took the blanks away
+		{"# t\n    a\nb\n", "    a\nb", "    a\nb\n"},    // the first line went: the next keeps its own
+		{"a\nb\n", "    a\nc  ", "    a\nc  \n"},         // new ones
+		{"\n  a\r\nb\r\n", "  a\r\nc", "\n  a\r\nc\r\n"}, // the endings of the file
+		{"a", "a\nb", "a\nb"},
 		{"", "hi", "hi"},
 		{"x", "", ""},
 	} {
@@ -527,5 +532,120 @@ func TestSendText(t *testing.T) {
 func TestIsBaseConflictIsNotNetwork(t *testing.T) {
 	if isNetworkErr(account.ErrBaseMismatch) || errors.Is(account.ErrBaseMismatch, account.ErrBaseRequired) {
 		t.Fatal("sentinels confused")
+	}
+}
+
+// Pending reads a file once by run, and again only when its size, a time or its
+// inode changed.
+func TestPendingReadsOnlyWhatChanged(t *testing.T) {
+	const file = "a.md"
+	old := time.Now().Add(-time.Hour).Truncate(time.Second)
+	setup := func(t *testing.T, at time.Time) *pushEnv {
+		e := newPushEnv(t)
+		e.srv.AddNote("a", file, "hello world")
+		e.pull("a", file)
+		touch(t, e.path(file), at)
+		if p := e.s.Pending(); len(p) != 0 {
+			t.Fatalf("pending %v", p)
+		}
+		return e
+	}
+	// same is an edit of the same size
+	same := func(e *pushEnv) { e.put(file, strings.Replace(e.file(file), "world", "there", 1)) }
+	for name, c := range map[string]struct {
+		at   time.Time
+		edit func(e *pushEnv)
+		want int
+	}{
+		"the same size and time": {old, func(e *pushEnv) { same(e); touch(t, e.path(file), old) }, 1},
+		"another file with both": {old, func(e *pushEnv) {
+			same(e)
+			e.move(file, "b")
+			e.put(file, e.file("b"))
+			touch(t, e.path(file), old)
+		}, 1},
+		"another time":  {old, func(e *pushEnv) { same(e); touch(t, e.path(file), old.Add(time.Second)) }, 1},
+		"an older time": {old, func(e *pushEnv) { same(e); touch(t, e.path(file), old.Add(-time.Hour)) }, 1},
+		"another size":  {old, func(e *pushEnv) { e.put(file, e.file(file)+"mais\n"); touch(t, e.path(file), old) }, 1},
+		"another base": {old, func(e *pushEnv) {
+			n := e.s.Cache.Notes["a"]
+			n.Hash = BodyHash("other")
+			e.s.Cache.Notes["a"] = n
+		}, 1},
+		"another file at its path": {old, func(e *pushEnv) {
+			same(e)
+			touch(t, e.path(file), old)
+			e.s.follow("a", e.path(file))
+		}, 1},
+		// a file saved a moment ago may be saved again within the same time
+		"just saved":         {time.Now(), nil, 1},
+		"a time still ahead": {time.Now().Add(time.Hour), nil, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if name == "the same size and time" || name == "another file with both" {
+				if info, err := os.Stat("."); err != nil {
+					t.Fatal(err)
+				} else if ctime, _ := fileStamp(info); ctime == 0 {
+					t.Skip("found by the next start only")
+				}
+			}
+			e := setup(t, c.at)
+			if c.edit == nil {
+				same(e)
+				touch(t, e.path(file), c.at)
+			} else {
+				c.edit(e)
+			}
+			for range 2 { // an edit that is not sent yet is told every time
+				if p := e.s.Pending(); len(p) != c.want {
+					t.Fatalf("pending %v, want %d", p, c.want)
+				}
+			}
+		})
+	}
+	t.Run("kept for the next start", func(t *testing.T) {
+		e := setup(t, old)
+		if err := e.s.Cache.Save(e.cache, "book1"); err != nil {
+			t.Fatal(err)
+		}
+		s := e.syncer()
+		if p := s.Pending(); len(p) != 0 || s.reads != 0 {
+			t.Fatalf("pending %v, read %d times in one run", p, s.reads)
+		}
+		same(e)
+		touch(t, e.path(file), old)
+		n := s.Cache.Notes["a"] // a system that has no more than the size and the time
+		if info, err := os.Stat(e.path(file)); err == nil {
+			n.SameCTime, n.SameInode = fileStamp(info)
+			s.Cache.Notes["a"] = n
+		}
+		if p := s.Pending(); len(p) != 0 {
+			t.Fatalf("read again: %v", p)
+		}
+		pendingRead.Clear() // the next start
+		if p := s.Pending(); len(p) != 1 {
+			t.Fatal("not read by the next run")
+		}
+	})
+	t.Run("back to the synced text", func(t *testing.T) {
+		e := setup(t, old)
+		was := e.file(file)
+		same(e)
+		touch(t, e.path(file), old.Add(time.Minute))
+		if p := e.s.Pending(); len(p) != 1 {
+			t.Fatalf("pending %v", p)
+		}
+		e.put(file, was)
+		touch(t, e.path(file), old.Add(2*time.Minute))
+		if p := e.s.Pending(); len(p) != 0 {
+			t.Fatalf("pending %v", p)
+		}
+	})
+}
+
+func touch(t *testing.T, path string, at time.Time) {
+	t.Helper()
+	if err := os.Chtimes(path, at, at); err != nil {
+		t.Fatal(err)
 	}
 }

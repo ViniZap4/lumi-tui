@@ -278,7 +278,7 @@ func TestSignOutMacAndOptOut(t *testing.T) {
 		t.Fatal(err)
 	}
 	f, _ = LoadFrom(path)
-	at := time.Date(2026, 11, 24, 12, 0, 0, 0, time.UTC)
+	at := time.Now().UTC().Truncate(time.Second).Add(time.Minute) // after the sign-in
 	f.SignOutMac("https://a.example", "alice", at)
 	f.SetLinkOptOut("https://a.example", "alice", true)
 	if err := f.Save(); err != nil {
@@ -401,6 +401,97 @@ func TestRegistryHelperProcess(t *testing.T) {
 		f.Upsert(Account{Server: fmt.Sprintf("https://p%s-%d.example", id, i), Username: "u", Token: "t"})
 		if err := f.Save(); err != nil {
 			t.Fatal(err)
+		}
+	}
+}
+
+const accountsFromANewerLumi = registryHeader + `
+version: 3
+accounts:
+  - server: "https://a.example"
+    username: "ana"
+    user_id: null
+    display_name: "Ana"
+    web_origin: null
+    added_at: 2026-01-01T00:00:00Z
+    expires_at: null
+    signed_out_at: null
+    avatar: "x"
+    colours:
+      - teal
+  - server: "https://b.example"
+    username: "bob"
+    user_id: null
+    display_name: ""
+    web_origin: null
+    added_at: 2026-01-02T00:00:00Z
+    expires_at: null
+    signed_out_at: null
+default: "ana"
+`
+
+// What a newer lumi wrote in accounts.yaml stays when this one writes, in the
+// file and in the rows.
+func TestAccountKeysOfANewerLumiAreKept(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "accounts.yaml")
+	if err := os.WriteFile(path, []byte(accountsFromANewerLumi), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f, err := LoadFrom(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := strings.Replace(accountsFromANewerLumi, `avatar: "x"`, `avatar: "y"`, 1) // it wrote meanwhile
+	if err := os.WriteFile(path, []byte(now), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f.Find("https://a.example", "ana").DisplayName = "Ana B"
+	f.Remove("https://b.example", "bob")
+	if err := f.Save(); err != nil {
+		t.Fatal(err)
+	}
+	from, to := strings.Index(now, "  - server: \"https://b"), strings.Index(now, "default:")
+	want := strings.Replace(now[:from]+now[to:], `"Ana"`, `"Ana B"`, 1)
+	if got, _ := os.ReadFile(path); string(got) != want {
+		t.Fatalf("got\n%s\nwant\n%s", got, want)
+	}
+	// without a row left, the keys of the file stay
+	f.Remove("https://a.example", "ana")
+	if err := f.Save(); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(path); string(got) != registryHeader+"\nversion: 3\naccounts: []\ndefault: \"ana\"\n" {
+		t.Fatalf("got\n%s", got)
+	}
+}
+
+// accounts.yaml holds no secret: a token never comes back through the keys
+// that are kept, nor anything of the older formats that had them.
+func TestKeptKeysNeverCarryAToken(t *testing.T) {
+	for name, text := range map[string]string{
+		"a v3 row":     "version: 3\naccounts:\n  - server: https://a.example\n    username: ana\n    token: SECRET\n    avatar: x\n",
+		"a merged row": "version: 3\naccounts:\n  - <<: {token: SECRET, avatar: x}\n    server: https://a.example\n    username: ana\n",
+		"a v2 file":    "version: 2\nrefresh: SECRET\naccounts:\n  - server: https://a.example\n    username: ana\n    refresh: SECRET\n",
+		"a v1 one":     "accounts:\n  - server: https://a.example\n    username: ana\n    token: SECRET\n    refresh: SECRET\n",
+	} {
+		path := filepath.Join(t.TempDir(), "accounts.yaml")
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		f, err := LoadFrom(path)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		f.Accounts[0].DisplayName = "Ana"
+		if err := f.Save(); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		got, _ := os.ReadFile(path)
+		if strings.Contains(string(got), "SECRET") || !strings.Contains(string(got), `"Ana"`) {
+			t.Errorf("%s:\n%s", name, got)
+		}
+		if strings.HasPrefix(text, "version: 3") && !strings.Contains(string(got), "avatar: x") {
+			t.Errorf("%s: lost the key:\n%s", name, got)
 		}
 	}
 }

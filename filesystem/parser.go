@@ -10,7 +10,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 	"unicode"
 
 	"github.com/vinizap/lumi/tui-client/domain"
@@ -80,7 +79,7 @@ func ParseNote(path string, data []byte) (*domain.Note, error) {
 		fillAutoMetadata(note, path, body)
 		note.HadFrontmatter = true
 		note.RawFrontmatter = append([]byte(nil), bytes.TrimRight(yamlBytes, "\n")...)
-		note.Content = string(bytes.TrimSpace(body))
+		note.Content = content(string(body))
 		// valid YAML with a value of another type (`tags: a`): the id and
 		// the title still count. Sync knows the note by that id, never by
 		// one made from the file name.
@@ -100,7 +99,7 @@ func ParseNote(path string, data []byte) (*domain.Note, error) {
 		return note, fmt.Errorf("frontmatter parse failed for %s: %w", path, err)
 	}
 
-	note.Content = string(bytes.TrimSpace(body))
+	note.Content = content(string(body))
 	note.HadFrontmatter = true
 	return note, nil
 }
@@ -230,7 +229,7 @@ func fillAutoMetadata(note *domain.Note, path string, data []byte) {
 	note.ID = generateIDFromStem(baseName)
 	note.Title = humanizeFilename(baseName)
 	note.Tags = []string{}
-	note.Content = string(bytes.TrimSpace(data))
+	note.Content = content(string(data))
 
 	if info, err := os.Stat(path); err == nil {
 		note.CreatedAt = info.ModTime()
@@ -255,7 +254,7 @@ func ReplaceBody(note *domain.Note) error { return writeNote(note, false, "") }
 // of the file like, when there is one.
 func writeNote(note *domain.Note, fields bool, like string) error {
 	if !note.HadFrontmatter {
-		return writeHeadBody(note.Path, like, "", note.Content)
+		return writeText(note.Path, like, "", note.Content, true)
 	}
 	head := ""
 	data, err := os.ReadFile(note.Path)
@@ -276,7 +275,7 @@ func writeNote(note *domain.Note, fields bool, like string) error {
 			return fmt.Errorf("encode frontmatter: %w", err)
 		}
 		_ = enc.Close()
-		return writeHeadBody(note.Path, like, "---\n"+fm.String()+"---\n\n", note.Content)
+		return writeText(note.Path, like, "---\n"+fm.String()+"---\n\n", note.Content, true)
 	}
 	if fields && len(note.RawFrontmatter) == 0 {
 		read := note.Head
@@ -291,7 +290,7 @@ func writeNote(note *domain.Note, fields bool, like string) error {
 			return err
 		}
 	}
-	return writeHeadBody(note.Path, like, head, note.Content)
+	return writeText(note.Path, like, head, note.Content, true)
 }
 
 // fieldChanges are the header changes that make was into now.
@@ -330,6 +329,15 @@ func RealPath(path string) string {
 		return real
 	}
 	return path
+}
+
+// AtomicWrite writes data to path whole or not at all, and on the disk when it
+// returns. A file that exists keeps its mode; a new one gets perm.
+func AtomicWrite(path string, data []byte, perm os.FileMode) error {
+	if info, err := os.Stat(path); err == nil {
+		perm = info.Mode().Perm()
+	}
+	return atomicWriteFile(path, data, perm)
 }
 
 // atomicWriteFile writes data to path via temp + rename, so readers
@@ -474,17 +482,19 @@ func ListFolders(root string) ([]*domain.Folder, error) {
 	return folders, nil
 }
 
-// ReadRaw returns a note file split into its frontmatter block (the raw
-// bytes including both `---` fences and what follows up to the body,
-// "" when there is none) and its body (leading/trailing whitespace
-// trimmed, as ReadNote returns it).
+// ReadRaw returns a note file split into its header (both `---` lines and the
+// blank lines after them, "" when there is none) and its body as an editor shows
+// it: every line ending is "\n", without the last one and without the blank
+// lines at the top. WriteBody puts back what is left out here. What is a header
+// is what the server takes for one: `---` alone on the first line, so one behind
+// a byte order mark, or with blanks after the fence, is text.
 func ReadRaw(path string) (head, body string, err error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return "", "", err
 	}
 	h, b := splitHead(data)
-	return h, string(bytes.TrimSpace(b)), nil
+	return h, LF(content(string(b))), nil
 }
 
 // splitHead splits data into the verbatim frontmatter head (fences and
@@ -499,24 +509,6 @@ func splitHead(data []byte) (string, []byte) {
 	headLen += len(body) - len(trimmed)
 	return string(data[:headLen]), trimmed
 }
-
-// WriteBody replaces a note's body and keeps its frontmatter byte for
-// byte. When bump is set and the frontmatter has an `updated_at:` line,
-// only that value changes. Atomic.
-func WriteBody(path, body string, bump bool, now time.Time) error {
-	data, err := os.ReadFile(path)
-	if err != nil && !os.IsNotExist(err) {
-		return err
-	}
-	head, _ := splitHead(data)
-	if head != "" && bump {
-		head, _ = editHead(head, setTime("updated_at", now).ifPresent())
-	}
-	return writeHeadBody(path, "", head, body)
-}
-
-// WriteHead writes the note file of head and body, both typed by hand.
-func WriteHead(path, head, body string) error { return writeHeadBody(path, "", head, body) }
 
 // TypedHead splits a text that opens with a header: what is between its fences
 // is a YAML mapping with something in it. Anything else there is text with
@@ -556,60 +548,6 @@ func trimFences(text string) (string, bool) {
 		}
 	}
 	return text, false
-}
-
-// looseHead: only the programs that allow blanks after a fence read a header at
-// the top of text.
-func looseHead(text string) bool {
-	_, block := trimFences(text)
-	_, _, exact := splitFrontmatter([]byte(text))
-	return block && !exact
-}
-
-// plainText is the file of a note without a header. A body that opens with a
-// `---` rule gets a blank line first, so that what follows is not read as one.
-func plainText(body string) string {
-	out := strings.TrimRight(body, "\n") + "\n"
-	if _, ok := trimFences(out); ok {
-		return "\n" + out
-	}
-	return out
-}
-
-// joinBody is the note file of head and body. The blank lines after the
-// closing fence are head's (splitHead), so the ones body starts with (a
-// server text may) are not added to them on every write.
-func joinBody(head, body string) string {
-	if head == "" {
-		return plainText(body)
-	}
-	if !strings.HasSuffix(head, "\n") {
-		head += "\n"
-	}
-	body = strings.TrimRight(strings.TrimLeft(body, "\r\n"), "\n")
-	if body == "" {
-		return head
-	}
-	return head + body + "\n"
-}
-
-// writeHeadBody writes a note file with the mode it has, else the mode of
-// the file like.
-func writeHeadBody(path, like, head, body string) error {
-	out := joinBody(head, body)
-	if head == "" && looseHead(body) {
-		// A block that Lumi.app reads as this file's header stays one there.
-		if data, err := os.ReadFile(path); err == nil && looseHead(string(data)) {
-			out = strings.TrimPrefix(out, "\n")
-		}
-	}
-	perm := os.FileMode(0o644)
-	if info, err := os.Stat(path); err == nil {
-		perm = info.Mode().Perm()
-	} else if info, err := os.Stat(like); err == nil {
-		perm = info.Mode().Perm()
-	}
-	return atomicWriteFile(path, []byte(out), perm)
 }
 
 // IsCanvas reports a JSON Canvas file (`.canvas`).

@@ -26,7 +26,9 @@ const ChangesPageSize = 500
 type CatchUpResult struct {
 	Head   int64
 	Resync bool // a 410 forced a full relist
-	Stats  MirrorStats
+	// Restored: the server went back to an older state (WentBack).
+	Restored bool
+	Stats    MirrorStats
 }
 
 // CatchUp advances cache.Cursor to the server head for one book
@@ -39,7 +41,9 @@ type CatchUpResult struct {
 //   - on `410 resync_required` it records the reported head FIRST, relists
 //     every note, applies them, deletes clean notes the server no longer
 //     has (the others stop syncing), and sets cursor = that head; changes that land in between come
-//     back in the next `changes` call.
+//     back in the next `changes` call;
+//   - when the head is lower than it was (a server restored from a backup) it
+//     relists too, but deletes nothing, and the cursor goes down to that head.
 //
 // This form never pushes: dirty notes are reported and left alone, and no
 // bases are stored. The feed manager uses Syncer.CatchUp.
@@ -128,8 +132,30 @@ func (s *Syncer) CatchUp(ctx context.Context, api ChangesAPI) (CatchUpResult, er
 	resyncs := 0
 	for {
 		page, err := api.Changes(ctx, vaultID, cache.Cursor, ChangesPageSize)
-		var resync *account.ResyncRequiredError
-		if errors.As(err, &resync) {
+		if head, ok := headOf(page, err); ok && s.WentBack(head) {
+			if res.Restored {
+				return res, errors.New("changes: the server went back twice")
+			}
+			res.Restored, res.Head = true, head
+			notes, err := api.ListAllNotes(ctx, vaultID)
+			if err != nil {
+				return res, err
+			}
+			if err := s.MarkRestored(notes); err != nil { // settled after the last page
+				return res, err
+			}
+			if m != nil {
+				for _, n := range notes {
+					if err := apply(n); err != nil {
+						return res, err // the next pass starts over
+					}
+				}
+			}
+			cache.Cursor, cache.Head = head, head
+			s.Synced(notes, head)
+			continue
+		}
+		if resync, ok := asResync(err); ok {
 			if resyncs++; resyncs > 1 {
 				return res, errors.New("changes: 410 again right after a resync")
 			}
@@ -146,9 +172,11 @@ func (s *Syncer) CatchUp(ctx context.Context, api ChangesAPI) (CatchUpResult, er
 					}
 				}
 				s.markMissing(notes, missingGone) // settled after the last page
+				s.holdCanvases()
 			}
-			cache.Cursor = head
+			cache.Cursor, cache.Head = head, head
 			res.Head = head
+			s.Synced(notes, head)
 			// Pick up whatever changed while we were relisting.
 			continue
 		}
@@ -159,8 +187,9 @@ func (s *Syncer) CatchUp(ctx context.Context, api ChangesAPI) (CatchUpResult, er
 		// note drops its base whether or not a folder is mirrored, and a
 		// re-keyed clean file must follow its note before the new id is
 		// applied below.
+		over := s.overtaken(page)
 		for _, d := range page.Deleted {
-			if !d.IsDelete() {
+			if !d.IsDelete() && !over(d) {
 				if err := s.applyLoss(m, d, &res.Stats); err != nil {
 					return res, err
 				}
@@ -171,12 +200,12 @@ func (s *Syncer) CatchUp(ctx context.Context, api ChangesAPI) (CatchUpResult, er
 				if err := apply(n.RemoteNote); err != nil {
 					return res, err
 				}
+				s.saw(n.ID, n.ChangeSeq)
 			}
 			for _, d := range page.Deleted {
-				if !d.IsDelete() {
+				if !d.IsDelete() || over(d) {
 					continue
 				}
-				delete(cache.Stuck, d.ID)
 				if err := m.ApplyDelete(d.ID, &res.Stats); err != nil {
 					return res, err
 				}
@@ -188,7 +217,7 @@ func (s *Syncer) CatchUp(ctx context.Context, api ChangesAPI) (CatchUpResult, er
 		if !page.More && page.Head > next {
 			next = page.Head
 		}
-		res.Head = page.Head
+		res.Head, cache.Head = page.Head, page.Head
 		if next <= cache.Cursor && page.More {
 			return res, errors.New("changes: server returned more=true without progress")
 		}
@@ -226,6 +255,11 @@ func (s *Syncer) CatchUp(ctx context.Context, api ChangesAPI) (CatchUpResult, er
 			return res, nil
 		}
 	}
+}
+
+func asResync(err error) (*account.ResyncRequiredError, bool) {
+	var resync *account.ResyncRequiredError
+	return resync, errors.As(err, &resync)
 }
 
 // noteRefused reports a per-note refusal by the server (a 4xx other than

@@ -59,10 +59,17 @@ const (
 	CoreHeaderText          Key = "core.header_text"
 	CoreRecovered           Key = "core.recovered"
 	CoreUndoRestarts        Key = "core.undo_restarts"
+	CoreUndoShorter         Key = "core.undo_shorter"
 	CoreLeaveUnsavedQ       Key = "core.leave_unsaved_q"
 	CoreLeaveUnsavedHint    Key = "core.leave_unsaved_hint"
 	CoreConflictErr         Key = "core.conflict_err"
 	CoreConflictCopy        Key = "core.conflict_copy"
+	CoreOtherNote           Key = "core.other_note"
+	CoreOtherNoteCopy       Key = "core.other_note_copy"
+	CoreNoteMovedTo         Key = "core.note_moved_to"
+	CoreNoteSeveral         Key = "core.note_several"
+	CoreCanvasGone          Key = "core.canvas_gone"
+	CoreUnsavedAway         Key = "core.unsaved_away"
 	CoreCanvasBadJSON       Key = "core.canvas_bad_j_s_o_n"
 	CoreEditorErr           Key = "core.editor_err"
 	CorePreviewSuffix       Key = "core.preview_suffix"
@@ -199,7 +206,7 @@ func init() {
 		CoreViewCanvas:          {"canvas", "canvas"},
 		CoreOpenErr:             {"abrir: %s", "open: %s"},
 		CoreSaveErr:             {"salvar: %s", "save: %s"},
-		CoreServerMerged:        {"nota mudou no servidor — edições combinadas; desfazer recomeça aqui", "note changed on the server — edits merged; undo starts again here"},
+		CoreServerMerged:        {"nota mudou no servidor — edições combinadas", "note changed on the server — edits merged"},
 		CoreFlushRecovered:      {"%s não pôde ser salva; o texto ficou em %s", "%s could not be saved; its text is in %s"},
 		CoreFlushBefore:         {"%s: o lumi parou com um erro; a versão de antes ficou em %s", "%s: lumi stopped with an error; the version from before is in %s"},
 		CoreFlushConflict:       {"%s: conflito ao salvar; sua versão ficou em %s", "%s: conflict while saving; your version is in %s"},
@@ -208,9 +215,15 @@ func init() {
 		CoreHeaderText:          {"o bloco entre --- ficou como texto: nenhuma chave dele é conhecida (title, tags, datas ou uma propriedade do livro)", "the block between --- stays as text: none of its keys is known (title, tags, dates or a property of the book)"},
 		CoreFlushLost:           {"%s não pôde ser salva, nem o texto guardado à parte: %v", "%s could not be saved, nor its text kept elsewhere: %v"},
 		CoreUndoRestarts:        {"a nota mudou fora do editor — desfazer recomeça aqui", "the note changed outside the editor — undo starts again here"},
+		CoreUndoShorter:         {"a nota mudou fora do editor — parte do desfazer se perdeu", "the note changed outside the editor — some undo steps are gone"},
+		CoreNoteMovedTo:         {"a nota mudou de lugar: agora em %s", "the note was moved: now at %s"},
+		CoreNoteSeveral:         {"mais de um arquivo tem o id desta nota: seu texto foi salvo em %s", "more than one file has the id of this note: your text was saved at %s"},
+		CoreCanvasGone:          {"%s não está mais lá e não se sabe para onde foi: seu texto ficou em %s, só neste aparelho", "%s is no longer there and nobody knows where it went: your text is in %s, on this device only"},
 		CoreLeaveUnsavedQ:       {"não foi possível salvar %s — sair mesmo assim?", "could not save %s — leave anyway?"},
 		CoreLeaveUnsavedHint:    {"y sair · n voltar", "y leave · n go back"},
 		CoreConflictErr:         {"conflito: %s", "conflict: %s"},
+		CoreOtherNote:           {"outra nota está neste lugar agora; desfazer recomeça aqui", "another note is at this path now; undo starts again here"},
+		CoreOtherNoteCopy:       {"outra nota está neste lugar agora; seu texto ficou em %s e não foi enviado", "another note is at this path now; your text is in %s and was not sent"},
 		CoreConflictCopy:        {"conflito: sua versão ficou em %s; desfazer recomeça aqui", "conflict: your version is in %s; undo starts again here"},
 		CoreCanvasBadJSON:       {"canvas com JSON inválido (salvo assim mesmo)", "canvas with invalid JSON (saved anyway)"},
 		CoreEditorErr:           {"editor: %s", "editor: %s"},
@@ -300,6 +313,7 @@ func init() {
 		CoreAlignRight:          {"direita", "right"},
 	})
 	defN(map[Key][2][2]string{
-		CoreRecovered: {{"%d texto recuperado em %s", "%d textos recuperados em %s"}, {"%d recovered text in %s", "%d recovered texts in %s"}},
+		CoreRecovered:   {{"%d texto recuperado em %s", "%d textos recuperados em %s"}, {"%d recovered text in %s", "%d recovered texts in %s"}},
+		CoreUnsavedAway: {{"%d nota não salva fora da tela", "%d notas não salvas fora da tela"}, {"%d unsaved note not on screen", "%d unsaved notes not on screen"}},
 	})
 }

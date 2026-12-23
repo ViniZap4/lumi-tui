@@ -1,21 +1,23 @@
 package ui
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/vinizap/lumi/tui-client/attachments"
 	"github.com/vinizap/lumi/tui-client/canvas"
 	"github.com/vinizap/lumi/tui-client/config"
 	"github.com/vinizap/lumi/tui-client/domain"
+	"github.com/vinizap/lumi/tui-client/feed"
 	"github.com/vinizap/lumi/tui-client/filesystem"
 	"github.com/vinizap/lumi/tui-client/i18n"
 	"github.com/vinizap/lumi/tui-client/kanban"
@@ -49,10 +51,18 @@ type noteBuffer struct {
 	eng      *vim.Engine
 	savedGen int
 	// savedBody is the body as on disk after the last load or save, as
-	// readBody gives it (a note's without the space around it).
+	// readBody gives it.
 	savedBody string
-	isBoard   bool
-	isCanvas  bool
+	// head is the file's header as last seen: a file that is gone (moved, or
+	// taken away with the access) is written again with it, or the note would
+	// come back as a new one, without its id.
+	head string
+	// read is when the file at path was last seen there: a note that the sync
+	// moved away from path before that is another one.
+	read     time.Time
+	isBoard  bool
+	isCanvas bool
+	canvasID string // what the server calls it; its file does not say
 	// meta is the frontmatter read at load (boards plan in external mode
 	// against the body: `lumi: sprint` stamps, WIP limits).
 	meta    map[string]any
@@ -250,6 +260,7 @@ func (m *Model) bufferFor(note *domain.Note) (*noteBuffer, error) {
 	if b, ok := m.ws.bufs[note.Path]; ok {
 		return b, nil
 	}
+	read := time.Now()
 	head, body, err := filesystem.ReadRaw(note.Path)
 	if err != nil {
 		return nil, err
@@ -260,7 +271,7 @@ func (m *Model) bufferFor(note *domain.Note) (*noteBuffer, error) {
 	}
 	eng := vim.New(body, m.engineOptions())
 	eng.Clip = systemClipboard
-	b := &noteBuffer{path: note.Path, note: note, eng: eng, savedGen: eng.Gen(), savedBody: body,
+	b := &noteBuffer{path: note.Path, note: note, eng: eng, savedGen: eng.Gen(), savedBody: body, head: head, read: read,
 		isBoard: !isCanvasPath(note.Path) && (kanban.IsBoard(head) || kanban.HasSettingsBlock(body)), isCanvas: isCanvasPath(note.Path), meta: bufferMeta(head, body)}
 	m.ws.bufs[note.Path] = b
 	return b, nil
@@ -304,6 +315,14 @@ func (m *Model) openNoteIn(note *domain.Note, how string) tea.Cmd {
 	default:
 		old := m.ws.focus
 		cmd = m.releaseBuffer(old, b)
+		// old's note may have been moved to this very file, and saved there
+		if m.ws.bufs[note.Path] != b {
+			if n, err := filesystem.ReadNote(note.Path); err == nil {
+				if now, err := m.bufferFor(n); err == nil {
+					p.buf, note = now, now.note
+				}
+			}
+		}
 		n := m.ws.nodeOf(old)
 		n.pane = p
 		m.ws.focus = p
@@ -357,17 +376,18 @@ func (m *Model) releaseBuffer(old *notePane, keep *noteBuffer) tea.Cmd {
 			return nil
 		}
 	}
-	return m.dropBuffer(old.buf)
+	return m.dropBuffer(old.buf, func(p *notePane) bool { return p == old })
 }
 
-// dropBuffer saves and forgets b. One that could not be saved stays open
-// without a pane: the note opens with its edits again, and quitting asks.
-func (m *Model) dropBuffer(b *noteBuffer) tea.Cmd {
+// dropBuffer saves and forgets b, whose panes are closing. One that could not be
+// saved stays open without a pane: the note opens with its edits again, and
+// quitting asks. One that the save gave another pane (saveMoved) stays too.
+func (m *Model) dropBuffer(b *noteBuffer, closing func(*notePane) bool) tea.Cmd {
 	var cmd tea.Cmd
 	if b.dirty() {
 		cmd = m.saveBuffer(b)
 	}
-	if !b.dirty() {
+	if !b.dirty() && !slices.ContainsFunc(m.ws.leaves(), func(p *notePane) bool { return p.buf == b && !closing(p) }) {
 		delete(m.ws.bufs, b.path)
 	}
 	return cmd
@@ -473,7 +493,7 @@ func (m *Model) onlyPane() tea.Cmd {
 	for _, p := range m.ws.leaves() {
 		if p != keep && p.buf != keep.buf {
 			if _, open := m.ws.bufs[p.buf.path]; open {
-				cmds = append(cmds, m.dropBuffer(p.buf))
+				cmds = append(cmds, m.dropBuffer(p.buf, func(p *notePane) bool { return p != keep }))
 			}
 		}
 	}
@@ -524,12 +544,31 @@ func (m *Model) saveBuffer(b *noteBuffer) tea.Cmd {
 	if b.isCanvas {
 		return m.saveCanvas(b, body)
 	}
+	read := time.Now()
 	head, disk, err := filesystem.ReadRaw(b.path)
 	if err != nil && !os.IsNotExist(err) {
 		b.saveErr = err.Error()
 		return m.showToast(i18n.T(i18n.CoreSaveErr, err.Error()), ToastError, 4*time.Second)
 	}
+	gone := err != nil
+	if !gone && m.otherNote(b, head) {
+		return m.takeOther(b, head, disk, read)
+	}
 	var notice tea.Cmd
+	if gone {
+		switch at := m.movedTo(b); {
+		case at.back:
+			return m.saveBuffer(b)
+		case at.to != "":
+			return m.saveMoved(b, at.to)
+		case at.several:
+			notice = m.showToast(i18n.T(i18n.CoreNoteSeveral, m.relOf(b.path)), ToastInfo, 6*time.Second)
+		}
+		head = b.head
+	} else {
+		b.read = read
+	}
+	b.head = head
 	if err == nil && disk != b.savedBody {
 		var merged bool
 		if body, merged, notice = m.mergeDisk(b, body, disk); !merged {
@@ -544,7 +583,7 @@ func (m *Model) saveBuffer(b *noteBuffer) tea.Cmd {
 			notice = tea.Batch(notice, m.showToast(i18n.T(i18n.CoreHeaderText), ToastInfo, 5*time.Second))
 		}
 	}
-	saved := strings.TrimSpace(body) // as ReadRaw gives it back
+	saved := filesystem.AsRead(body)
 	if err == nil && disk == saved {
 		b.saveErr = ""
 		b.savedGen = b.eng.Gen()
@@ -553,11 +592,20 @@ func (m *Model) saveBuffer(b *noteBuffer) tea.Cmd {
 		}
 		return notice
 	}
-	if err := filesystem.WriteBody(b.path, body, true, saveNow()); err != nil {
+	if gone && head != "" {
+		err = filesystem.RestoreNote(b.path, head, body, saveNow())
+	} else {
+		err = filesystem.WriteBody(b.path, body, true, saveNow())
+	}
+	if err != nil {
 		b.saveErr = err.Error()
 		return m.showToast(i18n.T(i18n.CoreSaveErr, err.Error()), ToastError, 4*time.Second)
 	}
 	b.saveErr = ""
+	if gone {
+		b.read = time.Now() // a new file, at a path that was free
+	}
+	m.tellMarks(b, b.savedBody, saved, gone)
 	b.savedBody, b.savedGen = saved, b.eng.Gen()
 	if b.note != nil {
 		b.note.Content = body
@@ -566,15 +614,303 @@ func (m *Model) saveBuffer(b *noteBuffer) tea.Cmd {
 	return notice
 }
 
+// otherNote: the file at b's path, whose header is head, is not the note b was
+// read from, which had another id. The sync can give the path of a note this
+// account no longer sees to a new one, and merging would send the text of the
+// first to everybody who sees the second. The same note with a new id is not
+// another. Where one of the two says no id, the sync says when it freed the path.
+func (m *Model) otherNote(b *noteBuffer, head string) bool {
+	if b.isCanvas {
+		return false
+	}
+	was, _ := filesystem.ParseNote(b.path, []byte(b.head))
+	now, _ := filesystem.ParseNote(b.path, []byte(head))
+	if was == nil || now == nil || !filesystem.HasHeaderID(was) || !filesystem.HasHeaderID(now) {
+		return m.edits.freed(m.relOf(b.path), b.read)
+	}
+	if now.ID == was.ID {
+		return false
+	}
+	_, id := m.edits.notePath(was, m.relOf(b.path), b.read)
+	return id != now.ID
+}
+
+// takeOther makes b the note that is at its path now (otherNote). What was not
+// saved stays in a conflict copy, with the header it had, and no step back brings
+// anything of the other note.
+func (m *Model) takeOther(b *noteBuffer, head, disk string, read time.Time) tea.Cmd {
+	cp := ""
+	if b.dirty() {
+		var err error
+		if cp, err = writeCopyOf(b); err != nil {
+			b.saveErr = err.Error()
+			return m.showToast(i18n.T(i18n.CoreConflictErr, err.Error()), ToastError, 5*time.Second)
+		}
+		b.copied = cp
+	}
+	m.becomeOther(b, head, disk, read)
+	if cp == "" {
+		return m.showToast(i18n.T(i18n.CoreOtherNote), ToastInfo, 5*time.Second)
+	}
+	return m.showToast(i18n.T(i18n.CoreOtherNoteCopy, filepath.Base(cp)), ToastError, 6*time.Second)
+}
+
+// becomeOther gives b, which has nothing unsaved, the note at its path.
+func (m *Model) becomeOther(b *noteBuffer, head, disk string, read time.Time) {
+	lost := b.lostPlace(disk)
+	m.replaceText(b, disk)
+	if lost { // what is typed next goes to no line of the other note
+		b.eng.OpenBlank()
+	}
+	b.saveErr, b.head, b.read = "", head, read
+	b.savedBody, b.savedGen = disk, b.eng.Gen()
+	b.meta, b.isBoard = bufferMeta(head, disk), kanban.IsBoard(head) || kanban.HasSettingsBlock(disk)
+	if n, err := filesystem.ReadNote(b.path); err == nil {
+		b.note = n
+		if m.ws.focus != nil && m.ws.focus.buf == b {
+			m.fullNote = n
+		}
+	}
+}
+
+// writeCopyOf is writeConflictCopy with the header b was read with.
+func writeCopyOf(b *noteBuffer) (string, error) {
+	n, err := filesystem.ParseNote(b.path, []byte(b.head))
+	if n == nil {
+		return "", err
+	}
+	n.Content = b.eng.Text() + "\n"
+	return filesystem.KeepConflict(n, "", saveNow())
+}
+
+// moved says where the note of a buffer is when the file it was read from is gone.
+type moved struct {
+	to      string // its file now, by the id in the header
+	several bool   // more than one file says that id, and none is known to be it
+	back    bool   // the file is at its old path again
+}
+
+// afterWalk runs when movedTo has read the book (tests).
+var afterWalk = func() {}
+
+// movedTo looks for the note of b: somebody moved or renamed it. The file the
+// last sync knows is the note's, also with a new id (a move to a restricted
+// folder gives one); without one, a file that says the id counts only when it is
+// alone (a copy in a backup folder says it too). A note without an id in its
+// header is found only when the sync moved it; so is a canvas, by the id that b
+// remembers.
+func (m *Model) movedTo(b *noteBuffer) (at moved) {
+	if m.rootDir == "" {
+		return at
+	}
+	if b.isCanvas {
+		if rel := m.edits.canvasPath(b, m.relOf(b.path)); isCanvasPath(rel) && !attachments.IsConflictCopy(rel) {
+			p := filepath.Join(m.rootDir, filepath.FromSlash(rel))
+			if info, err := os.Stat(p); err == nil && info.Mode().IsRegular() && pathIsInsideVault(m.rootDir, p) {
+				at.to = p
+			}
+		}
+		if _, err := os.Stat(b.path); err == nil {
+			return moved{back: true}
+		}
+		return at
+	}
+	n, _ := filesystem.ParseNote(b.path, []byte(b.head))
+	if n == nil {
+		return at
+	}
+	plain := !filesystem.HasHeaderID(n)
+	// plain: the file at the path the sync knows may have no id either
+	says := func(p, id string) bool {
+		if p == b.path || !strings.HasSuffix(strings.ToLower(p), ".md") || attachments.IsConflictCopy(filepath.ToSlash(p)) {
+			return false
+		}
+		data, err := os.ReadFile(p)
+		if err != nil || !plain && !bytes.Contains(data, []byte(id)) {
+			return false
+		}
+		o, _ := filesystem.ParseNote(p, data)
+		if o == nil || !pathIsInsideVault(m.rootDir, p) {
+			return false
+		}
+		if !filesystem.HasHeaderID(o) {
+			return plain
+		}
+		return o.ID == id
+	}
+	if rel, now := m.edits.notePath(n, m.relOf(b.path), b.read); rel != "" {
+		if p := filepath.Join(m.rootDir, filepath.FromSlash(rel)); says(p, now) || !plain && says(p, n.ID) {
+			at.to = p
+		}
+	}
+	if at.to == "" && !plain {
+		_ = filesystem.WalkDir(m.rootDir, func(p string, d fs.DirEntry, err error) error {
+			switch {
+			case err != nil:
+				return nil
+			case d.IsDir():
+				if p != m.rootDir && strings.HasPrefix(d.Name(), ".") {
+					return filepath.SkipDir
+				}
+				return nil
+			case !says(p, n.ID) || at.to != "" && sameFile(at.to, p):
+				return nil
+			case at.to != "":
+				at = moved{several: true}
+				return filepath.SkipAll
+			}
+			at.to = p
+			return nil
+		})
+	}
+	afterWalk()
+	if _, err := os.Stat(b.path); err == nil {
+		return moved{back: true}
+	}
+	return at
+}
+
+// sameFile: two names of one file (a link and what it leads to).
+func sameFile(a, b string) bool {
+	x, err := os.Stat(a)
+	if err != nil {
+		return false
+	}
+	y, err := os.Stat(b)
+	return err == nil && os.SameFile(x, y)
+}
+
+// saveMoved saves b to the file its note has now, as saveBuffer does. From then
+// on b is that file's: a file written at the old path would be a second note
+// with the same id, and what is in it would never be sent. When the file is
+// open too, its text is saved first and b gets its panes: what is typed goes to
+// b's engine, whose mode and cursor stay.
+func (m *Model) saveMoved(b *noteBuffer, to string) tea.Cmd {
+	var cmds []tea.Cmd
+	settle := func() {}
+	if other := m.ws.bufs[to]; other != nil && other != b {
+		if f := m.ws.focus; f != nil && f.buf == other && (other.eng.Mode() != vim.ModeNormal || other.eng.Pending() != "") {
+			// somebody is typing there, and b has another mode: later
+			again := autosaveMsg{path: b.path, seq: b.editSeq}
+			return tea.Tick(heldFor, func(time.Time) tea.Msg { return again })
+		}
+		b.copied = ""
+		if other.dirty() {
+			other.copied = ""
+			cmds = append(cmds, m.saveBuffer(other))
+			b.copied = other.copied // a text that is only in a copy
+		}
+		if other.dirty() || m.ws.bufs[to] != other {
+			return tea.Batch(cmds...) // two buffers cannot share the file: the next save tries again
+		}
+		settle = m.takePanes(b, other)
+	}
+	delete(m.ws.bufs, b.path)
+	b.path, m.ws.bufs[to] = to, b
+	if b.owner != nil {
+		k := *b.owner
+		k.Note = m.relOf(to)
+		b.owner = &k
+	}
+	cmds = append(cmds, m.saveBuffer(b))
+	settle()
+	if b.path != to {
+		return tea.Batch(cmds...) // moved again meanwhile
+	}
+	if n, err := filesystem.ReadNote(to); err == nil {
+		b.note = n
+	}
+	if m.ws.focus != nil && m.ws.focus.buf == b {
+		m.fullNote = b.note
+	}
+	m.statusMsg = i18n.T(i18n.CoreNoteMovedTo, m.relOf(to))
+	return tea.Batch(cmds...)
+}
+
+// takePanes shows b in the panes of other. Call what it returns when b has the
+// text of both: it puts each cursor on the same words. In the pane with the
+// focus the next key is a new one: a command left half typed in b ends.
+func (m *Model) takePanes(b, other *noteBuffer) (settle func()) {
+	type place struct {
+		cur vim.Pos
+		top int
+	}
+	was, places := other.eng.Text(), map[*notePane]place{}
+	for _, p := range m.ws.leaves() {
+		if p.buf != other {
+			continue
+		}
+		places[p] = place{p.cur, p.top}
+		if p.buf = b; p == m.ws.focus {
+			places[p] = place{other.eng.Cursor(), other.eng.Top}
+			if b.eng.Pending() != "" {
+				b.eng.Feed("esc")
+			}
+		}
+	}
+	return func() {
+		at := vim.Follow(was, b.eng.Text())
+		for p, old := range places {
+			cur, _ := at(old.cur)
+			top := max(0, old.top+cur.Line-old.cur.Line)
+			if p == m.ws.focus {
+				b.eng.SetCursor(cur)
+				b.eng.Top = top
+				continue
+			}
+			p.cur, p.top = cur, top
+		}
+	}
+}
+
+// tellMarks: what was just written may be a note this account no longer sees,
+// which an open buffer brings back. gone: there was no file.
+func (m *Model) tellMarks(b *noteBuffer, was, now string, gone bool) {
+	n, _ := filesystem.ParseNote(b.path, []byte(b.head))
+	id := ""
+	if n != nil && filesystem.HasHeaderID(n) {
+		if id = n.ID; !gone {
+			return // its mark is found by the id
+		}
+	}
+	m.tellWrote(feed.Wrote{Path: m.relOf(b.path), ID: id, Was: was, Now: now})
+}
+
+func (m *Model) tellWrote(w feed.Wrote) {
+	if m.edits.wrote(w) && m.bookMgr != nil {
+		m.refreshLostNotes()
+	}
+}
+
+// stored: the note has what saveDone was called with.
+func (b *noteBuffer) stored() bool { return b.copied == "" && !b.dirty() }
+
+// saveDone saves what an action of the person did to b and then says done on the
+// status line, unless the note does not have it: it is only in a conflict copy,
+// or could not be saved. The notice says which.
+func (m *Model) saveDone(b *noteBuffer, done string) (cmd tea.Cmd, ok bool) {
+	b.copied, m.statusMsg = "", ""
+	cmd = m.saveBuffer(b)
+	if ok = b.stored(); ok && done != "" {
+		if m.statusMsg != "" { // steps of undo went
+			done += " · " + m.statusMsg
+		}
+		m.statusMsg = done
+	}
+	return cmd, ok
+}
+
 // mergeDisk brings disk, a version of the file that is not the one b was
 // loaded from, together with body, b's text. merged false: they overlap (or
 // the result would not be a sound canvas), so body was kept as a conflict copy and
 // b holds the disk version, or that failed and nothing changed. Unless
-// it failed, disk is what b's next save compares with, and undo starts again.
+// it failed, disk is what b's next save compares with, and no step back takes
+// disk's changes out: after a merge undo goes on without them, else it starts
+// again.
 func (m *Model) mergeDisk(b *noteBuffer, body, disk string) (text string, merged bool, notice tea.Cmd) {
-	if disk == body || !b.isCanvas && disk == strings.TrimSpace(body) {
+	if disk == body || !b.isCanvas && disk == filesystem.AsRead(body) {
 		// the other side made the same change: it is theirs too
-		m.takeText(b, body)
+		m.tellUndo(b, m.replaceText(b, body))
 		b.savedBody = disk
 		return body, true, nil
 	}
@@ -583,7 +919,7 @@ func (m *Model) mergeDisk(b *noteBuffer, body, disk string) (text string, merged
 		merged = goodCanvasMerge(text, body, disk)
 	}
 	if merged {
-		m.replaceText(b, text)
+		m.tellUndo(b, m.rebaseText(b, text))
 		b.savedBody = disk
 		return text, true, m.showToast(i18n.T(i18n.CoreServerMerged), ToastInfo, 3*time.Second)
 	}
@@ -607,10 +943,23 @@ func (m *Model) saveCanvas(b *noteBuffer, text string) tea.Cmd {
 		b.savedGen = b.eng.Gen()
 		return nil
 	}
+	read := time.Now()
 	disk, err := readBody(b.path)
+	if err == nil {
+		b.read = read
+	}
 	if err != nil && !os.IsNotExist(err) {
 		b.saveErr = err.Error()
 		return m.showToast(i18n.T(i18n.CoreSaveErr, err.Error()), ToastError, 4*time.Second)
+	}
+	if err != nil && b.owner != nil && b.owner.Server != "" {
+		switch at := m.movedTo(b); {
+		case at.back:
+			return m.saveCanvas(b, text)
+		case at.to != "":
+			return m.saveMoved(b, at.to)
+		}
+		return m.canvasLost(b, text)
 	}
 	var notice tea.Cmd
 	if err == nil && disk != b.savedBody {
@@ -624,32 +973,54 @@ func (m *Model) saveCanvas(b *noteBuffer, text string) tea.Cmd {
 		// the server tolerates invalid JSON mid-edit; say so and save
 		warn = m.showToast(i18n.T(i18n.CoreCanvasBadJSON), ToastInfo, 3*time.Second)
 	}
+	gone := err != nil
 	if err := atomicWrite(b.path, []byte(text)); err != nil {
 		b.saveErr = err.Error()
 		return m.showToast(i18n.T(i18n.CoreSaveErr, err.Error()), ToastError, 4*time.Second)
 	}
+	if gone {
+		b.read = time.Now() // a new file, at a path that was free
+	}
 	b.saveErr = ""
 	b.savedBody, b.savedGen = text, b.eng.Gen()
+	m.edits.rememberCanvas(b, m.relOf(b.path)) // a new one has its id after a sync
 	m.localEdit()
 	return tea.Batch(notice, warn)
 }
 
-func atomicWrite(path string, data []byte) error {
-	path = filesystem.RealPath(path)
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".lumi-*")
+// canvasLost keeps the text of a canvas of a server whose file is gone, nobody
+// knows where to, in a copy that is never sent; b goes on there. Written at its
+// old path it would be a second canvas for everybody.
+func (m *Model) canvasLost(b *noteBuffer, text string) tea.Cmd {
+	was := b.path
+	n := &domain.Note{Path: was, Title: strings.TrimSuffix(filepath.Base(was), filepath.Ext(was)), Content: text}
+	cp, err := filesystem.KeepConflict(n, "", saveNow())
 	if err != nil {
-		return err
+		b.saveErr = err.Error()
+		return m.showToast(i18n.T(i18n.CoreConflictErr, err.Error()), ToastError, 5*time.Second)
 	}
-	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
-		os.Remove(tmp.Name())
-		return err
+	delete(m.ws.bufs, was)
+	b.path, m.ws.bufs[cp] = cp, b
+	k := *b.owner
+	k.Note = m.relOf(cp)
+	b.owner, b.canvasID, b.read = &k, "", time.Now()
+	b.saveErr, b.copied = "", cp
+	b.savedBody, b.savedGen = text, b.eng.Gen()
+	if disk, err := readBody(cp); err == nil {
+		b.savedBody = disk
 	}
-	tmp.Close()
-	if info, err := os.Stat(path); err == nil {
-		os.Chmod(tmp.Name(), info.Mode().Perm())
+	if n, err := filesystem.ReadNote(cp); err == nil {
+		b.note = n
 	}
-	return os.Rename(tmp.Name(), path)
+	if m.ws.focus != nil && m.ws.focus.buf == b {
+		m.fullNote = b.note
+	}
+	return m.showToast(i18n.T(i18n.CoreCanvasGone, m.relOf(was), filepath.Base(cp)), ToastError, 6*time.Second)
+}
+
+// atomicWrite writes a file whole or not at all, with the mode it has.
+func atomicWrite(path string, data []byte) error {
+	return filesystem.AtomicWrite(path, data, 0o600)
 }
 
 // writeConflictCopy keeps body, the version that lost, next to the note:
@@ -659,7 +1030,9 @@ func writeConflictCopy(path, body string) (string, error) {
 	if n == nil {
 		return "", err
 	}
-	n.Content = body
+	if n.Content = body; !isCanvasPath(path) {
+		n.Content = filesystem.FromEditor(path, n.Head, body)
+	}
 	return filesystem.KeepConflict(n, "", saveNow())
 }
 
@@ -707,70 +1080,8 @@ func canvasFaults(c *canvas.Canvas) (out []string) {
 	return out
 }
 
-// merge3 merges ours and theirs (both edited from base) when their changed
-// regions (common prefix/suffix against base) neither overlap nor touch.
-// A region takes whole words, numbers and dates: 1000 made 2000 here and 1005
-// there is a conflict, not 2005, which nobody typed.
-func merge3(base, ours, theirs string) (string, bool) {
-	if ours == base {
-		return theirs, true
-	}
-	if theirs == base || theirs == ours {
-		return ours, true
-	}
-	oa, ob := changedRange(base, ours)
-	ta, tb := changedRange(base, theirs)
-	if oa <= tb && ta <= ob {
-		return "", false
-	}
-	oIns := ours[oa : len(ours)-(len(base)-ob)]
-	tIns := theirs[ta : len(theirs)-(len(base)-tb)]
-	if oa >= tb {
-		r := base[:oa] + oIns + base[ob:]
-		return r[:ta] + tIns + r[tb:], true
-	}
-	r := base[:ta] + tIns + base[tb:]
-	return r[:oa] + oIns + r[ob:], true
-}
-
-// changedRange is [a, b) in base that differs from s, widened over the word
-// a change is part of (not over one that only stands beside it).
-func changedRange(base, s string) (int, int) {
-	a := 0
-	for a < len(base) && a < len(s) && base[a] == s[a] {
-		a++
-	}
-	bb, sb := len(base), len(s)
-	for bb > a && sb > a && base[bb-1] == s[sb-1] {
-		bb--
-		sb--
-	}
-	for a > 0 && (a < len(base) && !utf8.RuneStart(base[a]) || a < len(s) && !utf8.RuneStart(s[a])) {
-		a--
-	}
-	for bb < len(base) && !utf8.RuneStart(base[bb]) {
-		bb++
-		sb++
-	}
-	first := func(s string) bool { c, n := utf8.DecodeRuneInString(s); return n > 0 && inWord(c) }
-	last := func(s string) bool { c, n := utf8.DecodeLastRuneInString(s); return n > 0 && inWord(c) }
-	left, right := first(base[a:]) || first(s[a:]), last(base[:bb]) || last(s[:sb])
-	for left && last(base[:a]) {
-		_, n := utf8.DecodeLastRuneInString(base[:a])
-		a -= n
-	}
-	for right && first(base[bb:]) {
-		_, n := utf8.DecodeRuneInString(base[bb:])
-		bb += n
-	}
-	return a, bb
-}
-
-// inWord: letters and digits, and what joins them in amounts, dates, times
-// and paths.
-func inWord(c rune) bool {
-	return unicode.IsLetter(c) || unicode.IsDigit(c) || unicode.IsMark(c) || strings.ContainsRune("_.,:/-+%", c)
-}
+// merge3 is feed.Merge3: what a push that has to put two texts together uses.
+func merge3(base, ours, theirs string) (string, bool) { return feed.Merge3(base, ours, theirs) }
 
 // --- layout persistence (per book, per device) ------------------------
 

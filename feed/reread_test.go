@@ -5,11 +5,13 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/vinizap/lumi/tui-client/account"
+	"github.com/vinizap/lumi/tui-client/books"
 	"github.com/vinizap/lumi/tui-client/internal/fakeserver"
 )
 
@@ -437,7 +439,7 @@ func TestMirrorLeavesAFileItCannotRead(t *testing.T) {
 
 // SyncNote knows a note by the same id as Push.
 func TestSyncNoteFindsACanvasInASubfolder(t *testing.T) {
-	syncNoteBy(t, "sub/mapa.canvas", "sub/mapa.canvas", `{"nodes":[]}`, `{"nodes":[],"edges":[]}`, "")
+	syncNoteBy(t, "sub-mapa.canvas", "sub/mapa.canvas", `{"nodes":[]}`, `{"nodes":[],"edges":[]}`, "")
 }
 
 func TestSyncNoteFindsARekeyedNoteByItsAlias(t *testing.T) {
@@ -710,14 +712,24 @@ func TestUnreadableNoteIsRetriedUntilItCatchesUp(t *testing.T) {
 // bring a second file with the same id. Once the header can be read, the
 // renamed file takes the change.
 func TestRenamedNoteWithABrokenHeaderIsNotWrittenTwice(t *testing.T) {
+	for _, id := range []string{"a", "velho"} { // or by an old id of the note
+		t.Run(id, func(t *testing.T) { renamedAndBroken(t, id) })
+	}
+}
+
+func renamedAndBroken(t *testing.T, id string) {
 	e := newPushEnv(t)
 	e.srv.AddNote("a", "nota.md", "um\n\ndois")
 	e.pull("a", "nota.md")
 	e.s.Cache.Cursor, e.s.Cache.MirrorFormat = e.srv.Head(), MirrorFormat
 	good := e.file("nota.md")
 	slip := strings.Replace(good, "tags:\n  - x\n", "tags: [x\n", 1)
-	if slip == good {
+	if slip == good || !strings.Contains(slip, "id: a\n") {
 		t.Fatal("no slip")
+	}
+	slip = strings.Replace(slip, "id: a\n", "id: "+id+"\n", 1)
+	if id != "a" {
+		e.s.Alias(id, "a")
 	}
 	e.move("nota.md", "outra.md")
 	e.put("outra.md", slip)
@@ -737,4 +749,194 @@ func TestRenamedNoteWithABrokenHeaderIsNotWrittenTwice(t *testing.T) {
 		t.Fatalf("files %s, stuck %v", e.files(), e.s.Cache.Stuck)
 	}
 	e.want(e.files(), "um, da Ana\n\ndois")
+}
+
+// duringChanges runs do while a pass asks for the changes, which then fail.
+type duringChanges struct {
+	ChangesAPI
+	do func()
+}
+
+func (d duringChanges) Changes(context.Context, string, int64, int) (*account.ChangesPage, error) {
+	d.do()
+	return nil, errors.New("no answer")
+}
+
+// duringPass runs do when a pass asks for the text of note id.
+type duringPass struct {
+	*account.Client
+	id string
+	do func()
+}
+
+func (d duringPass) GetNoteSnapshot(ctx context.Context, v, n string) (*account.NoteSnapshot, error) {
+	if n == d.id {
+		d.do()
+	}
+	return d.Client.GetNoteSnapshot(ctx, v, n)
+}
+
+// The editor saves while the pass that moved the note still runs: the cache on
+// disk does not say where it is yet.
+func TestAMoveIsKnownWhileThePassRuns(t *testing.T) {
+	e := newPushEnv(t)
+	b := books.Book{ID: "book1", Kind: books.KindBound, ServerURL: e.srv.URL, Account: "ana", VaultID: "v1", Path: e.root}
+	reg := &books.Registry{}
+	reg.Add(b)
+	m := NewManager(&books.Store{Path: filepath.Join(t.TempDir(), "books.yaml"), Registry: reg}, nil)
+	m.SetCacheDir(e.cache)
+	m.ctx = context.Background()
+	e.put("a.md", "um\n")
+	e.srv.AddNote("a", "a.md", "um")
+	e.srv.AddNote("b", "b.md", "dois")
+	e.catchUp()
+	if err := e.s.Cache.Save(e.cache, "book1"); err != nil {
+		t.Fatal(err)
+	}
+	open, read := e.read("a.md"), time.Now()
+	where := func() string { at, id := m.NotePath("book1", open, "a.md", read); return at + " " + id }
+	e.srv.RekeyNote("a", "a2", "sub/a.md")
+	e.srv.RemoteEdit("b", "tres")
+	during := ""
+	m.API = func(account.Account) (ChangesAPI, VaultAPI, error) {
+		return duringPass{Client: e.cl, id: "b", do: func() { during = where() }}, nil, nil
+	}
+	m.mu.Lock()
+	m.infoLocked(b).running = true
+	m.mu.Unlock()
+	m.runCatchUp(account.Account{Server: b.ServerURL, Username: "ana"}, b)
+	if after := where(); during != "sub/a.md a2" || after != during {
+		t.Fatalf("during %q, after %q", during, after)
+	}
+	read = time.Now().Add(time.Second) // another file, which came to the free path after the move
+	if later := where(); later != " " {
+		t.Fatalf("a later file is said to be at %q", later)
+	}
+	if m.bstate["book1"].moving != nil {
+		t.Fatal("a later pass would still say this one's moves")
+	}
+	// one more new id, and then a note at the old path
+	c := LoadCache(e.cache, "book1", "v1", e.srv.URL)
+	s := &Syncer{VaultID: "v1", Root: e.root, Cache: c, Bases: BasesFor(e.cache, "book1")}
+	if _, err := s.Rekey("a2", "a3", e.path("sub/a.md")); err != nil {
+		t.Fatal(err)
+	}
+	if c.Moved["a.md"].ID != "a3" {
+		t.Fatalf("moved %v", c.Moved)
+	}
+	if s.setNote("n", NoteEntry{Path: "a.md"}); len(c.Moved) != 0 {
+		t.Fatalf("moved %v", c.Moved)
+	}
+}
+
+// The editor writes a hidden note again while a pass runs, which read the marks
+// before and saves them after.
+func TestWhatTheEditorWroteDuringAPassStaysMarked(t *testing.T) {
+	root, cache := t.TempDir(), t.TempDir()
+	b := books.Book{ID: "b", Kind: books.KindBound, ServerURL: "https://s.example", Account: "ana", VaultID: "v", Path: root}
+	reg := &books.Registry{}
+	reg.Add(b)
+	m := NewManager(&books.Store{Path: filepath.Join(t.TempDir(), "books.yaml"), Registry: reg}, nil)
+	m.SetCacheDir(cache)
+	m.ctx = context.Background()
+	c := LoadCache(cache, b.ID, b.VaultID, b.ServerURL)
+	c.Unsynced = map[string]UnsyncedNote{"a": {Reason: UnsyncedHidden, Hashes: []string{BodyHash("um")}}}
+	if err := c.Save(cache, b.ID); err != nil {
+		t.Fatal(err)
+	}
+	wrote := false
+	api := duringChanges{do: func() {
+		if err := os.WriteFile(filepath.Join(root, "a.md"), []byte("um, meu\n"), 0o644); err != nil {
+			t.Error(err)
+		}
+		wrote = m.Wrote("b", Wrote{Path: "a.md", Was: "um", Now: "um, meu"})
+	}}
+	m.API = func(account.Account) (ChangesAPI, VaultAPI, error) { return api, nil, nil }
+	m.mu.Lock()
+	m.infoLocked(b).running = true
+	m.mu.Unlock()
+	m.runCatchUp(account.Account{Server: b.ServerURL, Username: "ana"}, b)
+	u := LoadCache(cache, b.ID, b.VaultID, b.ServerURL).Unsynced["a"]
+	if !wrote || u.Path != "a.md" || !slices.Contains(u.Hashes, BodyHash("um, meu")) {
+		t.Fatalf("wrote %v, mark %+v", wrote, u)
+	}
+}
+
+// What a running pass says of its moves: one that failed is not said, a file
+// moved twice is where it is now, and a file read after the move is another.
+func TestTheMovesOfARunningPass(t *testing.T) {
+	e := newPushEnv(t)
+	b := books.Book{ID: "book1", Kind: books.KindBound, ServerURL: e.srv.URL, Account: "ana", VaultID: "v1", Path: e.root}
+	reg := &books.Registry{}
+	reg.Add(b)
+	m := NewManager(&books.Store{Registry: reg}, nil)
+	m.SetCacheDir(e.cache)
+	e.put("nota.md", "um\n")
+	n := e.read("nota.md")
+	first := time.Date(2026, 11, 22, 12, 0, 0, 0, time.UTC)
+	where := func(rel string, read time.Time) string {
+		at, id := m.NotePath("book1", n, rel, read)
+		return at + " " + id
+	}
+	move := m.moving(b)
+	step := func(what string, want map[string]string) {
+		t.Helper()
+		for rel, at := range want {
+			if got := where(rel, first); got != at {
+				t.Errorf("%s, %s: %q, want %q", what, rel, got, at)
+			}
+		}
+	}
+	done := move("a.md", "b.md", "x")
+	step("under way", map[string]string{"a.md": "b.md x"})
+	done(first.Add(time.Second), nil)
+	if got := where("a.md", first.Add(time.Minute)); got != " " {
+		t.Errorf("read after the move: %q", got)
+	}
+	move("b.md", "c.md", "x2")(time.Time{}, errors.New("disk full"))
+	step("not moved", map[string]string{"a.md": "b.md x", "b.md": " "})
+	move("b.md", "c.md", "x2")(first.Add(2*time.Second), nil)
+	step("twice", map[string]string{"a.md": "c.md x2", "b.md": "c.md x2"})
+	move("d.md", "b.md", "y")(first.Add(3*time.Second), nil) // the free path is taken
+	move("b.md", "e.md", "y")(first.Add(4*time.Second), nil)
+	step("another at the same path", map[string]string{"a.md": "c.md x2", "d.md": "e.md y"})
+}
+
+// The editor follows a file as soon as the mirror moved it and saves there: the
+// server's text is not written over that, and the next push has both.
+func TestASaveRightAfterTheMoveIsKept(t *testing.T) {
+	for _, noPush := range []bool{false, true} {
+		e := newPushEnv(t)
+		e.srv.AddNote("a", "a.md", "um\n\ndois\n\ntres")
+		e.catchUp()
+		e.s.NoPush = noPush
+		e.srv.RekeyNote("a", "a2", "sub/a.md")
+		e.srv.RemoteEdit("a2", "um deles\n\ndois\n\ntres")
+		e.s.Moving = func(from, to, id string) func(time.Time, error) {
+			return func(time.Time, error) {
+				if from != "a.md" || to != "sub/a.md" || id != "a2" {
+					t.Errorf("%s to %s, %s", from, to, id)
+				}
+				e.editBody(to, "um\n\ndois\n\ntres meu")
+			}
+		}
+		res := e.catchUp()
+		e.s.Moving = nil
+		if got := e.s.Cache.Notes["a2"].Path; got != "sub/a.md" {
+			t.Fatalf("the note is at %q", got)
+		}
+		if noPush {
+			if e.read("sub/a.md").Content != "um\n\ndois\n\ntres meu" || len(res.Stats.Dirty) != 1 {
+				t.Fatalf("%q, dirty %v", e.file("sub/a.md"), res.Stats.Dirty)
+			}
+			continue
+		}
+		if _, err := e.s.Push(context.Background(), e.path("sub/a.md")); err != nil {
+			t.Fatal(err)
+		}
+		const both = "um deles\n\ndois\n\ntres meu"
+		if got := e.read("sub/a.md").Content; got != both || strings.TrimSpace(e.srv.Text("a2")) != both {
+			t.Fatalf("here %q, server %q", got, e.srv.Text("a2"))
+		}
+	}
 }

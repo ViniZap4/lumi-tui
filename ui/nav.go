@@ -20,6 +20,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/vinizap/lumi/tui-client/filesystem"
 	"github.com/vinizap/lumi/tui-client/i18n"
+	"github.com/vinizap/lumi/tui-client/internal/termsafe"
 	"github.com/vinizap/lumi/tui-client/vim"
 )
 
@@ -52,7 +53,7 @@ func (m *Model) locOf(p *notePane) (histEntry, bool) {
 		e.kind, e.path = "project", p.buf.path
 		e.extra = projTabIDs[p.proj.tab]
 		e.id = "project:" + p.buf.path + ":" + e.extra
-		e.title = filepath.Base(filepath.Dir(p.buf.path)) + " · " + e.extra
+		e.title = termsafe.Name(filepath.Base(filepath.Dir(p.buf.path))) + " · " + e.extra
 		return e, true
 	case p.p2 != nil && p.buf != nil:
 		e.kind, e.path = "project2", p.buf.path
@@ -60,11 +61,11 @@ func (m *Model) locOf(p *notePane) (histEntry, bool) {
 		// change updates the entry (extra) instead of pushing one
 		e.extra = p.p2.histExtra()
 		e.id = "project2:" + p.buf.path
-		e.title = filepath.Base(p.buf.path)
+		e.title = termsafe.Name(filepath.Base(p.buf.path))
 		return e, true
 	case p.buf != nil:
 		e.kind, e.path, e.id = "note", p.buf.path, "note:"+p.buf.path
-		e.title = filepath.Base(p.buf.path)
+		e.title = termsafe.Name(filepath.Base(p.buf.path))
 		if p.buf.eng != nil {
 			e.cursor = p.buf.eng.Cursor().Line
 		}

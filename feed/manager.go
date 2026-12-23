@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/vinizap/lumi/tui-client/i18n"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/vinizap/lumi/tui-client/account"
 	"github.com/vinizap/lumi/tui-client/books"
+	"github.com/vinizap/lumi/tui-client/internal/termsafe"
 	"github.com/vinizap/lumi/tui-client/notestate"
 )
 
@@ -22,6 +24,7 @@ import (
 // book folders. One connection per account, never per book (§Performance).
 type Manager struct {
 	mu       sync.Mutex
+	cacheMu  sync.Mutex // reading a cache file to change it; taken before mu
 	store    *books.Store
 	accounts []account.Account
 	cacheDir string
@@ -69,8 +72,12 @@ type bookInfo struct {
 	errs        []string
 	dirty       []string
 	pending     []string // notes modified since their base, not yet pushed
+	wrote       []Wrote  // by the editor while a pass runs
+	waiting     []string // canvases that wait for the person's word (BookCache.Waiting)
+	slug        string   // from the listing
 	conflicts   []Conflict
 	running     bool
+	forget      bool // its account signed out while a pass runs (ForgetBases)
 	again       bool
 	mirrorGen   uint64
 	settingsGen uint64
@@ -81,6 +88,16 @@ type bookInfo struct {
 	// ent is the enterprise access (SPEC-ENTERPRISE §5.5) from the
 	// listing (kind, group) and the feed (access); nil without an org.
 	ent *books.Access
+	// unread: pending is of a quick look; reading: the full one is on its way
+	// (readPending).
+	unread, reading bool
+	// countedReadOnly: pending was counted as for a read-only book (recountLocked)
+	countedReadOnly bool
+	// moving: old path -> the files the running pass moved
+	moving map[string]movingFile
+	// rekeyed: old id -> new one, and freed: path -> when, of that pass too
+	rekeyed map[string]string
+	freed   map[string]time.Time
 }
 
 // BookView is a snapshot for the UI.
@@ -106,7 +123,12 @@ type BookView struct {
 	// Pending lists notes modified since their base and not yet pushed
 	// (SPEC-LIVROS §4.2 "pendente"; CRDT-CLIENT-PROTOCOL §7.1). Offline,
 	// nothing is queued: this is what the status line counts.
-	Pending   []string
+	Pending []string
+	// Waiting lists the canvases that are sent only when the person says that they
+	// are new (NewCanvasCommand); Slug, "" until the server listed the book, is for
+	// that command.
+	Waiting   []string
+	Slug      string
 	Conflicts []Conflict // last pushes that had to keep both versions
 	MirrorGen uint64     // bumps whenever the mirror changed files
 	// SettingsGen bumps on a `vault.updated` naming `settings` (the book
@@ -261,6 +283,9 @@ func (m *Manager) PopNotices() []string {
 	defer m.mu.Unlock()
 	n := m.notices
 	m.notices = nil
+	for i := range n {
+		n[i] = termsafe.Name(n[i]) // they name files and books
+	}
 	return n
 }
 
@@ -279,11 +304,78 @@ func (m *Manager) infoLocked(b books.Book) *bookInfo {
 			c := LoadCache(m.cacheDir, b.ID, b.VaultID, b.ServerURL)
 			bi.catchUp.Cursor = c.Cursor
 			bi.lastSynced = c.LastSyncedAt
-			bi.pending = (&Syncer{Root: bookRoot(b), Cache: c}).Pending()
+			bi.waiting = waitingIn(bookRoot(b), c)
+			bi.pending = (&Syncer{Root: bookRoot(b), Cache: c, Bases: BasesFor(m.cacheDir, b.ID), NoPush: !bi.canEdit, quick: true}).Pending()
+			bi.unread = true
 		}
 		m.bstate[b.ID] = bi
 	}
+	if bi.unread && !bi.reading && m.ctx != nil {
+		bi.unread, bi.reading = false, true
+		go m.readPending(b, bi, !bi.canEdit)
+	}
 	return bi
+}
+
+// readPending is the full Pending after the quick one of infoLocked: every file is
+// read once by each run of the program, away from the interface. It gives way to a
+// pass, or an edit, that counted meanwhile, and to another folder (another bi).
+func (m *Manager) readPending(b books.Book, bi *bookInfo, readOnly bool) {
+	for {
+		m.cacheMu.Lock()
+		c := LoadCache(m.cacheDir, b.ID, b.VaultID, b.ServerURL)
+		m.cacheMu.Unlock()
+		pending := (&Syncer{Root: bookRoot(b), Cache: c, Bases: BasesFor(m.cacheDir, b.ID), NoPush: readOnly}).Pending()
+		fullRead()
+		m.mu.Lock()
+		if m.bstate[b.ID] != bi || !bi.reading || bi.running {
+			bi.reading = false
+			m.mu.Unlock()
+			return
+		}
+		if readOnly == bi.canEdit { // the role changed: what is pending is another thing
+			readOnly = !bi.canEdit
+			m.mu.Unlock()
+			continue
+		}
+		bi.counted(pending, readOnly)
+		break
+	}
+	a, ok := m.accountFor(b)
+	send := false
+	if ok && len(bi.pending) > 0 && bi.canEdit {
+		f := m.feeds[acctKey(a.Server, a.Username)]
+		send = f != nil && f.state == books.FeedOpen && !f.rest.NetworkError
+	}
+	m.mu.Unlock()
+	if send { // the hello found nothing to send
+		m.scheduleCatchUp(a, b)
+	}
+	m.ping()
+}
+
+// fullRead is told of each full read (tests).
+var fullRead = func() {}
+
+// counted: pending is of a full look, made for the role that readOnly says.
+func (bi *bookInfo) counted(pending []string, readOnly bool) {
+	bi.pending, bi.countedReadOnly = pending, readOnly
+	bi.unread, bi.reading = false, false
+}
+
+// recountLocked is for a book that may have become read-only: there a push without
+// an answer waits for nothing any more, only edits do.
+func (m *Manager) recountLocked(bi *bookInfo, b books.Book) {
+	// (a running pass and a read count when they end)
+	if bi.canEdit || bi.countedReadOnly || len(bi.pending) == 0 || bi.running {
+		return
+	}
+	c := LoadCache(m.cacheDir, b.ID, b.VaultID, b.ServerURL)
+	s := &Syncer{Root: bookRoot(b), Cache: c, NoPush: true, quick: true}
+	bi.pending, bi.countedReadOnly = s.Pending(), true
+	if s.partial && !bi.reading {
+		bi.unread = true // infoLocked reads the rest
+	}
 }
 
 func (m *Manager) accountFor(b books.Book) (account.Account, bool) {
@@ -312,7 +404,7 @@ func (m *Manager) View(bookID string) (BookView, bool) {
 	v := BookView{Book: *b, Role: bi.role, CanEdit: bi.canEdit, AccessKnown: bi.access, Mirror: bi.mirror, Cursor: bi.catchUp.Cursor, Head: bi.catchUp.Head,
 		LastSynced: bi.lastSynced, Errors: append([]string(nil), bi.errs...), Dirty: append([]string(nil), bi.dirty...),
 		Pending: append([]string(nil), bi.pending...), Conflicts: append([]Conflict(nil), bi.conflicts...),
-		MirrorGen: bi.mirrorGen, SettingsGen: bi.settingsGen, FoldersGen: bi.foldersGen}
+		Waiting: append([]string(nil), bi.waiting...), Slug: bi.slug, MirrorGen: bi.mirrorGen, SettingsGen: bi.settingsGen, FoldersGen: bi.foldersGen}
 	if bi.ent != nil {
 		e := *bi.ent
 		v.Ent = &e
@@ -365,7 +457,7 @@ func (m *Manager) handle(a account.Account, u Update) {
 	}
 	var schedule []books.Book
 	refresh := false
-	var lost []books.Book
+	var lost, revoked []books.Book
 	switch p := u.Payload.(type) {
 	case *Hello:
 		f.err = nil
@@ -373,7 +465,7 @@ func (m *Manager) handle(a account.Account, u Update) {
 		f.hello = map[string]HelloVault{}
 		for _, v := range p.Vaults {
 			f.hello[v.VaultID] = v
-			if m.store.Registry.ByVaultID(v.VaultID) == nil {
+			if m.store.Registry.ByVaultID(v.VaultID) == nil && m.store.Registry.OtherByVaultID(v.VaultID) == nil {
 				refresh = true
 			}
 		}
@@ -393,11 +485,13 @@ func (m *Manager) handle(a account.Account, u Update) {
 			bi.revoked, bi.reason = false, ""
 			m.reachable(bi, b)
 			bi.canEdit, bi.role, bi.access = hv.CanEdit, hv.Role, true
+			m.recountLocked(bi, b)
 			bi.ent = mergeAccess(bi.ent, hv.Access)
 			bi.catchUp.Head = hv.Seq
 			// Pending local edits (made offline) are flushed on reconnect
-			// through the same loop.
-			if hv.Seq > bi.catchUp.Cursor || bi.catchUp.Phase == books.CatchUpFailed || len(bi.pending) > 0 {
+			// through the same loop. A lower seq may be a restored server: only
+			// the answer of /changes says so (WentBack).
+			if hv.Seq != bi.catchUp.Cursor || bi.catchUp.Phase == books.CatchUpFailed || len(bi.pending) > 0 {
 				schedule = append(schedule, b)
 			} else {
 				bi.lastSynced = m.Now()
@@ -417,15 +511,17 @@ func (m *Manager) handle(a account.Account, u Update) {
 		if b := m.bookForLocked(a, p.VaultID); b != nil {
 			bi := m.infoLocked(*b)
 			bi.canEdit, bi.role, bi.revoked, bi.reason, bi.access = p.CanEdit, p.Role, false, "", true
+			m.recountLocked(bi, *b)
 			m.reachable(bi, *b)
 			bi.ent = mergeAccess(bi.ent, p.Access)
-		} else if m.store.Registry.ByVaultID(p.VaultID) == nil {
+		} else if m.store.Registry.ByVaultID(p.VaultID) == nil && m.store.Registry.OtherByVaultID(p.VaultID) == nil {
 			refresh = true
 		}
 	case *VaultRevoked:
 		if b := m.bookForLocked(a, p.VaultID); b != nil {
 			bi := m.infoLocked(*b)
 			bi.revoked, bi.reason, bi.lost = true, p.Reason, true
+			revoked = append(revoked, *b)
 			n, _ := notestate.Unsent(b.ServerURL, b.Account, b.ID)
 			_ = notestate.WipeBook(b.ServerURL, b.Account, b.ID) // drafts, read markers, recovered texts (LGPD)
 			if n > 0 {
@@ -450,6 +546,14 @@ func (m *Manager) handle(a account.Account, u Update) {
 	m.mu.Unlock()
 	for _, b := range schedule {
 		m.scheduleCatchUp(a, b)
+	}
+	if len(revoked) > 0 {
+		go func() {
+			for _, b := range revoked { // the texts kept to merge with (LGPD)
+				m.forgetIf(b, false, func(bi *bookInfo) bool { return bi.revoked })
+			}
+			m.ping()
+		}()
 	}
 	if len(lost) > 0 && m.ctx != nil {
 		go func() {
@@ -626,7 +730,7 @@ func (m *Manager) noteAccessLocked(listings []books.Listing) {
 					continue
 				}
 				bi := m.infoLocked(b)
-				bi.mirror = v.Mirror
+				bi.mirror, bi.slug = v.Mirror, v.Slug
 				m.reachable(bi, b)
 				if v.Access != nil {
 					// Kind and group come from the listing; a live
@@ -641,6 +745,7 @@ func (m *Manager) noteAccessLocked(listings []books.Listing) {
 				}
 				if !bi.access && v.CanEdit != nil {
 					bi.canEdit, bi.role, bi.access = *v.CanEdit, v.Role, true
+					m.recountLocked(bi, b)
 				}
 			}
 		}
@@ -685,7 +790,7 @@ func (m *Manager) LocalEdit(bookID string) {
 	}
 	book := *b
 	bi := m.infoLocked(book)
-	running := bi.running
+	running, readOnly := bi.running, !bi.canEdit
 	a, ok := m.accountFor(book)
 	var open bool
 	if ok {
@@ -702,9 +807,12 @@ func (m *Manager) LocalEdit(bookID string) {
 		return // the running loop recomputes pending when it ends
 	}
 	c := LoadCache(m.cacheDir, book.ID, book.VaultID, book.ServerURL)
-	pending := (&Syncer{Root: bookRoot(book), Cache: c}).Pending()
+	pending := (&Syncer{Root: bookRoot(book), Cache: c, Bases: BasesFor(m.cacheDir, book.ID), NoPush: readOnly}).Pending()
 	m.mu.Lock()
-	m.infoLocked(book).pending = pending
+	if m.bstate[book.ID] == bi && !bi.running {
+		bi.counted(pending, readOnly)
+		m.recountLocked(bi, book) // the role may have changed
+	}
 	m.mu.Unlock()
 	m.ping()
 }
@@ -748,14 +856,47 @@ func (m *Manager) runCatchUp(a account.Account, b books.Book) {
 		api, _, err := m.API(a)
 		var res CatchUpResult
 		var fr flushResult
+		m.cacheMu.Lock()
 		cache := LoadCache(m.cacheDir, b.ID, b.VaultID, b.ServerURL)
+		m.cacheMu.Unlock()
 		root := bookRoot(b)
+		if root != "" && err == nil {
+			// The mark in the folder wins over a row that says nothing: an older
+			// program may have dropped its `keeper`.
+			if kept := books.Marked(root); kept != nil {
+				err = kept
+			}
+		}
 		m.mu.Lock()
 		canEdit := m.infoLocked(b).canEdit
 		folderResync := m.infoLocked(b).folderResync
 		m.infoLocked(b).folderResync = false
 		m.mu.Unlock()
 		s := &Syncer{VaultID: b.VaultID, Root: root, Cache: cache, Bases: BasesFor(m.cacheDir, b.ID), NoPush: !canEdit, Now: m.Now, FolderResync: folderResync}
+		s.SaveCache = func() error {
+			m.cacheMu.Lock()
+			defer m.cacheMu.Unlock()
+			return cache.Save(m.cacheDir, b.ID)
+		}
+		s.Moving = m.moving(b)
+		s.Rekeyed = func(oldID, newID string) {
+			m.mu.Lock()
+			defer m.mu.Unlock()
+			bi := m.infoLocked(b)
+			if bi.rekeyed == nil {
+				bi.rekeyed = map[string]string{}
+			}
+			bi.rekeyed[oldID] = newID
+		}
+		s.Freed = func(rel string, at time.Time) {
+			m.mu.Lock()
+			defer m.mu.Unlock()
+			bi := m.infoLocked(b)
+			if bi.freed == nil {
+				bi.freed = map[string]time.Time{}
+			}
+			bi.freed[rel] = at
+		}
 		if err == nil {
 			if napi, ok := api.(NoteAPI); ok {
 				s.API = napi
@@ -774,18 +915,23 @@ func (m *Manager) runCatchUp(a account.Account, b books.Book) {
 		if root != "" {
 			pending = s.Pending()
 		}
+		m.cacheMu.Lock()
 		m.mu.Lock()
 		bi := m.infoLocked(b)
+		for _, w := range bi.wrote {
+			cache.wrote(root, w)
+		}
+		bi.wrote = nil
 		f := m.feeds[acctKey(a.Server, a.Username)]
 		bi.catchUp.Cursor = cache.Cursor
-		if res.Head > bi.catchUp.Head {
+		if res.Restored || res.Head > bi.catchUp.Head {
 			bi.catchUp.Head = res.Head
 		}
 		if res.Stats.Changed() || fr.pushed > 0 {
 			bi.mirrorGen++
 		}
 		bi.dirty = res.Stats.Dirty
-		bi.pending = pending
+		bi.counted(pending, s.NoPush)
 		for _, c := range append(res.Stats.Conflicts, fr.conflicts...) {
 			bi.conflicts = append(bi.conflicts, c)
 			if c.Lineage {
@@ -799,6 +945,9 @@ func (m *Manager) runCatchUp(a account.Account, b books.Book) {
 		}
 		for _, e := range append(res.Stats.Errors, fr.errs...) {
 			bi.errs = append(bi.errs, i18n.T(i18n.CliFeedPushErr, m.Now().Format("15:04:05"), e))
+		}
+		if n := len(res.Stats.Restored); n > 0 {
+			m.notices = append(m.notices, i18n.N(i18n.CliFeedRestored, n, b.Name, n))
 		}
 		for _, p := range res.Stats.Unsynced {
 			m.notices = append(m.notices, i18n.T(i18n.EntFeedUnsynced, p))
@@ -849,9 +998,78 @@ func (m *Manager) runCatchUp(a account.Account, b books.Book) {
 		}
 		m.mu.Unlock()
 		_ = cache.Save(m.cacheDir, b.ID)
+		m.mu.Lock()
+		done := m.infoLocked(b)
+		done.moving, done.rekeyed, done.freed = nil, nil, nil // the cache has them now
+		m.waitLocked(done, b, waitingIn(root, cache))
+		if !again {
+			m.recountLocked(done, b) // the role may have changed
+		}
+		forget := !again && done.forget
+		if forget {
+			done.forget = false
+		}
+		m.mu.Unlock()
+		if forget {
+			m.forgetBases(b, false)
+		}
+		m.cacheMu.Unlock()
 		m.ping()
 		if !again {
 			return
+		}
+	}
+}
+
+// waitingIn is the canvases of c that wait and are there, sorted.
+func waitingIn(root string, c *BookCache) []string {
+	return slices.DeleteFunc(slices.Sorted(maps.Keys(c.Waiting)), func(rel string) bool {
+		_, err := os.Lstat(filepath.Join(root, filepath.FromSlash(rel)))
+		return root == "" || err != nil
+	})
+}
+
+// waitLocked keeps which canvases wait and says once when there are new ones.
+func (m *Manager) waitLocked(bi *bookInfo, b books.Book, now []string) {
+	fresh := slices.DeleteFunc(slices.Clone(now), func(rel string) bool { return slices.Contains(bi.waiting, rel) })
+	bi.waiting = now
+	if n := len(fresh); n > 0 {
+		m.notices = append(m.notices, i18n.N(i18n.CliFeedCanvasWaits, n, b.Name, n, fresh[0]))
+	}
+}
+
+// movingFile is where a file is now and the id of its note; at is zero while it
+// is being moved.
+type movingFile struct {
+	to, id string
+	at     time.Time
+}
+
+// moving is Syncer.Moving for a pass of b: the cache on disk knows of a move
+// only when the pass is over.
+func (m *Manager) moving(b books.Book) func(from, to, id string) func(time.Time, error) {
+	return func(from, to, id string) func(time.Time, error) {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		bi := m.infoLocked(b)
+		was, now := bi.moving, map[string]movingFile{}
+		for k, mv := range was {
+			if mv.to == from { // moved before in this pass
+				mv.to, mv.id = to, id
+			}
+			now[k] = mv
+		}
+		now[from] = movingFile{to: to, id: id}
+		bi.moving = now
+		return func(at time.Time, err error) {
+			m.mu.Lock()
+			defer m.mu.Unlock()
+			bi := m.infoLocked(b)
+			if err != nil {
+				bi.moving = was
+				return
+			}
+			now[from] = movingFile{to, id, at}
 		}
 	}
 }
@@ -910,11 +1128,7 @@ func (m *Manager) UpdateRegistry(fn func(reg *books.Registry) bool) error {
 	changed := fn(m.store.Registry)
 	var err error
 	if changed {
-		if m.store.Registry.ReadOnly {
-			err = books.ErrReadOnly
-		} else {
-			err = m.store.Save()
-		}
+		err = m.store.Save()
 		for _, b := range m.store.Registry.Books {
 			if p, ok := before[b.ID]; !ok || p != b.Path {
 				delete(m.bstate, b.ID)

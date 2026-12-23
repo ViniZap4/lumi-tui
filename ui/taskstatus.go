@@ -4,18 +4,21 @@ package ui
 // SPEC-LFM 1.3 §3.4): `[/]`, `[-]`, `[x!]`… render as the status icon of
 // the theme (plus a modifier badge), CANCELLED dimmed and struck. Glamour
 // only knows GFM `[ ]`/`[x]`, so a pre-pass rewrites the other markers to
-// GFM boxes (remembering each task's status in source order) and a
+// GFM boxes (remembering the status of each task that is drawn) and a
 // post-pass swaps the rendered ☐/☑ of those tasks for the status glyph.
 
 import (
+	"bytes"
 	"encoding/json"
 	"regexp"
+	"slices"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/vinizap/lumi/tui-client/kanban"
 	"github.com/vinizap/lumi/tui-client/theme"
+	gast "github.com/yuin/goldmark/ast"
 
 	"github.com/ViniZap4/lumi-spec/go/ops"
 	"github.com/vinizap/lumi/tui-client/i18n"
@@ -30,34 +33,46 @@ var statusSet = ops.NewStatusSet(nil)
 // "1. [/] y", "> - [x!] z"): group 2 is the status, group 3 the modifier.
 var reTask = regexp.MustCompile(`^((?:[ \t]*>)*[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+\[)([^\[\]\r\n])([!?*])?\]([ \t]|$)`)
 
-type taskMark struct{ sym, mod string }
+type taskMark struct {
+	sym, mod string
+	line     int // in the text it was read from, -1 when no op can change it
+}
 
 func (k taskMark) plain() bool { return k.mod == "" && (k.sym == " " || k.sym == "x" || k.sym == "X") }
 
-// prepTaskStatuses rewrites non-GFM markers to `[ ]` / `[x]` (outside
-// fenced code) and returns every task's marker in source order.
+// taskSeq marks the row of a drawn task box, for the code that has to know which
+// task it is: text may start with the same glyph. It has no width, stripAnsi
+// takes it away, and it never gets to the terminal.
+const taskSeq = "\x1b[990m"
+
+// prepTaskStatuses rewrites the markers goldmark does not know to `[ ]` / `[x]`
+// and returns the tasks it draws, in order. The parser says which lines are one:
+// what looks like a task in code, in HTML or in a comment is not.
 func prepTaskStatuses(md string) (string, []taskMark) {
-	if !strings.Contains(md, "[") {
+	if !strings.Contains(md, "]") {
 		return md, nil
 	}
 	lines := strings.Split(md, "\n")
-	var marks []taskMark
-	inFence := false // the same fence rule as sourceTasks (reader.go)
-	changed := false
+	probe := slices.Clone(lines)
+	found := strings.Contains(md, "[ ]") || strings.Contains(md, "[x]") || strings.Contains(md, "[X]")
 	for i, l := range lines {
-		t := strings.TrimSpace(l)
-		if strings.HasPrefix(t, "```") || strings.HasPrefix(t, "~~~") {
-			inFence = !inFence
-			continue
+		if m := reTask.FindStringSubmatchIndex(l); m != nil {
+			probe[i], found = l[:m[4]]+" ]"+l[m[8]:], true
 		}
-		if inFence {
-			continue
-		}
+	}
+	if !found {
+		return md, nil
+	}
+	var marks []taskMark
+	changed := false
+	for _, i := range drawnTasks(strings.Join(probe, "\n")) {
+		l := lines[i]
 		m := reTask.FindStringSubmatchIndex(l)
-		if m == nil {
+		if m == nil { // drawn as one, but no op knows it
+			marks = append(marks, taskMark{sym: " ", line: -1})
 			continue
 		}
-		k := taskMark{sym: l[m[4]:m[5]]}
+		k := taskMark{sym: l[m[4]:m[5]], line: i}
 		if m[6] >= 0 {
 			k.mod = l[m[6]:m[7]]
 		}
@@ -84,6 +99,28 @@ func prepTaskStatuses(md string) (string, []taskMark) {
 		return md, marks
 	}
 	return strings.Join(lines, "\n"), marks
+}
+
+// drawnTasks are the lines of the tasks of md, in the order mdr draws them.
+func drawnTasks(md string) []int {
+	r := &mdr{src: []byte(md)}
+	var out []int
+	line, at := 0, 0
+	_ = gast.Walk(parseMD(r.src), func(n gast.Node, in bool) (gast.WalkStatus, error) {
+		if !in || n.Kind() != gast.KindListItem {
+			return gast.WalkContinue, nil
+		}
+		if task, _ := r.taskOf(n); task {
+			start := n.FirstChild().Lines().At(0).Start
+			if start < at {
+				line, at = 0, 0
+			}
+			line, at = line+bytes.Count(r.src[at:start], []byte("\n")), start
+			out = append(out, line)
+		}
+		return gast.WalkContinue, nil
+	})
+	return out
 }
 
 // statusGlyph is the glyph (and modifier badge) of a marker and its colour.
@@ -123,8 +160,7 @@ func decorateTaskStatuses(out string, marks []taskMark) string {
 		if k >= len(marks) {
 			break
 		}
-		t := strings.TrimLeft(stripAnsi(l), " │▌┃>")
-		if !strings.HasPrefix(t, "☐ ") && !strings.HasPrefix(t, "☑ ") {
+		if !strings.Contains(l, taskSeq) {
 			continue
 		}
 		mk := marks[k]
@@ -157,27 +193,6 @@ func decorateTaskStatuses(out string, marks []taskMark) string {
 		lines[i] = nl
 	}
 	return strings.Join(lines, "\n")
-}
-
-// isTaskGlyphLine reports whether a rendered (plain) line starts with a
-// task box or a status glyph followed by a space (optionally a badge).
-func isTaskGlyphLine(t string) bool {
-	if strings.HasPrefix(t, "☐ ") || strings.HasPrefix(t, "☑ ") {
-		return true
-	}
-	for _, g := range theme.TaskGlyphs() {
-		if !strings.HasPrefix(t, g) {
-			continue
-		}
-		rest := t[len(g):]
-		if len(rest) > 0 && (rest[0] == '!' || rest[0] == '?' || rest[0] == '*') {
-			rest = rest[1:]
-		}
-		if strings.HasPrefix(rest, " ") {
-			return true
-		}
-	}
-	return false
 }
 
 // cardMark is a board card's box: the status glyph (or ☐/☑), its colour
@@ -266,8 +281,8 @@ func (m Model) readerStatusPick(p *notePane, d *readerDoc) (Model, tea.Cmd) {
 		at := buf.eng.Cursor()
 		buf.eng.SetText(next)
 		buf.eng.SetCursor(at)
-		m.statusMsg = i18n.T(i18n.CoreStatusX, statusSet.Of(sym).Name)
-		return m, m.saveBuffer(buf)
+		cmd, _ := m.saveDone(buf, i18n.T(i18n.CoreStatusX, statusSet.Of(sym).Name))
+		return m, cmd
 	}))
 	return m, nil
 }
@@ -302,8 +317,8 @@ func (m Model) boardStatusPick(p *notePane, b *kanban.Board) (Model, tea.Cmd) {
 			return m, nil
 		}
 		buf.eng.SetText(next)
-		m.statusMsg = i18n.T(i18n.CoreStatusX, statusSet.Of(sym).Name)
-		return m, m.saveBuffer(buf)
+		cmd, _ := m.saveDone(buf, i18n.T(i18n.CoreStatusX, statusSet.Of(sym).Name))
+		return m, cmd
 	}))
 	return m, nil
 }

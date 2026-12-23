@@ -7,6 +7,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/vinizap/lumi/tui-client/books"
+	"github.com/vinizap/lumi/tui-client/internal/termsafe"
 )
 
 // vaultPickerModel is a tiny bubbletea program that shows the user the
@@ -105,7 +106,7 @@ func (m vaultPickerModel) View() string {
 			num = fmt.Sprintf("%d ", i+1)
 		}
 		fmt.Fprintf(&b, "%s%s%-30s  %s\n", marker, num, truncateMiddle(v.Name, 30), bind)
-		fmt.Fprintf(&b, "      %s\n", v.Path)
+		fmt.Fprintf(&b, "      %s\n", termsafe.Name(v.Path))
 	}
 	return b.String()
 }

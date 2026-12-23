@@ -7,6 +7,7 @@ import (
 
 	"github.com/charmbracelet/lipgloss"
 	"github.com/vinizap/lumi/tui-client/i18n"
+	"github.com/vinizap/lumi/tui-client/internal/termsafe"
 	"github.com/vinizap/lumi/tui-client/theme"
 )
 
@@ -179,7 +180,7 @@ func (m Model) renderTreeHeader() string {
 	vault := lipgloss.NewStyle().
 		Foreground(accentColor).
 		Bold(true).
-		Render(vaultName)
+		Render(termsafe.Name(vaultName))
 
 	pathRel := strings.TrimPrefix(m.currentDir, m.rootDir)
 	pathRel = strings.TrimPrefix(pathRel, string(filepath.Separator))
@@ -198,7 +199,7 @@ func (m Model) renderTreeHeader() string {
 	if pathRel != "" {
 		path := lipgloss.NewStyle().
 			Foreground(theme.Current.TextDim).
-			Render("~/" + pathRel)
+			Render("~/" + termsafe.Name(pathRel))
 		parts = append(parts, path)
 	}
 	parts = append(parts, count)
@@ -252,7 +253,7 @@ func (m Model) renderParentCol(width, height int) string {
 	for i := start; i < len(items) && i < start+rows; i++ {
 		it := items[i]
 		isCurrent := it.Path == m.currentDir
-		name := it.Name
+		name := termsafe.Name(it.Name)
 		if it.IsFolder {
 			name += "/"
 		} else {
@@ -378,7 +379,7 @@ func (m Model) renderCenterRow(item Item, innerWidth int, selected, dup bool) st
 		textWidth = 4
 	}
 
-	name := item.Name
+	name := termsafe.Name(item.Name)
 	suffix := ""
 	if item.IsFolder {
 		name = name + "/"
@@ -477,7 +478,7 @@ func (m Model) renderFolderPreview(item Item, width, height, innerWidth int) str
 	var s strings.Builder
 
 	// Header
-	header := truncate("▸ "+item.Name+"/", innerWidth)
+	header := truncate("▸ "+termsafe.Name(item.Name)+"/", innerWidth)
 	s.WriteString(lipgloss.NewStyle().
 		Foreground(secondaryColor).
 		Bold(true).
@@ -506,7 +507,7 @@ func (m Model) renderFolderPreview(item Item, width, height, innerWidth int) str
 		if count >= maxPreview {
 			break
 		}
-		name := truncate("▸ "+f+"/", innerWidth-2)
+		name := truncate("▸ "+termsafe.Name(f)+"/", innerWidth-2)
 		s.WriteString(lipgloss.NewStyle().
 			Foreground(secondaryColor).
 			Render("  " + name))
@@ -517,7 +518,7 @@ func (m Model) renderFolderPreview(item Item, width, height, innerWidth int) str
 		if count >= maxPreview {
 			break
 		}
-		name := truncate(iconFor(styleOfPath(p, false))+" "+m.vc.noteTitle(item.Path, p), innerWidth-2)
+		name := truncate(iconFor(styleOfPath(p, false))+" "+termsafe.Name(m.vc.noteTitle(item.Path, p)), innerWidth-2)
 		s.WriteString(lipgloss.NewStyle().
 			Foreground(theme.Current.TextDim).
 			Render("  " + name))
@@ -538,7 +539,7 @@ func (m Model) renderNotePreview(item Item, width, height, innerWidth int) strin
 	var s strings.Builder
 
 	// Title — bold + accent, with the kind glyph.
-	title := truncate(iconFor(styleOfItem(item))+" "+item.Note.Title, innerWidth)
+	title := truncate(iconFor(styleOfItem(item))+" "+termsafe.Name(item.Note.Title), innerWidth)
 	s.WriteString(lipgloss.NewStyle().
 		Foreground(primaryColor).
 		Bold(true).

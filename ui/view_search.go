@@ -6,6 +6,7 @@ import (
 
 	"github.com/charmbracelet/lipgloss"
 	"github.com/vinizap/lumi/tui-client/i18n"
+	"github.com/vinizap/lumi/tui-client/internal/termsafe"
 	"github.com/vinizap/lumi/tui-client/theme"
 )
 
@@ -60,7 +61,7 @@ func (m Model) renderWithSearchModal(base string) string {
 				break
 			}
 
-			name := item.Name
+			name := termsafe.Name(item.Name)
 			if len(name) > leftWidth-6 {
 				name = name[:leftWidth-9] + "..."
 			}
@@ -89,7 +90,7 @@ func (m Model) renderWithSearchModal(base string) string {
 			previewBox.WriteString(lipgloss.NewStyle().
 				Foreground(primaryColor).
 				Bold(true).
-				Render(note.Title))
+				Render(termsafe.Name(note.Title)))
 			previewBox.WriteString("\n")
 			previewBox.WriteString(strings.Repeat("-", rightWidth))
 			previewBox.WriteString("\n")

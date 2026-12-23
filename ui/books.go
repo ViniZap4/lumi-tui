@@ -10,6 +10,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/vinizap/lumi/tui-client/books"
 	"github.com/vinizap/lumi/tui-client/feed"
+	"github.com/vinizap/lumi/tui-client/internal/termsafe"
 	"github.com/vinizap/lumi/tui-client/theme"
 )
 
@@ -181,7 +182,7 @@ func firstPaths(paths []string) (out []string) {
 		if i == 3 {
 			return append(out, i18n.T(i18n.BookAndMore, len(paths)-3))
 		}
-		out = append(out, truncate(p, 48))
+		out = append(out, truncate(termsafe.Name(p), 48))
 	}
 	return out
 }
@@ -193,6 +194,18 @@ func unsentRows(v feed.BookView) []string {
 		why = i18n.T(i18n.BookUnsentReadOnly, len(v.Dirty))
 	}
 	return append([]string{why}, firstPaths(v.Dirty)...)
+}
+
+// waitingCommand is the command for the first canvas that waits, "" without one.
+func (m Model) waitingCommand() string {
+	if m.bookMgr == nil {
+		return ""
+	}
+	v, ok := m.bookMgr.View(m.activeBookID)
+	if !ok || len(v.Waiting) == 0 {
+		return ""
+	}
+	return feed.NewCanvasCommand(v.Book.ServerURL, v.Slug, v.Book.AbsPath(), v.Waiting[0])
 }
 
 func (m Model) renderBookDetails() string {
@@ -212,8 +225,8 @@ func (m Model) renderBookDetails() string {
 		s.WriteString(row(i18n.T(i18n.BookRowReason), v.Status.Reason))
 	}
 	if !b.IsBound() {
-		s.WriteString(row(i18n.T(i18n.BookRowFolder), b.Path))
-		return m.modalBox(b.Name, s.String(), 64)
+		s.WriteString(row(i18n.T(i18n.BookRowFolder), termsafe.Name(b.Path)))
+		return m.modalBox(termsafe.Name(b.Name), s.String(), 64)
 	}
 	s.WriteString(row(i18n.T(i18n.BookRowServer), b.ServerURL))
 	s.WriteString(row(i18n.T(i18n.BookRowAccount), b.Account))
@@ -260,19 +273,37 @@ func (m Model) renderBookDetails() string {
 			s.WriteString(row(label, l))
 		}
 	}
+	if len(v.Waiting) > 0 {
+		for i, p := range firstPaths(v.Waiting) {
+			label := ""
+			if i == 0 {
+				label = i18n.T(i18n.BookRowWaiting)
+			}
+			s.WriteString(row(label, p))
+		}
+		s.WriteString("\n")
+		for _, l := range wrapText(i18n.T(i18n.BookCanvasWaits), 66) {
+			s.WriteString(dim.Render(l) + "\n")
+		}
+		for _, l := range wrapText(m.waitingCommand(), 66) {
+			s.WriteString(text.Render(l) + "\n")
+		}
+		s.WriteString(dim.Render("y "+i18n.T(i18n.BookCopyCommand)) + "\n")
+		s.WriteString("\n")
+	}
 	for i, c := range v.Conflicts {
 		label := ""
 		if i == 0 {
 			label = i18n.T(i18n.BookRowConflicts)
 		}
-		s.WriteString(row(label, truncate(i18n.T(i18n.BookConflictCopy, c.Path, c.Copy), 48)))
+		s.WriteString(row(label, truncate(i18n.T(i18n.BookConflictCopy, termsafe.Name(c.Path), termsafe.Name(c.Copy)), 48)))
 	}
 	for i, e := range v.Errors {
 		label := ""
 		if i == 0 {
 			label = i18n.T(i18n.BookRowErrors)
 		}
-		s.WriteString(row(label, truncate(e, 48)))
+		s.WriteString(row(label, truncate(termsafe.Name(e), 48)))
 	}
 	s.WriteString("\n")
 	switch st {
@@ -287,5 +318,5 @@ func (m Model) renderBookDetails() string {
 	default:
 		s.WriteString(dim.Render(i18n.T(i18n.BookAnyKeyCloses)))
 	}
-	return m.modalBox(b.Name, s.String(), 72)
+	return m.modalBox(termsafe.Name(b.Name), s.String(), 72)
 }

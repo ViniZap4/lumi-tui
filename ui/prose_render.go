@@ -47,6 +47,7 @@ type proseOpts struct {
 	// §8; nil: none).
 	links *linkIconer
 	pal   *prosePalette // nil: the look in use
+	tasks bool          // taskSeq before every task box
 }
 
 type mdr struct {
@@ -359,6 +360,9 @@ func (r *mdr) list(n *gast.List, width int, base pstyle) rblock {
 				st = st.merge(r.pal.doneTx)
 			} else {
 				marker = r.pal.taskOpen.render(r.gl.taskOpen)
+			}
+			if r.opts.tasks {
+				marker = taskSeq + marker
 			}
 			mw = 1
 			if n.IsOrdered() {

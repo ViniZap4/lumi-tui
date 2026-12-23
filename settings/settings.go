@@ -19,6 +19,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/vinizap/lumi/tui-client/internal/yamlrest"
 	"gopkg.in/yaml.v3"
 )
 
@@ -216,6 +217,7 @@ type File struct {
 	Settings map[string]any // id -> value (device scope), unset ids absent
 	Unknown  map[string]any
 	Legacy   map[string]any // "<client>/<legacy key>" -> verbatim value
+	Extra    string         // YAML of the file's other keys, written back as it is
 }
 
 // Diag is a §5.2 rule 4 conflict.
@@ -250,6 +252,7 @@ func Migrate(reg *Registry, store string, legacy map[string]any, existing *File,
 		out.Settings = cloneMap(existing.Settings)
 		out.Unknown = cloneMap(existing.Unknown)
 		out.Legacy = cloneMap(existing.Legacy)
+		out.Extra = existing.Extra
 	}
 	diags := []Diag{}
 	parsed := map[string]any{}  // web: storage key -> parsed JSON
@@ -504,6 +507,7 @@ func Serialize(reg *Registry, f File) (string, error) {
 			}
 		}
 	}
+	yamlrest.Write(&b, f.Extra, "")
 	return b.String(), nil
 }
 
@@ -511,7 +515,8 @@ func Serialize(reg *Registry, f File) (string, error) {
 // has a version other than 1 is an error (the caller leaves it untouched and
 // uses defaults). Ids the registry does not know, and known ids
 // whose value is invalid here, move to Unknown (preserved, never applied);
-// an Unknown id that is known and valid is promoted to Settings.
+// an Unknown id that is known and valid is promoted to Settings. The keys of
+// the file other than the five below go to Extra.
 func Parse(reg *Registry, text string) (File, error) {
 	var doc struct {
 		Version  int            `yaml:"version"`
@@ -529,6 +534,13 @@ func Parse(reg *Registry, text string) (File, error) {
 	f := File{Registry: doc.Registry, Settings: map[string]any{}, Unknown: Norm(orEmpty(doc.Unknown)).(map[string]any), Legacy: Norm(orEmpty(doc.Legacy)).(map[string]any)}
 	if f.Registry < 1 {
 		f.Registry = 1
+	}
+	root, err := yamlrest.Root([]byte(text))
+	if err != nil {
+		return File{}, err
+	}
+	if f.Extra, err = yamlrest.Rest(root, "version", "registry", "settings", "unknown", "legacy"); err != nil {
+		return File{}, err
 	}
 	ok := func(row *Row, v any) bool { return row != nil && row.HasScope("device") && row.Valid(v) }
 	for id, v := range doc.Settings {

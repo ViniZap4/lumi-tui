@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/vinizap/lumi/tui-client/i18n"
+	"github.com/vinizap/lumi/tui-client/internal/termsafe"
 )
 
 // errorKeys and warningKeys are the messages of SPEC-THEMES §3.3. A code
@@ -64,8 +65,7 @@ func Printable(s string) string {
 			out[39] = '…'
 			break
 		}
-		if unicode.IsControl(r) || r == 0x2028 || r == 0x2029 || r == 0x200b || r == 0xfeff || r == 0x200e || r == 0x200f ||
-			r == 0x061c || r >= 0x202a && r <= 0x202e || r >= 0x2066 && r <= 0x2069 {
+		if termsafe.Unsafe(r) {
 			r = '\ufffd'
 		}
 		out = append(out, r)

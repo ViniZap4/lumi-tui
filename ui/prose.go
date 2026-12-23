@@ -95,11 +95,16 @@ func (c *proseCache) render(md string, width int) string { return c.renderL(md, 
 
 // renderL is render with internal link kind icons (lk nil: none).
 func (c *proseCache) renderL(md string, width int, lk *linkIconer) string {
+	return strings.ReplaceAll(c.renderTasks(md, width, lk), taskSeq, "")
+}
+
+// renderTasks is renderL with taskSeq before every task box.
+func (c *proseCache) renderTasks(md string, width int, lk *linkIconer) string {
 	if width < 8 {
 		width = 8
 	}
 	if c == nil {
-		return renderProseL(nil, md, width, lk)
+		return renderProseTasks(nil, md, width, lk)
 	}
 	key := proseKey(c.palette().look, "doc"+lk.cacheKey(), width, md)
 	c.mu.Lock()
@@ -108,7 +113,7 @@ func (c *proseCache) renderL(md string, width int, lk *linkIconer) string {
 	if ok {
 		return s
 	}
-	s = renderProseL(c, md, width, lk)
+	s = renderProseTasks(c, md, width, lk)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if _, ok := c.out[key]; !ok {
@@ -196,6 +201,7 @@ type proseSeg struct {
 	mermaid bool   // body is a ```mermaid block's source
 	title   string
 	body    string
+	at      []int // the line of md each line of body is
 }
 
 // splitProse cuts md into plain, callout and mermaid segments and pulls
@@ -205,10 +211,12 @@ func splitProse(md string) (segs []proseSeg, defs map[string]string) {
 	defs = map[string]string{}
 	lines := strings.Split(md, "\n")
 	var plain []string
+	var at []int
+	keep := func(i int) { plain, at = append(plain, lines[i]), append(at, i) }
 	flush := func() {
 		if len(plain) > 0 {
-			segs = append(segs, proseSeg{body: strings.Join(plain, "\n")})
-			plain = nil
+			segs = append(segs, proseSeg{body: strings.Join(plain, "\n"), at: at})
+			plain, at = nil, nil
 		}
 	}
 	inFence := false
@@ -229,11 +237,11 @@ func splitProse(md string) (segs []proseSeg, defs map[string]string) {
 		}
 		if fenceLine.MatchString(line) {
 			inFence = !inFence
-			plain = append(plain, line)
+			keep(i)
 			continue
 		}
 		if inFence {
-			plain = append(plain, line)
+			keep(i)
 			continue
 		}
 		if m := footDef.FindStringSubmatch(line); m != nil {
@@ -245,17 +253,18 @@ func splitProse(md string) (segs []proseSeg, defs map[string]string) {
 		if m := calloutHead.FindStringSubmatch(line); m != nil && blockStart(plain) {
 			flush()
 			var body []string
+			var at []int
 			for i+1 < len(lines) && strings.HasPrefix(strings.TrimLeft(lines[i+1], " "), ">") {
 				i++
 				l := strings.TrimLeft(lines[i], " ")
 				l = strings.TrimPrefix(l, ">")
 				l = strings.TrimPrefix(l, " ")
-				body = append(body, l)
+				body, at = append(body, l), append(at, i)
 			}
-			segs = append(segs, proseSeg{callout: m[1], fold: m[2], title: strings.TrimSpace(m[3]), body: strings.Join(body, "\n")})
+			segs = append(segs, proseSeg{callout: m[1], fold: m[2], title: strings.TrimSpace(m[3]), body: strings.Join(body, "\n"), at: at})
 			continue
 		}
-		plain = append(plain, line)
+		keep(i)
 	}
 	flush()
 	return segs, defs
@@ -431,15 +440,18 @@ func renderProse(c *proseCache, md string, width int) string { return renderPros
 
 // renderProseL is renderProse with internal link kind icons (lk nil: none).
 func renderProseL(c *proseCache, md string, width int, lk *linkIconer) string {
+	return strings.ReplaceAll(renderProseTasks(c, md, width, lk), taskSeq, "")
+}
+
+// renderProseTasks is renderProseL with taskSeq before every task box.
+func renderProseTasks(c *proseCache, md string, width int, lk *linkIconer) string {
 	pal := c.palette()
 	lkey := lk.cacheKey()
-	md = strings.ReplaceAll(strings.TrimPrefix(md, "\ufeff"), "\r\n", "\n")
+	yaml, segs, defs, marks := cutProse(md)
 	front := ""
-	if y, body, ok := splitFrontmatter(md); ok {
-		front, md = renderFrontmatter(pal, y, width), body
+	if yaml != "" {
+		front = renderFrontmatter(pal, yaml, width)
 	}
-	md, marks := prepTaskStatuses(md)
-	segs, defs := splitProse(hideBlockIDs(md))
 	// footnote numbering walks the segments in order first, so the
 	// parallel renders below see the same numbers a serial pass would
 	ids := map[string]int{}
@@ -477,7 +489,7 @@ func renderProseL(c *proseCache, md string, width int, lk *linkIconer) string {
 		case sg.callout == "":
 			if strings.TrimSpace(body) != "" {
 				out[i] = c.segment("md"+lkey, body, width, func() segOut {
-					s, f, l := renderMarkdown(body, width, proseOpts{links: lk, pal: pal})
+					s, f, l := renderMarkdown(body, width, proseOpts{links: lk, pal: pal, tasks: true})
 					return segOut{s, f, l}
 				})
 			}
@@ -488,7 +500,7 @@ func renderProseL(c *proseCache, md string, width int, lk *linkIconer) string {
 				r.gl = r.pal.g()
 				var inner []string
 				if strings.TrimSpace(body) != "" {
-					s, _, _ := renderMarkdown(body, width-2, proseOpts{links: lk, pal: pal})
+					s, _, _ := renderMarkdown(body, width-2, proseOpts{links: lk, pal: pal, tasks: true})
 					inner = strings.Split(s, "\n")
 				}
 				b := r.callout(sg.callout, sg.fold, titles[i], inner, width, pstyle{})
@@ -514,6 +526,39 @@ func renderProseL(c *proseCache, md string, width int, lk *linkIconer) string {
 		prev = o
 	}
 	return decorateTaskStatuses(b.String(), marks)
+}
+
+// cutProse cuts a note into what is drawn on its own: the YAML of its header, the
+// segments with every task status as a box goldmark knows, and the footnotes.
+// tasks are the tasks of the segments, in the order they are drawn.
+func cutProse(md string) (yaml string, segs []proseSeg, defs map[string]string, tasks []taskMark) {
+	md = strings.ReplaceAll(strings.TrimPrefix(md, "\ufeff"), "\r\n", "\n")
+	first := 0
+	if y, body, ok := splitFrontmatter(md); ok {
+		first = strings.Count(md[:len(md)-len(body)], "\n")
+		yaml, md = y, body
+	}
+	md, kept := hideBlockIDs(md)
+	segs, defs = splitProse(md)
+	for i := range segs {
+		sg := &segs[i]
+		if sg.mermaid {
+			continue
+		}
+		var marks []taskMark
+		sg.body, marks = prepTaskStatuses(sg.body)
+		for _, k := range marks {
+			if k.line >= 0 {
+				k.line = sg.at[k.line]
+				if kept != nil {
+					k.line = kept[k.line]
+				}
+				k.line += first
+			}
+			tasks = append(tasks, k)
+		}
+	}
+	return yaml, segs, defs, tasks
 }
 
 // renderNotes draws the footnotes: a short rule, then each note with its

@@ -9,6 +9,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/vinizap/lumi/tui-client/filesystem"
 	"github.com/vinizap/lumi/tui-client/i18n"
+	"github.com/vinizap/lumi/tui-client/internal/termsafe"
 )
 
 // Command palette (`Space Space`; `Space ;` for commands only): fuzzy
@@ -126,7 +127,7 @@ func collectNotes(root string) []paletteEntry {
 			return nil
 		}
 		rel, _ := filepath.Rel(root, p)
-		out = append(out, paletteEntry{kind: palNote, label: n.Title, detail: filepath.ToSlash(filepath.Dir(rel)), id: p})
+		out = append(out, paletteEntry{kind: palNote, label: termsafe.Name(n.Title), detail: termsafe.Name(filepath.ToSlash(filepath.Dir(rel))), id: p})
 		return nil
 	})
 	return out

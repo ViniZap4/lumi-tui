@@ -12,6 +12,7 @@ import (
 // RemoteVault is the slice of a `GET /api/vaults` row that dedupe needs.
 type RemoteVault struct {
 	VaultID        string
+	Slug           string // in the server's addresses
 	Name           string
 	FederationRole string // "home", "follower" or ""
 	// Access as listed (SPEC-PARTE2 §2.2): the role's name, whether it
@@ -150,9 +151,12 @@ func Reconcile(reg *Registry, listings []Listing, now time.Time, newID func() st
 			}
 			continue
 		}
+		if reg.OtherByVaultID(vid) != nil {
+			continue // another program has this book
+		}
 		win := pickWinner(cands)
 		id := vid
-		if reg.Get(id) != nil && newID != nil {
+		if reg.HasID(id) && newID != nil {
 			id = newID()
 		}
 		bk := Book{

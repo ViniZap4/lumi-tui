@@ -307,10 +307,30 @@ func (m *Model) reload(path string, idle bool) {
 		return
 	}
 	b.waiting = false
+	read := time.Now()
 	body, err := readBody(path)
 	if err != nil {
 		return
 	}
+	if !b.isCanvas {
+		if h, _, err := filesystem.ReadRaw(path); err == nil {
+			if m.otherNote(b, h) {
+				switch lost := b.lostPlace(body); {
+				case b.dirty(): // the save keeps them in a copy: b is still the other note
+					m.statusMsg = i18n.T(i18n.CoreChangedOnDisk)
+				case lost && !idle:
+					b.waiting = true
+					m.statusMsg = i18n.T(i18n.CoreChangedOnDisk)
+				default:
+					m.becomeOther(b, h, body, read)
+					m.statusMsg = i18n.T(i18n.CoreOtherNote)
+				}
+				return
+			}
+			b.head = h
+		}
+	}
+	b.read = read
 	if body == b.savedBody {
 		return
 	}
@@ -356,19 +376,62 @@ func (m *Model) lineStill(b *noteBuffer, was string, l int) (line int, ok bool) 
 	return at.Line, ok
 }
 
-// takeText puts a text from the disk in b. Undo starts again from it, else one
-// `u` and the autosave would take the other side's change from everybody.
+// takeText puts a text from the disk in b. A step back takes only what was done
+// here out of it: with the other side's change in it, one `u` and the autosave
+// would take that from everybody.
 func (m *Model) takeText(b *noteBuffer, text string) {
-	if m.replaceText(b, text) && m.ws != nil && m.ws.focus != nil && m.ws.focus.buf == b {
-		m.statusMsg = i18n.T(i18n.CoreUndoRestarts)
-	}
+	m.tellUndo(b, m.rebaseText(b, text))
 }
 
-// replaceText is Engine.Replace for a note that may be open in several panes:
-// each one's cursor stays on its words.
-func (m *Model) replaceText(b *noteBuffer, text string) (dropped bool) {
+// undoLeft is what a text from outside left of the undo history.
+type undoLeft int
+
+const (
+	undoAll undoLeft = iota
+	undoSome
+	undoNone // it starts again
+)
+
+// tellUndo says so when steps of the focused note went.
+func (m *Model) tellUndo(b *noteBuffer, left undoLeft) {
+	if left == undoAll || m.ws == nil || m.ws.focus == nil || m.ws.focus.buf != b {
+		return
+	}
+	m.statusMsg = i18n.T(map[undoLeft]i18n.Key{undoSome: i18n.CoreUndoShorter, undoNone: i18n.CoreUndoRestarts}[left])
+}
+
+// rebaseText is replaceText that keeps undo, for a text with b's own in it. A
+// canvas starts again: a step that merges as text may not be a sound one.
+func (m *Model) rebaseText(b *noteBuffer, text string) (left undoLeft) {
+	if b.isCanvas {
+		return m.replaceText(b, text)
+	}
+	m.movePanes(b, text, func() {
+		switch kept, dropped := b.eng.Rebase(text, merge3); {
+		case dropped && kept == 0:
+			left = undoNone
+		case dropped:
+			left = undoSome
+		}
+	})
+	return left
+}
+
+// replaceText is Engine.Replace: undo starts again.
+func (m *Model) replaceText(b *noteBuffer, text string) (left undoLeft) {
+	m.movePanes(b, text, func() {
+		if b.eng.Replace(text) {
+			left = undoNone
+		}
+	})
+	return left
+}
+
+// movePanes runs put, which gives b another text. The note may be open in several
+// panes: each one's cursor stays on its words.
+func (m *Model) movePanes(b *noteBuffer, text string, put func()) {
 	to := vim.Follow(b.eng.Text(), text)
-	dropped = b.eng.Replace(text)
+	put()
 	if m.ws != nil {
 		for _, p := range m.ws.leaves() {
 			if p.buf == b && p != m.ws.focus {
@@ -377,7 +440,6 @@ func (m *Model) replaceText(b *noteBuffer, text string) (dropped bool) {
 			}
 		}
 	}
-	return dropped
 }
 
 func readBody(path string) (string, error) {
@@ -497,8 +559,7 @@ func (m Model) runEffect(p *notePane, ef vim.Effect) (Model, tea.Cmd) {
 		if ef.Name == "all" {
 			return m, m.saveAll()
 		}
-		cmd := m.saveBuffer(p.buf)
-		m.statusMsg = i18n.T(i18n.CoreWritten, filepath.Base(p.buf.path))
+		cmd, _ := m.saveDone(p.buf, i18n.T(i18n.CoreWritten, filepath.Base(p.buf.path)))
 		return m, cmd
 	case vim.EffQuit, vim.EffWriteQuit:
 		if ef.Name == "all" && !ef.Bang {

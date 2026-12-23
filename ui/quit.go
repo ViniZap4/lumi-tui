@@ -3,10 +3,12 @@ package ui
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
 	"sort"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/vinizap/lumi/tui-client/i18n"
+	"github.com/vinizap/lumi/tui-client/internal/termsafe"
 )
 
 // quit ends lumi.
@@ -46,11 +48,25 @@ func (m Model) unsaved() []string {
 	var out []string
 	for p, b := range m.ws.bufs {
 		if b.dirty() {
-			out = append(out, filepath.Base(p))
+			out = append(out, termsafe.Name(filepath.Base(p)))
 		}
 	}
 	sort.Strings(out)
 	return out
+}
+
+// unsavedAway counts the unsaved notes that no pane shows: they could not be
+// saved when theirs closed.
+func (m Model) unsavedAway() (n int) {
+	if m.ws == nil {
+		return 0
+	}
+	for _, b := range m.ws.bufs {
+		if b.dirty() && !slices.ContainsFunc(m.ws.leaves(), func(p *notePane) bool { return p.buf == b }) {
+			n++
+		}
+	}
+	return n
 }
 
 // updateLeave answers leave's question. Enter does not: it is too easily pressed.

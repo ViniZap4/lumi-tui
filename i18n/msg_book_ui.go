@@ -29,10 +29,14 @@ const (
 	BookUnsentLeft     Key = "book.unsent_left"
 	BookConflictCopy   Key = "book.conflict_copy"
 	BookRowErrors      Key = "book.row.errors"
+	BookRowWaiting     Key = "book.row.waiting"
+	BookCanvasWaits    Key = "book.canvas_waits"
 	BookSignInHint     Key = "book.sign_in_hint"
 	BookRelinkHint     Key = "book.relink_hint"
 	BookUnlinkHint     Key = "book.unlink_hint"
 	BookAnyKeyCloses   Key = "book.any_key_closes"
+	BookCopyCommand    Key = "book.copy_command"
+	BookCommandCopied  Key = "book.command_copied"
 	BookThisDevice     Key = "book.this_device"
 	BookBadgeServer    Key = "book.badge.server"
 	BookBadgeLocal     Key = "book.badge.local"
@@ -72,18 +76,23 @@ func init() {
 		BookUnsentLeft:     {"%d nota(s) — ficaram como estão neste aparelho", "%d note(s) — left as they are on this device"},
 		BookConflictCopy:   {"%s → sua versão em %s", "%s → your version in %s"},
 		BookRowErrors:      {"erros", "errors"},
-		BookSignInHint:     {"Entre em %s para sincronizar: lumi login %s", "Sign in to %s to sync: lumi login %s"},
-		BookRelinkHint:     {"[Religar] lumi books link %s --server %s", "[Relink] lumi books link %s --server %s"},
-		BookUnlinkHint:     {"[Remover da lista] lumi books unlink %s", "[Remove from the list] lumi books unlink %s"},
-		BookAnyKeyCloses:   {"qualquer tecla fecha", "any key closes"},
-		BookThisDevice:     {"este aparelho", "this device"},
-		BookBadgeServer:    {"servidor", "server"},
-		BookBadgeLocal:     {"local", "local"},
-		BookNounNote:       {"nota", "note"},
-		BookNounNotes:      {"notas", "notes"},
-		BookNounBook:       {"livro", "book"},
-		BookNounBooks:      {"livros", "books"},
-		BookNounServer:     {"servidor", "server"},
-		BookNounServers:    {"servidores", "servers"},
+		BookRowWaiting:     {"esperam", "waiting"},
+		BookCanvasWaits: {"Canvas não enviado: pode ser um do servidor que mudou de nome ou de pasta. Se é novo, envie com o comando abaixo: todas as pessoas com acesso a essa pasta vão ver. Se não é, apague o arquivo ou tire-o do livro.",
+			"Canvas not sent: it may be one of the server that got another name or folder. If it is new, send it with the command below: everybody with access to that folder will see it. If it is not, delete the file or move it out of the book."},
+		BookSignInHint:    {"Entre em %s para sincronizar: lumi login %s", "Sign in to %s to sync: lumi login %s"},
+		BookRelinkHint:    {"[Religar] lumi books link %s --server %s", "[Relink] lumi books link %s --server %s"},
+		BookUnlinkHint:    {"[Remover da lista] lumi books unlink %s", "[Remove from the list] lumi books unlink %s"},
+		BookAnyKeyCloses:  {"qualquer tecla fecha", "any key closes"},
+		BookCopyCommand:   {"copia o comando", "copies the command"},
+		BookCommandCopied: {"comando copiado", "command copied"},
+		BookThisDevice:    {"este aparelho", "this device"},
+		BookBadgeServer:   {"servidor", "server"},
+		BookBadgeLocal:    {"local", "local"},
+		BookNounNote:      {"nota", "note"},
+		BookNounNotes:     {"notas", "notes"},
+		BookNounBook:      {"livro", "book"},
+		BookNounBooks:     {"livros", "books"},
+		BookNounServer:    {"servidor", "server"},
+		BookNounServers:   {"servidores", "servers"},
 	})
 }

@@ -300,6 +300,8 @@ type Model struct {
 	lastShape string
 	// accounts screen and sign-in form.
 	acct *accountsScreen
+	// linkAsk is another program's request for a session, not answered yet.
+	linkAsk *LinkAskMsg
 	// ctxMenu is the explorer's right-click menu (float_mouse.go).
 	ctxMenu *ctxMenu
 	// start is Início's state (start.go); nil until first shown.
@@ -319,6 +321,7 @@ type Model struct {
 	soloBack ViewMode
 	// opRec collects the files the project ops write (undo, project_view.go).
 	opRec *[]fileChange
+	half  *halfOp // an op on a board that stopped midway
 	// newProj is the project a `Space n …` prompt creates in.
 	newProj string
 	// tplPick is the template `Space n t` picked (the name prompt follows).

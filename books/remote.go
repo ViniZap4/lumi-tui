@@ -29,7 +29,7 @@ func FetchListings(ctx context.Context, accts []account.Account, hc *http.Client
 		}
 		l := Listing{ServerURL: a.Server, Account: a.Username, AccountAddedAt: a.AddedAt}
 		for _, v := range vs {
-			rv := RemoteVault{VaultID: v.ID, Name: v.Name, Role: v.Role, CanEdit: v.CanEdit, Mirror: v.Mirror, Access: AccessFrom(v)}
+			rv := RemoteVault{VaultID: v.ID, Slug: v.Slug, Name: v.Name, Role: v.Role, CanEdit: v.CanEdit, Mirror: v.Mirror, Access: AccessFrom(v)}
 			if v.Federation != nil {
 				rv.FederationRole = v.Federation.Role
 				rv.Mirror = rv.Mirror || v.Federation.Role == "mirror"

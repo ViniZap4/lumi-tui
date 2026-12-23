@@ -80,11 +80,7 @@ func FuzzReadNoteWriteBody(f *testing.F) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		want := head
-		if want != "" && want[len(want)-1] != '\n' {
-			want += "\n"
-		}
-		if !bytes.HasPrefix(out, []byte(want)) {
+		if !bytes.HasPrefix(out, []byte(head)) {
 			t.Fatalf("WriteBody changed the head:\nwas %q\nnow %q", head, out)
 		}
 	})

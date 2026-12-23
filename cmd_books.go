@@ -13,6 +13,7 @@ import (
 
 	"github.com/vinizap/lumi/tui-client/account"
 	"github.com/vinizap/lumi/tui-client/books"
+	"github.com/vinizap/lumi/tui-client/internal/termsafe"
 )
 
 func booksUsage() string { return i18n.T(i18n.CliUsageBooks) }
@@ -119,7 +120,7 @@ func runBooksList(args []string, stdout, stderr io.Writer) int {
 		}
 		fmt.Fprintf(stdout, "%s %d  %-28s  %s\n", mark, i+1, truncateMiddle(b.Name, 28), bookBinding(b))
 		if b.Path != "" {
-			fmt.Fprintf(stdout, i18n.T(i18n.CliBooksPath), b.Path)
+			fmt.Fprintf(stdout, i18n.T(i18n.CliBooksPath), termsafe.Name(b.Path))
 		} else if b.IsBound() {
 			fmt.Fprintln(stdout, i18n.T(i18n.CliBooksPathNone))
 		}
@@ -404,6 +405,17 @@ func runBooksLink(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 
+	dir := abs
+	if dir == "" {
+		dir = book.AbsPath()
+	}
+	if dir != "" {
+		if err := reg.KeptBy(dir); err != nil {
+			fmt.Fprintf(stderr, i18n.T(i18n.CliErrorV), err)
+			return 1
+		}
+	}
+
 	if o.Server == "" {
 		if book != nil {
 			fmt.Fprintf(stderr, i18n.T(i18n.CliBooksAlreadyRegistered), abs, book.Name)
@@ -473,13 +485,17 @@ func runBooksLink(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, i18n.T(i18n.CliBooksVaultAlreadyBound), remote.Name, other.Name)
 		return 1
 	}
+	if other := reg.OtherByVaultID(remote.ID); other != nil {
+		fmt.Fprintf(stderr, i18n.T(i18n.CliErrorV), &books.KeptError{Path: other.AbsPath(), Keeper: other.Keeper})
+		return 1
+	}
 	if book == nil {
 		name := o.Name
 		if name == "" {
 			name = remote.Name
 		}
 		nb := books.Book{ID: mustNewID(), Name: name, Kind: books.KindBound, Path: books.EncodeHome(abs)}
-		if reg.Get(remote.ID) == nil {
+		if !reg.HasID(remote.ID) {
 			nb.ID = strings.ToLower(remote.ID)
 		}
 		if book, err = reg.Add(nb); err != nil {

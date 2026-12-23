@@ -471,14 +471,15 @@ func anchorNeedle(line string) string {
 
 // hideBlockIDs drops the `^id` markers (LFM 1.2: a block's trailing
 // ` ^id`, or a line holding only one) outside code.
-func hideBlockIDs(md string) string {
+// kept is the line of md each line left was, nil when all are there.
+func hideBlockIDs(md string) (out string, kept []int) {
 	if !strings.Contains(md, "^") {
-		return md
+		return md, nil
 	}
 	lines := strings.Split(md, "\n")
-	out := lines[:0]
+	left := lines[:0]
 	inFence := false
-	for _, l := range lines {
+	for i, l := range lines {
 		if fenceLine.MatchString(l) {
 			inFence = !inFence
 		}
@@ -490,7 +491,7 @@ func hideBlockIDs(md string) string {
 				l = transclude.StripBlockID(l)
 			}
 		}
-		out = append(out, l)
+		left, kept = append(left, l), append(kept, i)
 	}
-	return strings.Join(out, "\n")
+	return strings.Join(left, "\n"), kept
 }

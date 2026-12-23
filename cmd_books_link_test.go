@@ -522,3 +522,86 @@ func TestBooksLinkLeavesConflictCopies(t *testing.T) {
 		}
 	}
 }
+
+// oldCopies gives the finished job of dir the conflict copies an older lumi
+// listed, and writes them.
+func oldCopies(t *testing.T, dir string, states map[string]booklink.State) *booklink.Job {
+	t.Helper()
+	cache, _ := feed.CacheDir()
+	job, err := booklink.LoadJob(booklink.CachePath(cache, loadTestBooks(t).Books[0].ID))
+	if err != nil || job.Unfinished() {
+		t.Fatalf("setup: %v", err)
+	}
+	for p, st := range states {
+		writeFile(t, dir, p, "mine\n")
+		job.Files = append(job.Files, booklink.Entry{Path: p, Kind: booklink.KindNote, Key: booklink.NewULID(), State: st})
+	}
+	if err := job.Save(); err != nil {
+		t.Fatal(err)
+	}
+	return job
+}
+
+// Copies an older lumi sent are not said to stay on this device only.
+func TestBooksLinkTellsTheConflictCopiesAlreadySent(t *testing.T) {
+	home, srv, _ := linkEnv(t)
+	dir := sampleBook(t, home)
+	if code, out, errs := link(t, dir, "--server", srv.URL, "--create", "--yes"); code != 0 {
+		t.Fatalf("exit %d\n%s\n%s", code, out, errs)
+	}
+	oldCopies(t, dir, map[string]booklink.State{
+		"a.conflict-20261222-010203.md": booklink.StateSent,
+		"a.conflict-20261222-010204.md": booklink.StateExists,
+		"a.conflict-20261222-010205.md": booklink.StateSkipped,
+	})
+	writeFile(t, dir, "a.conflict-20261222-010206.md", "later\n")
+	_, out, errs := link(t, dir, "--server", srv.URL, "--create", "--dry-run", "--yes")
+	if !strings.Contains(out, "on this device only: 2 conflict") || !strings.Contains(out, "earlier version of lumi: 2 conflict") {
+		t.Fatalf("out %s\nerr %s", out, errs)
+	}
+}
+
+// All an unfinished job had left was a conflict copy, which stays here now: the
+// job ends, with or without a report, and does not ask to be resumed for ever.
+func TestBooksLinkEndsAJobWithOnlyConflictCopiesLeft(t *testing.T) {
+	const name = "a.conflict-20261222-010203.md"
+	for _, empty := range []bool{false, true} {
+		t.Run(fmt.Sprintf("nothing else %v", empty), func(t *testing.T) {
+			home, srv, _ := linkEnv(t)
+			dir := sampleBook(t, home)
+			if code, out, errs := link(t, dir, "--server", srv.URL, "--create", "--yes"); code != 0 {
+				t.Fatalf("exit %d\n%s\n%s", code, out, errs)
+			}
+			job := oldCopies(t, dir, map[string]booklink.State{name: booklink.StatePending})
+			want := 0
+			if empty {
+				want = 1
+				job.Files = job.Files[len(job.Files)-1:]
+				if err := job.Save(); err != nil {
+					t.Fatal(err)
+				}
+				for _, f := range []string{"a.md", "sub/b.md", "img.png"} {
+					if err := os.Remove(filepath.Join(dir, f)); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			if code, _, errs := link(t, dir, "--server", srv.URL, "--create", "--yes"); code != 2 || !strings.Contains(errs, "unfinished upload") {
+				t.Fatalf("setup: exit %d %s", code, errs)
+			}
+			if code, out, errs := link(t, dir, "--resume"); code != want {
+				t.Fatalf("exit %d\n%s\n%s", code, out, errs)
+			}
+			left, err := booklink.LoadJob(job.Path())
+			if empty != errors.Is(err, booklink.ErrNoJob) || err == nil && left.Unfinished() {
+				t.Fatalf("the job is still there: %v, %+v", err, left)
+			}
+			if strings.Contains(strings.Join(srv.Paths(), ","), "conflict") {
+				t.Fatalf("sent: %v", srv.Paths())
+			}
+			if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}

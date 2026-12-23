@@ -660,13 +660,18 @@ func (m Model) projWrite(pv *projView, verb string, fn func(m *Model) error) (Mo
 	return m, nil
 }
 
-// recordChange notes a file about to be written (undo).
-func (m *Model) recordChange(abs, next string) {
+// recordWrite notes a file about to be written (undo). Call what it returns with
+// the outcome: a write that failed is not a step.
+func (m *Model) recordWrite(abs, next string) func(*error) {
 	if m.opRec == nil {
-		return
+		return func(*error) {}
 	}
-	b, err := os.ReadFile(abs)
-	*m.opRec = append(*m.opRec, fileChange{abs: abs, existed: err == nil, before: string(b), after: next})
+	b, rerr := os.ReadFile(abs)
+	return func(err *error) {
+		if *err == nil {
+			*m.opRec = append(*m.opRec, fileChange{abs: abs, existed: rerr == nil, before: string(b), after: next})
+		}
+	}
 }
 
 // runNoteOp plans a single-note op on a book file and writes it.
@@ -689,12 +694,82 @@ func (m *Model) runNoteOp(rel, op, kind string, args map[string]any) error {
 	if aerr != nil {
 		return aerr
 	}
-	m.recordChange(abs, next)
-	if err := os.WriteFile(abs, []byte(next), 0o644); err != nil {
+	done := m.recordWrite(abs, next)
+	err = opWrite(abs, []byte(next))
+	if done(&err); err != nil {
 		return err
 	}
 	m.reloadBuffer(abs)
 	m.localEdit()
+	return nil
+}
+
+// applyStep takes a step back, or does it again. It is refused when a note changed
+// since (another edit, the sync). A note already as it should end is left alone:
+// a try that stopped midway can be finished. A step may have written the same
+// note more than once.
+func (m *Model) applyStep(step []fileChange, redo bool) error {
+	type state struct {
+		there bool
+		text  string
+	}
+	order := make([]int, len(step))
+	for n := range step {
+		if order[n] = n; !redo {
+			order[n] = len(step) - 1 - n
+		}
+	}
+	ends := func(c fileChange) (from, to state) {
+		if redo {
+			return state{c.existed, c.before}, state{true, c.after}
+		}
+		return state{true, c.after}, state{c.existed, c.before}
+	}
+	last := map[string]state{} // how each note should end
+	for _, i := range order {
+		_, last[step[i].abs] = ends(step[i])
+	}
+	var todo []int
+	now := map[string]state{}
+	for _, i := range order {
+		c := step[i]
+		if _, read := now[c.abs]; !read {
+			b, err := os.ReadFile(c.abs)
+			if err != nil && !os.IsNotExist(err) {
+				return err
+			}
+			now[c.abs] = state{err == nil, string(b)}
+		}
+		from, to := ends(c)
+		switch now[c.abs] {
+		case last[c.abs], to:
+		case from:
+			todo = append(todo, i)
+			now[c.abs] = to
+		default:
+			return errors.New(i18n.T(i18n.ProjNoteChanged, filepath.Base(c.abs)))
+		}
+	}
+	for n, i := range todo {
+		c, err := step[i], error(nil)
+		switch {
+		case redo:
+			if err = os.MkdirAll(filepath.Dir(c.abs), 0o755); err == nil {
+				err = opWrite(c.abs, []byte(c.after))
+			}
+		case c.existed:
+			err = opWrite(c.abs, []byte(c.before))
+		default:
+			err = os.Remove(c.abs)
+		}
+		if err != nil {
+			return err
+		}
+		if n == 0 { // told once, also when a later one fails
+			defer m.localEdit()
+		}
+		m.reloadBuffer(c.abs)
+	}
 	return nil
 }
 
@@ -709,40 +784,11 @@ func (m Model) projHistory(pv *projView, redo bool) (Model, tea.Cmd) {
 		return m, nil
 	}
 	step := (*from)[len(*from)-1]
-	// refuse when a note changed since (another edit, the sync)
-	for _, c := range step {
-		want, exists := c.after, true
-		if redo {
-			want, exists = c.before, c.existed
-		}
-		b, err := os.ReadFile(c.abs)
-		if (err == nil) != exists || (exists && string(b) != want) {
-			return m, m.showToast(i18n.T(i18n.ProjNoteChanged, filepath.Base(c.abs)), ToastError, 4*time.Second)
-		}
-	}
-	for i := range step {
-		c := step[len(step)-1-i]
-		if redo {
-			c = step[i]
-		}
-		var err error
-		switch {
-		case !redo && !c.existed:
-			err = os.Remove(c.abs)
-		case !redo:
-			err = os.WriteFile(c.abs, []byte(c.before), 0o644)
-		default:
-			_ = os.MkdirAll(filepath.Dir(c.abs), 0o755)
-			err = os.WriteFile(c.abs, []byte(c.after), 0o644)
-		}
-		if err != nil {
-			return m, m.showToast(err.Error(), ToastError, 4*time.Second)
-		}
-		m.reloadBuffer(c.abs)
+	if err := m.applyStep(step, redo); err != nil {
+		return m, m.showToast(err.Error(), ToastError, 4*time.Second)
 	}
 	*from = (*from)[:len(*from)-1]
 	*to = append(*to, step)
-	m.localEdit()
 	m.loadProj(pv)
 	m.statusMsg = i18n.T(map[bool]i18n.Key{false: i18n.ProjUndone, true: i18n.ProjRedone}[redo])
 	return m, nil

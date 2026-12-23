@@ -1,6 +1,7 @@
 package notestate
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -204,5 +205,60 @@ func TestRecoveredTextsAreToldOnce(t *testing.T) {
 	}
 	if _, err := os.Stat(theirs); err != nil {
 		t.Fatal("somebody else's file was deleted")
+	}
+}
+
+// Two programs share the folder: what one wrote or removed counts for the
+// other.
+func TestTheLossDateIsReadFromTheDisk(t *testing.T) {
+	pin(t)
+	now := time.Now()
+	file := lostFile("https://s", "ana", "b1")
+	other := func(at time.Time) { // the other program's write
+		t.Helper()
+		b, err := json.Marshal(at)
+		if err == nil {
+			err = os.MkdirAll(filepath.Dir(file), 0o700)
+		}
+		if err == nil {
+			err = os.WriteFile(file, b, 0o600)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := now.Add(-31 * 24 * time.Hour)
+
+	Found("https://s", "ana", "b1")
+	other(old)
+	Found("https://s", "ana", "b1")
+	if _, err := os.Stat(file); !os.IsNotExist(err) {
+		t.Fatalf("the date is still there: %v", err)
+	}
+
+	other(old)
+	if at := LostSince("https://s", "ana", "b1", now); !at.Equal(old) {
+		t.Fatalf("lost since %v", at)
+	}
+	if err := os.Remove(file); err != nil { // found again there
+		t.Fatal(err)
+	}
+	if at := LostSince("https://s", "ana", "b1", now); !at.Equal(now) {
+		t.Fatalf("lost since %v", at)
+	}
+
+	k := Key{Server: "https://s", Account: "ana", Book: "b1", Note: "n.md"}
+	if err := SaveDraft(k, Draft{Body: "x"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(k.file(drafts), old, old); err != nil {
+		t.Fatal(err)
+	}
+	if n := ExpireLost("https://s", "ana", "b1", now); n != 0 {
+		t.Fatal("a draft went on the day of the loss")
+	}
+	other(old)
+	if n := ExpireLost("https://s", "ana", "b1", now); n != 1 {
+		t.Fatal("the other program's date was not read")
 	}
 }

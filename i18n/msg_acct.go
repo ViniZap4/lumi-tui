@@ -28,6 +28,8 @@ const (
 	AcctRateLimited         Key = "acct.rate_limited"
 	AcctSignedOutTerminal   Key = "acct.signed_out_terminal"
 	AcctSignedOutMac        Key = "acct.signed_out_mac"
+	AcctUnsentStays         Key = "acct.unsent_stays"
+	AcctNotChecked          Key = "acct.not_checked"
 	AcctServerRemoved       Key = "acct.server_removed"
 	AcctAccountRemoved      Key = "acct.account_removed"
 	AcctAppNotOpen          Key = "acct.app_not_open"
@@ -93,6 +95,12 @@ const (
 	AcctHintApprove       Key = "acct.hint.approve"
 	AcctHintAppOpen       Key = "acct.hint.app_open"
 	AcctHintLinked        Key = "acct.hint.linked"
+	AcctAskNotice         Key = "acct.ask.notice"
+	AcctAskQuestion       Key = "acct.ask.question"
+	AcctAskAllowed        Key = "acct.ask.allowed"
+	AcctAskDenied         Key = "acct.ask.denied"
+	AcctBtnAllow          Key = "acct.btn.allow"
+	AcctBtnDeny           Key = "acct.btn.deny"
 	AcctLoginTitle        Key = "acct.login.title"
 	AcctLoginContinue     Key = "acct.login.continue"
 	AcctLoginNeedsAccount Key = "acct.login.needs_account"
@@ -109,6 +117,12 @@ const (
 )
 
 func init() {
+	defN(map[Key][2][2]string{
+		AcctNotChecked: {{"Não deu para conferir se %d nota tem texto não enviado; o texto guardado dela fica neste aparelho", "Não deu para conferir se %d notas têm texto não enviado; os textos guardados delas ficam neste aparelho"},
+			{"Could not check whether %d note has unsent text; its stored text stays on this device", "Could not check whether %d notes have unsent text; their stored texts stay on this device"}},
+		AcctUnsentStays: {{"%d nota tem texto que ainda não foi enviado; ele fica neste aparelho", "%d notas têm texto que ainda não foi enviado; ele fica neste aparelho"},
+			{"%d note has text that was not sent yet; it stays on this device", "%d notes have text that was not sent yet; it stays on this device"}},
+	})
 	def(map[Key][2]string{
 		AcctLinkedApp:           {"vinculada ao app", "linked to the app"},
 		AcctAwaitingApp:         {"aguardando aprovação no app", "waiting for approval in the app"},
@@ -197,6 +211,12 @@ func init() {
 		AcctHintApprove:         {"Lumi.app: aprove o pedido no app (ele pergunta antes de entrar)", "Lumi.app: approve the request in the app (it asks before signing in)"},
 		AcctHintAppOpen:         {"Lumi.app aberto: v pede a sessão ao app, sem digitar a senha", "Lumi.app is open: v asks the app for the session, no password needed"},
 		AcctHintLinked:          {"Lumi.app: sessão vinculada · s sai só aqui · S sai aqui e no app", "Lumi.app: session linked · s signs out here only · S here and in the app"},
+		AcctAskNotice:           {"\u201c%s\u201d pede para entrar como %s em %s: responda em contas (ga)", "\u201c%s\u201d asks to sign in as %s on %s: answer in accounts (ga)"},
+		AcctAskQuestion:         {"Outro programa neste computador, que se apresenta como \u201c%s\u201d, pede para entrar como %s em %s com a sessão do terminal. Permita só se foi você quem pediu.", "Another program on this computer, calling itself \u201c%s\u201d, asks to sign in as %s on %s with the terminal's session. Allow it only if you asked for it."},
+		AcctAskAllowed:          {"\u201c%s\u201d pode entrar como %s", "\u201c%s\u201d can sign in as %s"},
+		AcctAskDenied:           {"pedido recusado", "request denied"},
+		AcctBtnAllow:            {"permitir", "allow"},
+		AcctBtnDeny:             {"recusar", "deny"},
 		AcctLoginTitle:          {"entrar num servidor", "sign in to a server"},
 		AcctLoginContinue:       {"entrar para continuar", "sign in to continue"},
 		AcctLoginNeedsAccount:   {"o livro precisa da sua conta neste servidor", "the book needs your account on this server"},

@@ -15,6 +15,7 @@ import (
 	"github.com/vinizap/lumi/tui-client/books"
 	"github.com/vinizap/lumi/tui-client/feed"
 	"github.com/vinizap/lumi/tui-client/filesystem"
+	"github.com/vinizap/lumi/tui-client/internal/termsafe"
 )
 
 // cloneOpts captures parsed flags + positional args for `lumi vault clone`.
@@ -148,6 +149,7 @@ func splitServerAndSlug(combined string) (string, string, error) {
 
 // runVaultCloneCmd implements `lumi vault clone`.
 func runVaultCloneCmd(args []string, stdout, stderr io.Writer) int {
+	stdout, stderr = termsafe.Writer(stdout), termsafe.Writer(stderr) // errors name files too
 	args, accountFlag, aerr := splitAccountFlag(args)
 	if aerr != nil {
 		fmt.Fprintf(stderr, i18n.T(i18n.CliErrorV), aerr)
@@ -207,20 +209,20 @@ func runVaultCloneCmd(args []string, stdout, stderr io.Writer) int {
 		},
 		OnNote: func(_, _ int, rel string, wrote bool) {
 			if wrote {
-				fmt.Fprintf(stdout, "  %s\n", rel)
+				fmt.Fprintf(stdout, "  %s\n", termsafe.Name(rel))
 			}
 		},
 		OnFile: func(action, rel string) {
 			if action == "downloaded" {
-				fmt.Fprintf(stdout, "  %s\n", rel)
+				fmt.Fprintf(stdout, "  %s\n", termsafe.Name(rel))
 			}
 		},
 		OnFileError: func(rel string, err error) {
 			if errors.Is(err, filesystem.ErrOutside) {
-				fmt.Fprintf(stderr, i18n.T(i18n.CliSyncLinkOutside), rel, err)
+				fmt.Fprintf(stderr, i18n.T(i18n.CliSyncLinkOutside), termsafe.Name(rel), err)
 				return
 			}
-			fmt.Fprintf(stderr, i18n.T(i18n.CliWarnAttachment), rel, err)
+			fmt.Fprintf(stderr, i18n.T(i18n.CliWarnAttachment), termsafe.Name(rel), err)
 		},
 		UpdateBooks: func(fn func(reg *books.Registry) bool) error {
 			updateBooks(stderr, fn)

@@ -916,3 +916,26 @@ func TestThemeDefaultsComeFromTheRegistry(t *testing.T) {
 
 // ZenToggleForTest flips a bound field (test helper kept next to its use).
 func (c *Config) ZenToggleForTest() { c.Zen = !c.Zen }
+
+// What a newer lumi put in settings.yaml outside the parts this one knows
+// stays when a setting is saved.
+func TestSettingsKeysOfANewerLumiAreKept(t *testing.T) {
+	d := cfgDir(t)
+	path := filepath.Join(d, "settings.yaml")
+	extra := "profiles:\n  - name: work\n    size: 2\nsynced_at: 2026-12-01\n"
+	if err := os.WriteFile(path, []byte("version: 1\nregistry: 1\nsettings:\n  appearance.theme-mode: light\n"+extra), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c := Load()
+	if c.LoadError() != nil || c.ThemeMode != "light" {
+		t.Fatalf("%v %q", c.LoadError(), c.ThemeMode)
+	}
+	c.EscapeTimeoutMs = 400
+	if err := c.Save(); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := os.ReadFile(path)
+	if !strings.Contains(string(got), "400") || !strings.HasSuffix(string(got), extra) {
+		t.Fatalf("got\n%s", got)
+	}
+}

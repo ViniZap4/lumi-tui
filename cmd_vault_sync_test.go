@@ -2,6 +2,9 @@ package main
 
 import (
 	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
 	"github.com/vinizap/lumi/tui-client/i18n"
 	"net/http"
 	"net/http/httptest"
@@ -9,6 +12,9 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -16,6 +22,7 @@ import (
 
 	"github.com/vinizap/lumi/tui-client/account"
 	"github.com/vinizap/lumi/tui-client/domain"
+	"github.com/vinizap/lumi/tui-client/feed"
 	"github.com/vinizap/lumi/tui-client/filesystem"
 	"github.com/vinizap/lumi/tui-client/internal/fakeserver"
 )
@@ -46,6 +53,11 @@ func TestParseSyncArgs(t *testing.T) {
 			name: "dry-run flag",
 			args: []string{"https://x.example/v", "--dry-run"},
 			want: syncOpts{Server: "https://x.example", Slug: "v", DryRun: true},
+		},
+		{
+			name: "new-notes flag",
+			args: []string{"--new-notes", "https://x.example/v"},
+			want: syncOpts{Server: "https://x.example", Slug: "v", NewNotes: true},
 		},
 		{
 			name:    "missing slug",
@@ -85,7 +97,7 @@ func TestParseSyncArgs(t *testing.T) {
 			if err != nil {
 				t.Fatalf("err = %v", err)
 			}
-			if got != tc.want {
+			if !reflect.DeepEqual(got, tc.want) {
 				t.Fatalf("got %+v, want %+v", got, tc.want)
 			}
 		})
@@ -572,6 +584,34 @@ func TestVaultSyncKeepsAPlainFileInAFolder(t *testing.T) {
 	}
 }
 
+// The server says what is a header: `---` alone, in the first byte. What another
+// program reads as one is text of the note, which is sent once and is then known.
+func TestVaultSyncImportsAFileCutAsTheServerDoes(t *testing.T) {
+	for name, file := range map[string]string{
+		"BOM and a header":    "\ufeff---\ntags: [x]\ndue: 2026-01-02\n---\n\num\n",
+		"BOM":                 "\ufeffum\ndois\n",
+		"blanks and a header": "--- \ntags: [x]\n---\n\num\n",
+		"a rule at the top":   "--- \num texto\n\n---\n\ndois\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv, dir, sync := syncEnv(t)
+			writeFile(t, dir, "sub/novo.md", file)
+			for range 2 {
+				if code, out := sync(); code != 0 || !slices.Equal(srv.ImportedPaths(), []string{"sub/novo.md"}) || len(srv.Diffs()) != 0 {
+					t.Fatalf("exit %d, imported %v, sent %+v\n%s", code, srv.ImportedPaths(), srv.Diffs(), out)
+				}
+				if got := readFile(t, dir, "sub/novo.md"); got != file || srv.Text("sub-novo") != file {
+					t.Fatalf("file %q\nserver %q", got, srv.Text("sub-novo"))
+				}
+			}
+			writeFile(t, dir, "sub/novo.md", file+"meu\n")
+			if code, out := sync(); code != 0 || len(srv.ImportedPaths()) != 1 || srv.Text("sub-novo") != file+"meu\n" {
+				t.Fatalf("exit %d, imported %v, server %q\n%s", code, srv.ImportedPaths(), srv.Text("sub-novo"), out)
+			}
+		})
+	}
+}
+
 // A note this device synced is out of the list and nobody can say why: its
 // text never goes back as a new note.
 func TestVaultSyncNeverImportsWhatMayBeHidden(t *testing.T) {
@@ -815,33 +855,92 @@ func TestVaultSyncNamesAFileItCannotRelease(t *testing.T) {
 	}
 }
 
-// An import gave the note another id; a second file with the old one, first in
-// the folder, is another note. Its text never reaches the first one.
+// The note has another id now, given by an import or by a move to a restricted
+// folder. A second file with the old one may be that note, written back by an
+// editor: it is named and not sent, until somebody gives it an id of its own. One
+// created after the note got its new id is another note.
 func TestVaultSyncASecondFileWithTheOldID(t *testing.T) {
-	srv, dir, sync := syncEnv(t)
-	srv.TakenIDs = map[string]string{"meu": "n0op"}
-	writeFile(t, dir, "novo.md", "---\nid: meu\n---\n\num\n")
-	if code, out := sync(); code != 0 {
-		t.Fatal(out)
-	}
-	srv.TakenIDs["meu"] = "n0dois"
-	writeFile(t, dir, "a.md", "---\nid: meu\n---\n\noutra coisa\n")
-	srv.RemoteEdit("n0op", "um, dela")
-	for range 2 {
-		if code, out := sync(); code != 0 || srv.Text("n0op") != "um, dela" || strings.TrimSpace(srv.Text("n0dois")) != "outra coisa" || len(srv.ImportedPaths()) != 2 {
-			t.Fatalf("exit %d, server %q and %q, imported %v\n%s", code, srv.Text("n0op"), srv.Text("n0dois"), srv.ImportedPaths(), out)
+	refused := func(t *testing.T, srv *fakeserver.Server, dir string, sync func() (int, string), imported int, now string) {
+		t.Helper()
+		srv.TakenIDs = map[string]string{"meu": "n0dois"}
+		writeFile(t, dir, "a.md", "---\nid: meu\n---\n\noutra coisa\n")
+		srv.RemoteEdit(now, "um, dela")
+		for range 2 {
+			code, out := sync()
+			if code != 2 || srv.Text(now) != "um, dela" || len(srv.ImportedPaths()) != imported || len(srv.Diffs()) != 0 || !strings.Contains(out, "a.md has the same id (meu) as ") || strings.Contains(out, "is not here") {
+				t.Fatalf("exit %d, server %q, imported %v, sent %v\n%s", code, srv.Text(now), srv.ImportedPaths(), srv.Diffs(), out)
+			}
+		}
+		if b := readBody(t, filepath.Join(dir, "a.md")); b.Content != "outra coisa" || b.ID != "meu" {
+			t.Fatalf("%+v", b)
+		}
+		writeFile(t, dir, "a.md", "---\nid: outra\n---\n\noutra coisa\n")
+		if code, out := sync(); code != 0 || len(srv.ImportedPaths()) != imported+1 {
+			t.Fatalf("exit %d, imported %v\n%s", code, srv.ImportedPaths(), out)
 		}
 	}
-	if a, b := readBody(t, filepath.Join(dir, "novo.md")), readBody(t, filepath.Join(dir, "a.md")); a.Content != "um, dela" || b.Content != "outra coisa" || a.ID != "n0op" || b.ID != "n0dois" {
-		t.Fatalf("%+v\n%+v", a, b)
-	}
-	if len(srv.Diffs()) != 0 {
-		t.Fatalf("sent %v", srv.Diffs())
-	}
+	t.Run("import", func(t *testing.T) {
+		srv, dir, sync := syncEnv(t)
+		srv.TakenIDs = map[string]string{"meu": "n0op"}
+		writeFile(t, dir, "novo.md", "---\nid: meu\n---\n\num\n")
+		if code, out := sync(); code != 0 {
+			t.Fatal(out)
+		}
+		refused(t, srv, dir, sync, 1, "n0op")
+		if a := readBody(t, filepath.Join(dir, "novo.md")); a.Content != "um, dela" || a.ID != "n0op" {
+			t.Fatalf("%+v", a)
+		}
+	})
+	t.Run("a new note with the same title", func(t *testing.T) {
+		srv, dir, sync := syncEnv(t)
+		srv.TakenIDs = map[string]string{"reuniao": "n0op"}
+		note := func(created time.Time, body string) string {
+			return "---\nid: reuniao\ncreated_at: " + created.UTC().Format(time.RFC3339Nano) + "\n---\n\n" + body + "\n"
+		}
+		old := note(time.Now(), "um\n\ndois\n\ntres\n\nquatro")
+		writeFile(t, dir, "Reuniao.md", old)
+		if code, out := sync(); code != 0 {
+			t.Fatal(out)
+		}
+		srv.TakenIDs["reuniao"] = "n0dois"
+		// from the same template: no version of the first one all the same
+		writeFile(t, dir, "nova/Reuniao.md", note(time.Now(), "um\n\ndois\n\ntres\n\ncinco"))
+		for range 2 {
+			if code, out := sync(); code != 0 || len(srv.ImportedPaths()) != 2 || len(srv.Diffs()) != 0 {
+				t.Fatalf("exit %d, imported %v, sent %v\n%s", code, srv.ImportedPaths(), srv.Diffs(), out)
+			}
+		}
+		if a, b := readBody(t, filepath.Join(dir, "Reuniao.md")), readBody(t, filepath.Join(dir, "nova", "Reuniao.md")); a.ID != "n0op" || b.ID != "n0dois" {
+			t.Fatalf("ids %q and %q", a.ID, b.ID)
+		}
+		for name, text := range map[string]string{
+			"the old one":    old,
+			"a date to come": note(time.Now().AddDate(1, 0, 0), "outra coisa"),
+			"no list":        "---\nid: reuniao\ntags: a\n---\n\noutra coisa\n",
+			"no time zone":   "---\nid: reuniao\ncreated_at: " + time.Now().UTC().Format("2006-01-02T15:04:05.999999999") + "\n---\n\noutra coisa\n",
+		} {
+			writeFile(t, dir, "volta.md", text)
+			if code, out := sync(); code != 2 || len(srv.ImportedPaths()) != 2 || len(srv.Diffs()) != 0 || !strings.Contains(out, "volta.md has the same id (reuniao)") {
+				t.Fatalf("%s: exit %d, imported %v, sent %v\n%s", name, code, srv.ImportedPaths(), srv.Diffs(), out)
+			}
+		}
+	})
+	t.Run("restricted folder", func(t *testing.T) {
+		srv, dir, sync := syncEnv(t)
+		srv.AddNote("meu", "sub/meu.md", "um")
+		if code, out := sync(); code != 0 {
+			t.Fatal(out)
+		}
+		srv.RekeyNote("meu", "n0op", "")
+		if code, out := sync(); code != 0 {
+			t.Fatal(out)
+		}
+		refused(t, srv, dir, sync, 0, "n0op")
+	})
 }
 
-// The imported file was deleted, not renamed: another file from the same source,
-// with the old id and another text, is a new note.
+// The note's own file is gone: another one with the old id and another text may be
+// that note, moved and edited. It waits too.
 func TestVaultSyncTheOldIDAfterTheFileIsDeleted(t *testing.T) {
 	srv, dir, sync := syncEnv(t)
 	srv.TakenIDs = map[string]string{"meu": "n0op"}
@@ -854,8 +953,19 @@ func TestVaultSyncTheOldIDAfterTheFileIsDeleted(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeFile(t, dir, "outro.md", "---\nid: meu\n---\n\noutra coisa\n")
-	if code, out := sync(); code != 0 || strings.TrimSpace(srv.Text("n0op")) != "um" || len(srv.ImportedPaths()) != 2 || len(srv.Diffs()) != 0 {
+	if code, out := sync(); code != 2 || strings.TrimSpace(srv.Text("n0op")) != "um" || len(srv.ImportedPaths()) != 1 || len(srv.Diffs()) != 0 || !strings.Contains(out, "outro.md has the same id (meu) as a note whose file is not here") {
 		t.Fatalf("exit %d, server %q, imported %v\n%s", code, srv.Text("n0op"), srv.ImportedPaths(), out)
+	}
+}
+
+// The server knows the id as an old one: the refusal is told, in words, and a
+// script sees it in the exit code.
+func TestVaultSyncTellsARetiredID(t *testing.T) {
+	srv, dir, sync := syncEnv(t)
+	srv.Retired = map[string]bool{"velha": true}
+	writeFile(t, dir, "velha.md", "---\nid: velha\n---\n\ntexto\n")
+	if code, out := sync(); code != 2 || len(srv.ImportedPaths()) != 0 || !strings.Contains(out, "velha.md: an old copy of a note that has moved") {
+		t.Fatalf("exit %d\n%s", code, out)
 	}
 }
 
@@ -881,8 +991,38 @@ func TestVaultSyncTheOldIDAfterTheNoteIsHidden(t *testing.T) {
 	}
 }
 
-// The old id is free now and a second file keeps it: when the first one's file
-// goes, that file's header stays as it is.
+// The note got a new id before it was hidden: the answer is about the new one.
+func TestVaultSyncTheOldIDAfterTheRekeyedNoteIsHidden(t *testing.T) {
+	for name, hidden := range map[string]bool{"hidden": true, "still there": false} {
+		t.Run(name, func(t *testing.T) {
+			srv, dir, sync := syncEnv(t)
+			srv.TakenIDs = map[string]string{"meu": "n0op"}
+			writeFile(t, dir, "novo.md", "---\nid: meu\n---\n\num\n")
+			if code, out := sync(); code != 0 {
+				t.Fatal(out)
+			}
+			srv.TakenIDs["meu"] = "n0dois"
+			if err := os.Remove(filepath.Join(dir, "novo.md")); err != nil {
+				t.Fatal(err)
+			}
+			writeFile(t, dir, "outro.md", "---\nid: meu\n---\n\num texto bem mudado\n")
+			srv.RekeyNote("n0op", "n0novo", "")
+			exit, say := 2, "outro.md has the same id (meu)"
+			if hidden {
+				srv.RemoveNote("n0novo", "hidden", "")
+				exit, say = 0, "no access   outro.md"
+			}
+			for range 2 {
+				if code, out := sync(); code != exit || len(srv.ImportedPaths()) != 1 || !strings.Contains(out, say) {
+					t.Fatalf("exit %d, imported %v\n%s", code, srv.ImportedPaths(), out)
+				}
+			}
+		})
+	}
+}
+
+// The old id is another note's now and a second file is that one: when the first
+// one's file goes, that file's header stays as it is.
 func TestVaultSyncTheOldIDIsARealNote(t *testing.T) {
 	srv, dir, sync := syncEnv(t)
 	srv.TakenIDs = map[string]string{"meu": "n0op"}
@@ -893,6 +1033,7 @@ func TestVaultSyncTheOldIDIsARealNote(t *testing.T) {
 	srv.TakenIDs = nil
 	const second = "---\nid: meu\n---\n\num\n" // the same text, too
 	writeFile(t, dir, "aberta/a.md", second)
+	srv.AddNote("meu", "aberta/a.md", "um")
 	if code, out := sync(); code != 0 {
 		t.Fatal(out)
 	}
@@ -902,7 +1043,7 @@ func TestVaultSyncTheOldIDIsARealNote(t *testing.T) {
 	for range 2 {
 		code, out := sync()
 		b, _ := os.ReadFile(filepath.Join(dir, "aberta", "a.md"))
-		if code != 0 || string(b) != second || strings.TrimSpace(srv.Text("n0op")) != "um" || len(srv.ImportedPaths()) != 2 {
+		if code != 0 || string(b) != second || strings.TrimSpace(srv.Text("n0op")) != "um" || len(srv.ImportedPaths()) != 1 {
 			t.Fatalf("exit %d, imported %v, a.md:\n%s\n%s", code, srv.ImportedPaths(), b, out)
 		}
 	}
@@ -968,21 +1109,32 @@ func TestVaultSyncAMovedHiddenFileIsNotImported(t *testing.T) {
 	}
 }
 
-// The path of a new note is held by the file of one without access.
+// The path of a new note has the file of one without access: a note's text goes to
+// a copy that is never sent, and the path is free. A canvas says no id, so its file
+// holds the path until the person moves it.
 func TestVaultSyncSaysWhatHoldsThePath(t *testing.T) {
 	srv, dir, sync := syncEnv(t)
+	const mine, theirs = `{"nodes":[],"edges":[]}`, `{"nodes":[],"edges":[],"x":1}`
+	srv.AddNote("q", "quadro.canvas", mine)
+	sync()
 	srv.RemoveNote("n1", "hidden", "")
+	srv.RemoveNote("q", "hidden", "")
 	sync()
 	srv.AddNote("n0op", "um.md", "do servidor")
+	srv.AddNote("q2", "quadro.canvas", theirs)
 	code, out := sync()
-	if code != 2 || !strings.Contains(out, "um.md: a file without access holds this path; move it out of the book") {
+	if code != 2 || !strings.Contains(out, "quadro.canvas: a file without access holds this path; move it out of the book") {
 		t.Fatalf("exit %d\n%s", code, out)
 	}
-	if err := os.Rename(filepath.Join(dir, "um.md"), filepath.Join(t.TempDir(), "um.md")); err != nil {
+	copies, _ := filepath.Glob(filepath.Join(dir, "um.conflict-*.md"))
+	if len(copies) != 1 || readBody(t, copies[0]).Content != "corpo" || readBody(t, filepath.Join(dir, "um.md")).Content != "do servidor" {
+		t.Fatalf("copies %v\n%s", copies, out)
+	}
+	if err := os.Rename(filepath.Join(dir, "quadro.canvas"), filepath.Join(t.TempDir(), "quadro.canvas")); err != nil {
 		t.Fatal(err)
 	}
-	if code, out = sync(); code != 0 || readBody(t, filepath.Join(dir, "um.md")).Content != "do servidor" {
-		t.Fatalf("exit %d\n%s", code, out)
+	if code, out = sync(); code != 0 || strings.TrimSpace(readBody(t, filepath.Join(dir, "quadro.canvas")).Content) != theirs || len(srv.ImportedPaths()) != 0 {
+		t.Fatalf("exit %d, imported %v\n%s", code, srv.ImportedPaths(), out)
 	}
 }
 
@@ -1179,5 +1331,807 @@ func TestVaultSyncDeletedAfterItWasGivenBack(t *testing.T) {
 	}
 	if readBody(t, filepath.Join(dir, "um.md")).Content != "corpo, meu" {
 		t.Fatal("file changed")
+	}
+}
+
+// A note renamed while its header had a slip is still that note, by the id its
+// text shows: it is not sent as a new one, and no second file is written.
+func TestVaultSyncARenamedFileWithABrokenHeader(t *testing.T) {
+	broken := func(id string) string { return "---\nid: " + id + "\ntags: [x\n---\n\ncorpo\n" }
+	rename := func(t *testing.T, dir, from, id string) {
+		if err := os.Remove(filepath.Join(dir, from)); err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, dir, "outra.md", broken(id))
+	}
+	left := func(t *testing.T, dir, gone, id string) {
+		t.Helper()
+		b, _ := os.ReadFile(filepath.Join(dir, "outra.md"))
+		if _, err := os.Stat(filepath.Join(dir, gone)); err == nil || string(b) != broken(id) {
+			t.Fatalf("a second file (%v), or the first was written: %q", err, b)
+		}
+	}
+	t.Run("its id", func(t *testing.T) {
+		srv, dir, sync := syncEnv(t)
+		good, err := os.ReadFile(filepath.Join(dir, "um.md"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		rename(t, dir, "um.md", "n1")
+		for range 2 {
+			if code, out := sync(); code != 2 || len(srv.ImportedPaths()) != 0 || !strings.Contains(out, "outra.md") {
+				t.Fatalf("exit %d, imported %v\n%s", code, srv.ImportedPaths(), out)
+			}
+			left(t, dir, "um.md", "n1")
+		}
+		writeFile(t, dir, "outra.md", string(good))
+		if code, out := sync(); code != 0 || len(srv.ImportedPaths()) != 0 {
+			t.Fatalf("exit %d, imported %v\n%s", code, srv.ImportedPaths(), out)
+		}
+	})
+	t.Run("an old id", func(t *testing.T) {
+		srv, dir, sync := syncEnv(t)
+		srv.TakenIDs = map[string]string{"meu": "n0op"}
+		writeFile(t, dir, "novo.md", "---\nid: meu\n---\n\ncorpo\n")
+		if code, out := sync(); code != 0 {
+			t.Fatal(out)
+		}
+		rename(t, dir, "novo.md", "meu")
+		if code, out := sync(); code != 2 || len(srv.ImportedPaths()) != 1 {
+			t.Fatalf("exit %d, imported %v\n%s", code, srv.ImportedPaths(), out)
+		}
+		left(t, dir, "novo.md", "meu")
+	})
+	t.Run("hidden", func(t *testing.T) {
+		srv, dir, sync := syncEnv(t)
+		srv.RemoveNote("n1", "hidden", "")
+		if code, out := sync(); code != 0 || !strings.Contains(out, "no access   um.md") {
+			t.Fatalf("exit %d\n%s", code, out)
+		}
+		rename(t, dir, "um.md", "n1")
+		if code, out := sync(); code != 0 || len(srv.ImportedPaths()) != 0 || !strings.Contains(out, "no access   outra.md") {
+			t.Fatalf("exit %d, imported %v\n%s", code, srv.ImportedPaths(), out)
+		}
+	})
+	t.Run("nobody's", func(t *testing.T) { // unknown to the server: a new note, as before
+		srv, dir, sync := syncEnv(t)
+		writeFile(t, dir, "outra.md", broken("nunca"))
+		if _, out := sync(); len(srv.ImportedPaths()) != 1 {
+			t.Fatalf("imported %v\n%s", srv.ImportedPaths(), out)
+		}
+	})
+}
+
+// after410 is syncEnv after the mirror took the clean file of n1, which the
+// server does not show any more, without a word on why. syncer is what this
+// device knows.
+func after410(t *testing.T) (srv *fakeserver.Server, dir string, sync func() (int, string), syncer func() *feed.Syncer) {
+	t.Helper()
+	srv, dir, sync = syncEnv(t)
+	accs, err := account.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	client, err := account.NewClient(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.SetToken(accs.Accounts[0].Token)
+	syncer = func() *feed.Syncer {
+		s, _ := newBookSyncer(client, srv.URL, "v1", dir)
+		return s
+	}
+	mirror := func() {
+		t.Helper()
+		syncer, save := newBookSyncer(client, srv.URL, "v1", dir)
+		if _, err := syncer.CatchUp(context.Background(), client); err != nil {
+			t.Fatal(err)
+		}
+		save(os.Stderr)
+	}
+	mirror()
+	srv.RemoveNote("n1", "hidden", "")
+	srv.FailChanges = 410
+	mirror()
+	if _, err := os.Stat(filepath.Join(dir, "um.md")); err == nil {
+		t.Fatal("setup: the clean file is still there")
+	}
+	return srv, dir, sync, syncer
+}
+
+// An editor that still had the note open wrote it again: it is not sent as a new
+// note, until the server shows the note again.
+func TestVaultSyncANoteWrittenAgainAfterItsFileWasRemoved(t *testing.T) {
+	srv, dir, sync, syncer := after410(t)
+	writeFile(t, dir, "um.md", "---\nid: n1\n---\n\ncorpo, meu\n")
+	for range 2 {
+		if code, out := sync(); code != 0 || len(srv.ImportedPaths()) != 0 || len(srv.Diffs()) != 0 || !strings.Contains(out, "no access   um.md") {
+			t.Fatalf("exit %d, imported %v\n%s", code, srv.ImportedPaths(), out)
+		}
+	}
+	if u := syncer().Cache.Unsynced["n1"]; u.Path != "um.md" {
+		t.Fatalf("the editor will not show it: %+v", u)
+	}
+	srv.AddNote("n1", "um.md", "corpo")
+	if _, out := sync(); len(srv.ImportedPaths()) != 0 || strings.Contains(out, "no access") {
+		t.Fatalf("not back: imported %v\n%s", srv.ImportedPaths(), out)
+	}
+}
+
+// An id made from the title: a new note with the title of one that is hidden now
+// is a new note, by the date in its header. The hidden one stays out.
+func TestVaultSyncANewNoteWithTheIdOfAHiddenOne(t *testing.T) {
+	note := func(created time.Time, body string) string {
+		return "---\nid: n1\ncreated_at: " + created.UTC().Format(time.RFC3339Nano) + "\n---\n\n" + body + "\n"
+	}
+	t.Run("new", func(t *testing.T) {
+		srv, dir, sync, _ := after410(t)
+		srv.TakenIDs = map[string]string{"n1": "n1-2"}
+		writeFile(t, dir, "um.md", note(time.Now(), "outra coisa"))
+		for range 2 {
+			if code, out := sync(); code != 0 || len(srv.ImportedPaths()) != 1 || strings.Contains(out, "no access") {
+				t.Fatalf("exit %d, imported %v\n%s", code, srv.ImportedPaths(), out)
+			}
+		}
+		if n := readBody(t, filepath.Join(dir, "um.md")); n.ID != "n1-2" {
+			t.Fatalf("id %q", n.ID)
+		}
+		// the hidden note comes back in another file: it is not the new one
+		writeFile(t, dir, "antiga.md", note(time.Now().AddDate(-1, 0, 0), "corpo, meu"))
+		if code, out := sync(); code != 0 || len(srv.ImportedPaths()) != 1 || len(srv.Diffs()) != 0 || !strings.Contains(out, "no access   antiga.md") {
+			t.Fatalf("exit %d, imported %v, sent %v\n%s", code, srv.ImportedPaths(), srv.Diffs(), out)
+		}
+	})
+	t.Run("the server gives the same id", func(t *testing.T) { // the old one was deleted
+		srv, dir, sync, syncer := after410(t)
+		writeFile(t, dir, "um.md", note(time.Now(), "outra coisa"))
+		for range 2 {
+			if code, out := sync(); code != 0 || len(srv.ImportedPaths()) != 1 || strings.Contains(out, "no access") || syncer().IsUnsynced("n1") {
+				t.Fatalf("exit %d, imported %v\n%s", code, srv.ImportedPaths(), out)
+			}
+		}
+	})
+	for name, text := range map[string]string{
+		"its text":        note(time.Now(), "corpo"),
+		"a date to come":  note(time.Now().AddDate(1, 0, 0), "corpo, meu"),
+		"an earlier date": note(time.Now().AddDate(-1, 0, 0), "corpo, meu"),
+		"no list of tags": "---\nid: n1\ntags: a\n---\n\ncorpo, meu\n", // lumi reads the time of the file
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv, dir, sync, _ := after410(t)
+			if name == "its text" { // made after the note went away
+				text = note(time.Now(), "corpo")
+			}
+			writeFile(t, dir, "um.md", text)
+			if _, out := sync(); len(srv.ImportedPaths()) != 0 {
+				t.Fatalf("imported\n%s", out)
+			}
+		})
+	}
+}
+
+// An old id counts while its note is known here, also when the server has deleted
+// it: an old copy would bring it back. The next pass of the feed frees the id.
+func TestVaultSyncAnOldIDCountsWhileItsNoteIsKnown(t *testing.T) {
+	srv, dir, sync := syncEnv(t)
+	srv.TakenIDs = map[string]string{"meu": "n0op"}
+	writeFile(t, dir, "novo.md", "---\nid: meu\n---\n\num\n")
+	if code, out := sync(); code != 0 {
+		t.Fatal(out)
+	}
+	srv.TakenIDs["meu"] = "n0dois"
+	if err := os.Remove(filepath.Join(dir, "novo.md")); err != nil {
+		t.Fatal(err)
+	}
+	srv.RemoveNote("n0op", "", "")
+	writeFile(t, dir, "a.md", "---\nid: meu\n---\n\noutra coisa\n")
+	if code, out := sync(); code != 2 || len(srv.ImportedPaths()) != 1 || !strings.Contains(out, "a.md has the same id (meu) as a note whose file is not here") {
+		t.Fatalf("exit %d, imported %v\n%s", code, srv.ImportedPaths(), out)
+	}
+	accs, err := account.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	client, err := account.NewClient(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.SetToken(accs.Accounts[0].Token)
+	syncer, save := newBookSyncer(client, srv.URL, "v1", dir)
+	if _, err := syncer.CatchUp(context.Background(), client); err != nil {
+		t.Fatal(err)
+	}
+	save(os.Stderr)
+	if code, out := sync(); code != 0 || len(srv.ImportedPaths()) != 2 {
+		t.Fatalf("exit %d, imported %v\n%s", code, srv.ImportedPaths(), out)
+	}
+}
+
+// The server has mapa.canvas as the id of a canvas in a folder: a new root file
+// with that name is imported, and neither text goes over the other.
+func TestVaultSyncANewCanvasWithTheNameOfAnID(t *testing.T) {
+	const id, theirs, mine = "mapa.canvas", `{"nodes":[]}`, `{"nodes":[],"meu":1}`
+	for _, known := range []bool{true, false} {
+		srv, dir, sync := syncEnv(t)
+		srv.TakenIDs = map[string]string{id: "c7"} // it gives the new one another
+		srv.AddNote(id, "sub/mapa.canvas", theirs)
+		if known {
+			if code, out := sync(); code != 0 {
+				t.Fatalf("exit %d\n%s", code, out)
+			}
+		}
+		writeFile(t, dir, id, mine)
+		for range 2 {
+			code, out := sync()
+			root, _ := os.ReadFile(filepath.Join(dir, id))
+			in, _ := os.ReadFile(filepath.Join(dir, "sub", id))
+			if code != 0 || len(srv.ImportedPaths()) != 1 || len(srv.Diffs()) != 0 || strings.TrimSpace(string(root)) != mine || strings.TrimSpace(string(in)) != theirs {
+				t.Fatalf("known %v: exit %d, imported %v, root %q, folder %q\n%s", known, code, srv.ImportedPaths(), root, in, out)
+			}
+			if strings.TrimSpace(srv.Text(id)) != theirs || strings.TrimSpace(srv.Text("c7")) != mine {
+				t.Fatalf("known %v: server %q and %q", known, srv.Text(id), srv.Text("c7"))
+			}
+		}
+	}
+}
+
+// A canvas of an older server, whose id is its path, cannot be opened: its file
+// is not sent as a new one meanwhile, and is that canvas once it has another id.
+func TestVaultSyncACanvasTheServerCannotOpenYet(t *testing.T) {
+	const file, text = "sub/mapa.canvas", `{"nodes":[]}`
+	srv, dir, sync := syncEnv(t)
+	srv.AddNote(file, file, text)
+	writeFile(t, dir, file, text)
+	for range 2 {
+		if code, out := sync(); code == 0 || len(srv.ImportedPaths()) != 0 || !strings.Contains(out, "cannot open this canvas yet") {
+			t.Fatalf("exit %d, imported %v\n%s", code, srv.ImportedPaths(), out)
+		}
+	}
+	srv.RekeyNote(file, "c1", "")
+	const next = `{"nodes":[],"edges":[]}`
+	sync()
+	writeFile(t, dir, file, next)
+	if code, out := sync(); code != 0 || len(srv.ImportedPaths()) != 0 || strings.TrimSpace(srv.Text("c1")) != next {
+		t.Fatalf("exit %d, imported %v, server %q\n%s", code, srv.ImportedPaths(), srv.Text("c1"), out)
+	}
+}
+
+// In one gap the canvas got another id and moved, maybe to where this account
+// cannot see it: vault sync alone never sends the file it left as a new one. While
+// the server cannot say, the file waits.
+func TestVaultSyncACanvasRepairedAndMoved(t *testing.T) {
+	const file, text = "sub/mapa.canvas", `{"nodes":[{"id":"a","type":"text","text":"x","x":0,"y":0,"width":9,"height":9}],"edges":[]}`
+	for name, hidden := range map[string]bool{"seen": false, "hidden": true} {
+		t.Run(name, func(t *testing.T) {
+			srv, dir, sync := syncEnv(t)
+			srv.AddNote(file, file, text)
+			writeFile(t, dir, file, text)
+			srv.RekeyNote(file, "c1", "novo/mapa.canvas")
+			if hidden {
+				srv.RemoveNote("c1", "hidden", "")
+			}
+			srv.FailChanges = 500
+			if code, out := sync(); code == 0 || len(srv.ImportedPaths()) != 0 {
+				t.Fatalf("no answer: exit %d, imported %v\n%s", code, srv.ImportedPaths(), out)
+			}
+			srv.FailChanges = 0
+			var dry bytes.Buffer
+			runVaultSyncCmd([]string{"--dry-run", srv.URL + "/work", dir}, &dry, &dry)
+			for range 2 {
+				code, out := sync()
+				if code != 0 || len(srv.ImportedPaths()) != 0 || len(srv.Diffs()) != 0 || strings.Contains(out, "no access") != hidden {
+					t.Fatalf("exit %d, imported %v\n%s", code, srv.ImportedPaths(), out)
+				}
+			}
+			const next = `{"nodes":[],"edges":[]}`
+			writeFile(t, dir, file, next)
+			code, out := sync()
+			if code != 0 || len(srv.ImportedPaths()) != 0 || !hidden && strings.TrimSpace(srv.Text("c1")) != next {
+				t.Fatalf("edited: exit %d, imported %v\n%s", code, srv.ImportedPaths(), out)
+			}
+			// a canvas nobody knows is still a new one
+			writeFile(t, dir, "sub/outro.canvas", next)
+			if code, out := sync(); code != 0 || !slices.Equal(srv.ImportedPaths(), []string{"sub/outro.canvas"}) {
+				t.Fatalf("exit %d, imported %v\n%s", code, srv.ImportedPaths(), out)
+			}
+		})
+	}
+}
+
+// A server that cannot open a canvas in a folder takes its first version only: the
+// first run says so.
+func TestVaultSyncSaysThatOnlyTheFirstVersionOfACanvasGoes(t *testing.T) {
+	srv, dir, sync := syncEnv(t)
+	const file, says = "sub/mapa.canvas", "sub/mapa.canvas: this first version was sent; later edits wait"
+	srv.TakenIDs = map[string]string{"sub-mapa.canvas": file} // an older server's id
+	writeFile(t, dir, file, `{"nodes":[],"edges":[]}`)
+	writeFile(t, dir, "raiz.canvas", `{"nodes":[],"edges":[]}`)
+	if _, out := sync(); len(srv.ImportedPaths()) != 2 || strings.Count(out, "first version") != 1 || !strings.Contains(out, says) {
+		t.Fatalf("imported %v\n%s", srv.ImportedPaths(), out)
+	}
+	writeFile(t, dir, file, `{"nodes":[],"edges":[],"x":1}`)
+	if code, out := sync(); code == 0 || len(srv.ImportedPaths()) != 2 || !strings.Contains(out, file) {
+		t.Fatalf("the edit: exit %d, imported %v\n%s", code, srv.ImportedPaths(), out)
+	}
+}
+
+func syncWith(srv *fakeserver.Server, dir string, args ...string) (int, string) {
+	var out bytes.Buffer
+	code := runVaultSyncCmd(append([]string{srv.URL + "/work", dir}, args...), &out, &out)
+	return code, out.String()
+}
+
+// After a 410 nobody can say that a canvas in a folder is a new one, and not one
+// that got another id and moved: it waits, with what is typed in it, until the
+// person says that it is new. What the server has is still brought.
+func TestVaultSyncACanvasWaitsAfterTheChangesAreGone(t *testing.T) {
+	const file, now, text = "sub/mapa.canvas", "novo/mapa.canvas", `{"nodes":[],"edges":[]}`
+	for _, app := range []bool{false, true} { // the relist was the app's, or there was none
+		srv, dir, sync := syncEnv(t)
+		srv.AddNote(file, file, text)
+		writeFile(t, dir, file, text)
+		srv.RekeyNote(file, "c1", now)
+		srv.FailChanges = 410
+		if app {
+			cl, err := account.NewClient(srv.URL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cl.SetToken("tok")
+			syncer, save := newBookSyncer(cl, srv.URL, "v1", dir)
+			res, err := syncer.CatchUp(context.Background(), cl)
+			if err != nil || !res.Resync || syncer.Cache.Waiting[file] == "" {
+				t.Fatalf("%+v, %v", res, err)
+			}
+			save(os.Stderr)
+			srv.FailChanges = 0 // from its cursor on, all is there
+		}
+		for n := range 3 {
+			writeFile(t, dir, file, fmt.Sprintf(`{"nodes":[],"edges":[],"x":%d}`, n))
+			code, out := sync()
+			if code == 0 || len(srv.ImportedPaths()) != 0 || !strings.Contains(out, "--new-canvas "+file+"\n") {
+				t.Fatalf("exit %d, imported %v\n%s", code, srv.ImportedPaths(), out)
+			}
+			if _, err := os.Stat(filepath.Join(dir, now)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if code, out := syncWith(srv, dir, "--new-canvas", "sub/outro.canvas"); code == 0 || len(srv.ImportedPaths()) != 0 || !strings.Contains(out, "no canvas waits") {
+			t.Fatalf("another file: exit %d\n%s", code, out)
+		}
+		if _, out := syncWith(srv, dir, "--dry-run", "--new-canvas", file); len(srv.ImportedPaths()) != 0 {
+			t.Fatalf("dry run: imported\n%s", out)
+		}
+		for range 2 {
+			if code, out := syncWith(srv, dir, "--new-canvas", file); len(srv.ImportedPaths()) != 1 || srv.ImportedPaths()[0] != file {
+				t.Fatalf("said to be new: exit %d, imported %v\n%s", code, srv.ImportedPaths(), out)
+			}
+		}
+		if code, out := sync(); code != 0 || len(srv.ImportedPaths()) != 1 {
+			t.Fatalf("exit %d, imported %v\n%s", code, srv.ImportedPaths(), out)
+		}
+	}
+}
+
+// A canvas that waits goes on waiting when its file is away during a sync, and
+// under another name.
+func TestVaultSyncACanvasThatWaitsIsMoved(t *testing.T) {
+	const file, text = "sub/mapa.canvas", `{"nodes":[],"edges":[],"x":7}`
+	for name, to := range map[string]string{"away and back": file, "renamed": "sub/outro.canvas", "to another folder": "mais/mapa.canvas", "to the root": "mapa.canvas"} {
+		t.Run(name, func(t *testing.T) {
+			srv, dir, sync := syncEnv(t)
+			writeFile(t, dir, file, `{"nodes":[],"edges":[]}`)
+			srv.AddNote("z", "z.md", "z") // the head is past this device's cursor
+			srv.FailChanges = 410
+			waits := func(at string) {
+				t.Helper()
+				if code, out := sync(); code == 0 || len(srv.ImportedPaths()) != 0 || !strings.Contains(out, "--new-canvas "+at+"\n") {
+					t.Fatalf("%s: exit %d, imported %v\n%s", at, code, srv.ImportedPaths(), out)
+				}
+			}
+			waits(file)
+			srv.FailChanges = 0
+			writeFile(t, dir, file, text) // edited while it waits
+			waits(file)
+			away := filepath.Join(t.TempDir(), "x")
+			if err := os.Rename(filepath.Join(dir, file), away); err != nil {
+				t.Fatal(err)
+			}
+			if name == "away and back" {
+				if code, out := sync(); code != 0 {
+					t.Fatalf("exit %d\n%s", code, out)
+				}
+			}
+			if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, to)), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Rename(away, filepath.Join(dir, to)); err != nil {
+				t.Fatal(err)
+			}
+			syncWith(srv, dir, "--dry-run")
+			waits(to)
+			waits(to)
+			writeFile(t, dir, "mais/copia.canvas", text) // a copy is a file of its own
+			if _, out := sync(); !slices.Equal(srv.ImportedPaths(), []string{"mais/copia.canvas"}) {
+				t.Fatalf("imported %v\n%s", srv.ImportedPaths(), out)
+			}
+			if code, out := syncWith(srv, dir, "--new-canvas", to); code != 0 || len(srv.ImportedPaths()) != 2 {
+				t.Fatalf("exit %d, imported %v\n%s", code, srv.ImportedPaths(), out)
+			}
+		})
+	}
+}
+
+// The name of a file, which may come from somebody else, moves no terminal and
+// makes no line of its own.
+func TestVaultSyncPrintsNoRawNames(t *testing.T) {
+	if os.PathSeparator != '/' {
+		t.Skip("no such names there")
+	}
+	srv, dir, sync := syncEnv(t)
+	bad := "a\x1b[2J\u202e\n  pushed        z.md"
+	writeFile(t, dir, bad, "um")
+	if _, out := sync(); strings.ContainsAny(out, "\x1b\u202e") || strings.Contains(out, "\n  pushed        z.md") || !strings.Contains(out, "a\ufffd[2J") {
+		t.Fatalf("%q", out)
+	}
+	if got := srv.ImportedPaths(); len(got) > 1 {
+		t.Fatal(got)
+	}
+}
+
+// A device that only runs vault sync knows a canvas by its path, as an older
+// server called it. The server gives it another id: the next sync follows it, also
+// when it is hidden by then, and never sends it as a new one.
+func TestVaultSyncAKnownCanvasGetsANewID(t *testing.T) {
+	const file, text = "sub/mapa.canvas", `{"nodes":[],"edges":[]}`
+	for name, c := range map[string]struct{ hidden, edited, unknown, chain bool }{
+		"shown": {}, "edited": {edited: true}, "hidden": {hidden: true}, "hidden and edited": {hidden: true, edited: true},
+		"twice": {chain: true}, "nothing says so": {unknown: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv, dir, sync := syncEnv(t)
+			srv.AddNote(file, file, text)
+			writeFile(t, dir, file, text)
+			syncer, save := newBookSyncer(nil, srv.URL, "v1", dir)
+			syncer.Cache.Notes[file] = feed.NoteEntry{Path: file, Hash: feed.BodyHash(text), Header: true}
+			save(os.Stderr)
+			srv.RekeyNote(file, "c1", "")
+			id := "c1"
+			if c.chain {
+				srv.RekeyNote("c1", "c2", "")
+				id = "c2"
+			}
+			if c.hidden {
+				srv.RemoveNote(id, "hidden", "")
+			}
+			if c.unknown {
+				srv.FailChanges = 410
+				srv.RemoveNote(id, "hidden", "")
+			}
+			want := text
+			if c.edited {
+				want = `{"nodes":[],"edges":[],"x":1}`
+				writeFile(t, dir, file, want)
+			}
+			for range 2 {
+				code, out := sync()
+				if len(srv.ImportedPaths()) != 0 || (code == 0) == c.unknown || strings.Contains(out, "no access") != c.hidden || strings.Contains(out, "invalid_note_id") != c.unknown {
+					t.Fatalf("exit %d, imported %v\n%s", code, srv.ImportedPaths(), out)
+				}
+			}
+			if data, err := os.ReadFile(filepath.Join(dir, file)); err != nil || strings.TrimSpace(string(data)) != want {
+				t.Fatalf("the file: %q, %v", data, err)
+			}
+			syncer, _ = newBookSyncer(nil, srv.URL, "v1", dir)
+			if c.unknown {
+				if !syncer.Known(file) {
+					t.Fatal("forgotten")
+				}
+				if code, out := syncWith(srv, dir, "--new-canvas", file); code != 0 || !slices.Equal(srv.ImportedPaths(), []string{file}) {
+					t.Fatalf("said to be new: exit %d, imported %v\n%s", code, srv.ImportedPaths(), out)
+				}
+				return
+			}
+			if syncer.Known(file) || syncer.IsUnsynced(id) != c.hidden || syncer.Known(id) == c.hidden {
+				t.Fatalf("known %v, hidden %v", syncer.Cache.Notes, syncer.Cache.Unsynced)
+			}
+			if !c.hidden && c.edited != (len(srv.Diffs()) != 0) {
+				t.Fatalf("sent %d times", len(srv.Diffs()))
+			}
+		})
+	}
+}
+
+// The server gives a canvas in a folder an id that is not its path: the file is
+// that canvas from then on, edited or not, and never a new one.
+func TestVaultSyncAnImportedCanvasStaysOne(t *testing.T) {
+	srv, dir, sync := syncEnv(t)
+	const id, file = "sub-mapa.canvas", "sub/mapa.canvas"
+	text := func(n int) string { return fmt.Sprintf("{\"nodes\":[],\"edges\":[],\"x\":%d}", n) }
+	writeFile(t, dir, file, text(0))
+	for n := range 3 {
+		writeFile(t, dir, file, text(n))
+		if code, out := sync(); code != 0 || len(srv.ImportedPaths()) != 1 || strings.TrimSpace(srv.Text(id)) != text(n) {
+			t.Fatalf("edit %d: exit %d, imported %v, server %q\n%s", n, code, srv.ImportedPaths(), srv.Text(id), out)
+		}
+	}
+	forget := func() {
+		syncer, save := newBookSyncer(nil, srv.URL, "v1", dir)
+		if !syncer.Known(id) {
+			t.Fatal("setup: not known")
+		}
+		if err := syncer.Forget(id); err != nil {
+			t.Fatal(err)
+		}
+		syncer.Cache.Aliases = nil
+		save(os.Stderr)
+	}
+	forget() // this device lost what it knew
+	if code, out := sync(); code != 0 || len(srv.ImportedPaths()) != 1 {
+		t.Fatalf("exit %d, imported %v\n%s", code, srv.ImportedPaths(), out)
+	}
+	forget()
+	writeFile(t, dir, file, text(9))
+	for range 2 {
+		if _, out := sync(); len(srv.ImportedPaths()) != 1 || strings.TrimSpace(srv.Text(id)) != text(2) {
+			t.Fatalf("imported %v, server %q\n%s", srv.ImportedPaths(), srv.Text(id), out)
+		}
+	}
+	files, err := os.ReadDir(filepath.Join(dir, "sub"))
+	if err != nil || len(files) != 2 { // the canvas and the copy with the edit
+		t.Fatalf("%v, %v", files, err)
+	}
+}
+
+// The cache is damaged: the file of a note this account no longer sees is never
+// sent as a new one without a word. With the marks still readable it stays
+// hidden; without them the run creates nothing and names the files.
+func TestVaultSyncWithADamagedCache(t *testing.T) {
+	for name, whole := range map[string]bool{"one field": false, "all of it": true} {
+		t.Run(name, func(t *testing.T) {
+			srv, dir, sync := syncEnv(t)
+			srv.RemoveNote("n1", "hidden", "")
+			if _, out := sync(); !strings.Contains(out, "no access") {
+				t.Fatal(out)
+			}
+			caches, err := feed.CacheDir()
+			if err != nil {
+				t.Fatal(err)
+			}
+			files, _ := filepath.Glob(filepath.Join(caches, "*.json"))
+			files = slices.DeleteFunc(files, func(f string) bool { return strings.HasSuffix(f, ".files.json") })
+			if len(files) != 1 {
+				t.Fatalf("setup: caches %v", files)
+			}
+			data, err := os.ReadFile(files[0])
+			if err != nil {
+				t.Fatal(err)
+			}
+			now := string(data[:len(data)/2])
+			if !whole {
+				now = regexp.MustCompile(`"cursor": \d+`).ReplaceAllString(string(data), `"cursor": "x"`)
+			}
+			if now == string(data) {
+				t.Fatal("setup: nothing is damaged")
+			}
+			if err := os.WriteFile(files[0], []byte(now), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			writeFile(t, dir, "nova.md", "nova\n")
+			var dry bytes.Buffer
+			runVaultSyncCmd([]string{"--dry-run", srv.URL + "/work", dir}, &dry, &dry)
+			if got, _ := os.ReadFile(files[0]); string(got) != now {
+				t.Fatalf("the dry run wrote the cache\n%s", dry.String())
+			}
+			code, out := sync()
+			if !whole {
+				if code != 0 || !slices.Equal(srv.ImportedPaths(), []string{"nova.md"}) || strings.Contains(out, "was damaged") {
+					t.Fatalf("exit %d, imported %v\n%s", code, srv.ImportedPaths(), out)
+				}
+				return
+			}
+			if code == 0 || len(srv.ImportedPaths()) != 0 || !strings.Contains(out, "was damaged") || !strings.Contains(out, "um.md") || !strings.Contains(out, "nova.md") {
+				t.Fatalf("exit %d, imported %v\n%s", code, srv.ImportedPaths(), out)
+			}
+			if aside, _ := filepath.Glob(filepath.Join(caches, "*.broken-*.json")); len(aside) != 1 {
+				t.Fatalf("aside %v", aside)
+			}
+			// a scheduled sync has no reader: told is not confirmed
+			if code, out := sync(); code == 0 || len(srv.ImportedPaths()) != 0 || !strings.Contains(out, "--new-notes") || !strings.Contains(out, "nova.md") {
+				t.Fatalf("exit %d, imported %v\n%s", code, srv.ImportedPaths(), out)
+			}
+			if err := os.Remove(filepath.Join(dir, "um.md")); err != nil {
+				t.Fatal(err)
+			}
+			runVaultSyncCmd([]string{"--dry-run", "--new-notes", srv.URL + "/work", dir}, &dry, &dry)
+			if _, out := sync(); len(srv.ImportedPaths()) != 0 {
+				t.Fatalf("a dry run confirmed it\n%s", out)
+			}
+			confirm := func() (int, string) {
+				var out bytes.Buffer
+				code := runVaultSyncCmd([]string{"--new-notes", srv.URL + "/work", dir}, &out, &out)
+				return code, out.String()
+			}
+			if code, out := confirm(); code != 0 || !slices.Equal(srv.ImportedPaths(), []string{"nova.md"}) {
+				t.Fatalf("exit %d, imported %v\n%s", code, srv.ImportedPaths(), out)
+			}
+			writeFile(t, dir, "outra.md", "outra\n") // once is enough
+			if code, out := sync(); code != 0 || !slices.Equal(srv.ImportedPaths(), []string{"nova.md", "outra.md"}) {
+				t.Fatalf("exit %d, imported %v\n%s", code, srv.ImportedPaths(), out)
+			}
+			if code, out := sync(); code != 0 || len(srv.ImportedPaths()) != 2 {
+				t.Fatalf("exit %d, imported %v\n%s", code, srv.ImportedPaths(), out)
+			}
+		})
+	}
+}
+
+// Another program mirrors the folder: this one links nothing to it, and neither
+// sends nor writes a file of it. Not with a row in books.yaml from before, either.
+func TestTheFolderOfAnotherKeeperIsLeftAlone(t *testing.T) {
+	srv, dir, sync := syncEnv(t)
+	srv.RemoteEdit("n1", "do servidor")
+	writeFile(t, dir, "nova.md", "nova\n")
+	writeFile(t, dir, "sub/.lumi/mirror.json", `{"v":1,"keeper":"desktop","since":"2026-12-22T22:40:00Z"}`)
+	was := readFile(t, dir, "um.md")
+	other := filepath.Join(t.TempDir(), "outra")
+	writeFile(t, other, ".lumi/mirror.json", `{"v":1,"keeper":"desktop"}`)
+	for name, run := range map[string]func() (int, string){
+		"sync": sync,
+		"clone": func() (int, string) {
+			var out bytes.Buffer
+			code := runVaultCloneCmd([]string{srv.URL + "/work", other}, &out, &out)
+			return code, out.String()
+		},
+		"books link": func() (int, string) {
+			var out bytes.Buffer
+			code := runBooksLink([]string{other}, &out, &out)
+			return code, out.String()
+		},
+	} {
+		if code, out := run(); code == 0 || !strings.Contains(out, "lumi desktop") {
+			t.Errorf("%s: exit %d\n%s", name, code, out)
+		}
+	}
+	files, _ := os.ReadDir(other)
+	if len(files) != 1 || len(srv.ImportedPaths()) != 0 || readFile(t, dir, "um.md") != was {
+		t.Fatalf("%v, imported %v", files, srv.ImportedPaths())
+	}
+}
+
+// The server went back to a backup: a note made since is not on it, and this file
+// may be the only copy. It stays, it is not taken for one that was hidden, and it
+// goes back only when the person says so.
+func TestVaultSyncARestoredServer(t *testing.T) {
+	srv, dir, sync := syncEnv(t)
+	restore := srv.Backup()
+	writeFile(t, dir, "nova.md", "nova\n")
+	writeFile(t, dir, "sub/minha.md", "minha\n")
+	if code, out := sync(); code != 0 || len(srv.ImportedPaths()) != 2 {
+		t.Fatalf("exit %d, imported %v\n%s", code, srv.ImportedPaths(), out)
+	}
+	restore()
+	writeFile(t, dir, "nova.md", "nova, minha\n") // not sent
+	if err := os.Rename(filepath.Join(dir, "sub", "minha.md"), filepath.Join(dir, "movida.md")); err != nil {
+		t.Fatal(err)
+	}
+	run := func(flags ...string) (int, string) {
+		var out bytes.Buffer
+		code := runVaultSyncCmd(append(flags, srv.URL+"/work", dir), &out, &out)
+		return code, out.String()
+	}
+	for _, flags := range [][]string{{"--dry-run"}, nil, {"--dry-run", "--new-notes"}, nil} {
+		code, out := run(flags...)
+		if len(srv.ImportedPaths()) != 2 || readFile(t, dir, "nova.md") != "nova, minha\n" || readFile(t, dir, "movida.md") != "minha\n" {
+			t.Fatalf("%v: exit %d, imported %v\n%s", flags, code, srv.ImportedPaths(), out)
+		}
+		if len(flags) < 2 && (code == 0 || !strings.Contains(out, "restored backup") || !strings.Contains(out, "nova.md") || !strings.Contains(out, "movida.md") || strings.Contains(out, "no access")) {
+			t.Fatalf("%v: exit %d\n%s", flags, code, out)
+		}
+	}
+	if code, out := run("--new-notes"); code != 0 || srv.Text("nova") != "nova, minha\n" || len(srv.ImportedPaths()) != 4 {
+		t.Fatalf("exit %d, imported %v\n%s", code, srv.ImportedPaths(), out)
+	}
+	if code, out := sync(); code != 0 || len(srv.ImportedPaths()) != 4 {
+		t.Fatalf("exit %d, imported %v\n%s", code, srv.ImportedPaths(), out)
+	}
+}
+
+// Known limit: after a restore, a terminal from before the `restored` list may save
+// the cache in between. The note is then "hidden", and --new-notes refuses its file,
+// and a copy with the same text. A copy without the id and with a change in its text
+// is a new note.
+func TestVaultSyncARestoredServerAfterAnOlderTerminal(t *testing.T) {
+	srv, dir, sync := syncEnv(t)
+	restore := srv.Backup()
+	writeFile(t, dir, "nova.md", "nova\n")
+	if code, out := sync(); code != 0 || len(srv.ImportedPaths()) != 1 {
+		t.Fatalf("exit %d\n%s", code, out)
+	}
+	restore()
+	sync()
+	caches, err := feed.CacheDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var c map[string]any
+	if err := json.Unmarshal([]byte(readFile(t, caches, "v1.json")), &c); err != nil || c["restored"] == nil {
+		t.Fatalf("%v, %v", c, err)
+	}
+	for _, k := range []string{"restored", "missing_restored", "unproven"} {
+		delete(c, k)
+	}
+	data, err := json.Marshal(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(caches, "v1.json"), data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	run := func() string {
+		var out bytes.Buffer
+		runVaultSyncCmd([]string{"--new-notes", srv.URL + "/work", dir}, &out, &out)
+		return out.String()
+	}
+	was := readFile(t, dir, "nova.md")
+	writeFile(t, dir, "copia.md", "nova\n")
+	if out := run(); len(srv.ImportedPaths()) != 1 || readFile(t, dir, "nova.md") != was {
+		t.Fatalf("imported %v\n%s", srv.ImportedPaths(), out)
+	}
+	writeFile(t, dir, "copia.md", "nova de novo\n")
+	if out := run(); len(srv.ImportedPaths()) != 2 || srv.ImportedPaths()[1] != "copia.md" || readFile(t, dir, "nova.md") != was {
+		t.Fatalf("imported %v\n%s", srv.ImportedPaths(), out)
+	}
+}
+
+// Deleted, made again in another folder and synced, and then that folder was
+// restricted: the old `deleted` in the changes says nothing about the note, which
+// this account may not see now. Its text is not sent.
+func TestVaultSyncAnOldTombstoneSaysNothing(t *testing.T) {
+	srv, dir, sync := syncEnv(t)
+	srv.RemoveNote("n1", "deleted", "")
+	srv.AddNote("n1", "sub/um.md", "corpo")
+	if code, out := sync(); code != 0 {
+		t.Fatalf("exit %d\n%s", code, out)
+	}
+	was := readFile(t, dir, "um.md")
+	srv.Hide("n1")
+	for range 2 {
+		if _, out := sync(); !strings.Contains(out, "no access") || len(srv.ImportedPaths()) != 0 || readFile(t, dir, "um.md") != was {
+			t.Fatalf("imported %v\n%s", srv.ImportedPaths(), out)
+		}
+	}
+}
+
+// A folder rule gave the hidden note another id (SPEC-ENTERPRISE §8.7). The same
+// text: the file is that note. Another: the text stays here, in a copy.
+func TestVaultSyncTakesOverTheFileOfAHiddenNote(t *testing.T) {
+	for _, theirs := range []string{"corpo", "outro corpo"} {
+		srv, dir, sync := syncEnv(t)
+		srv.RemoveNote("n1", "hidden", "")
+		if _, out := sync(); !strings.Contains(out, "no access") {
+			t.Fatal(out)
+		}
+		srv.AddNote("n0op", "um.md", theirs)
+		srv.SetFrontmatter("n0op", map[string]any{"id": "n0op", "title": "N1"}) // only the id is another
+		file := filepath.Join(dir, "um.md")
+		before, _ := os.ReadFile(file)
+		var out bytes.Buffer
+		runVaultSyncCmd([]string{"--dry-run", srv.URL + "/work", dir}, &out, &out)
+		if after, _ := os.ReadFile(file); string(after) != string(before) {
+			t.Fatalf("dry run: file\n%s\n%s", after, out.String())
+		}
+		code, said := sync()
+		if n := readBody(t, file); code != 0 || n.ID != "n0op" || n.Content != theirs {
+			t.Fatalf("exit %d, %+v\n%s", code, n, said)
+		}
+		copies, _ := filepath.Glob(filepath.Join(dir, "*"+feed.ConflictSuffix+"*"))
+		if same := theirs == "corpo"; len(copies) == 0 != same || strings.Contains(said, "another note is at this path") == same {
+			t.Fatalf("%q: copies %v\n%s", theirs, copies, said)
+		}
+		writeBody(t, file, theirs+", meu")
+		if code, said := sync(); code != 0 || srv.Text("n0op") != theirs+", meu" || len(srv.ImportedPaths()) != 0 {
+			t.Fatalf("exit %d, server %q\n%s", code, srv.Text("n0op"), said)
+		}
 	}
 }

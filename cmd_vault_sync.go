@@ -21,6 +21,7 @@ import (
 	"github.com/vinizap/lumi/tui-client/domain"
 	"github.com/vinizap/lumi/tui-client/feed"
 	"github.com/vinizap/lumi/tui-client/filesystem"
+	"github.com/vinizap/lumi/tui-client/internal/termsafe"
 )
 
 // syncOpts captures parsed flags + positional args for `lumi vault sync`.
@@ -29,6 +30,12 @@ type syncOpts struct {
 	Slug   string
 	Path   string // optional; defaults to the registered vault path or ./<slug>
 	DryRun bool
+	// NewCanvases are files, relative to the folder, that the person says are new
+	// canvases (feed.ErrCanvasWaits).
+	NewCanvases []string
+	// NewNotes: the person says that the files a sync listed and left here are
+	// new notes (BookCache.MarksLost, BookCache.Restored).
+	NewNotes bool
 }
 
 func syncUsage() string { return i18n.T(i18n.CliUsageSync) }
@@ -59,8 +66,19 @@ func parseSyncArgs(args []string) (syncOpts, error) {
 			opts.Slug = args[i+1]
 			i += 2
 			continue
+		case "--new-canvas":
+			if i+1 >= len(args) || args[i+1] == "" {
+				return opts, errors.New(i18n.T(i18n.CliErrNewCanvasNeedsValue))
+			}
+			opts.NewCanvases = append(opts.NewCanvases, args[i+1])
+			i += 2
+			continue
 		case "--dry-run":
 			opts.DryRun = true
+			i++
+			continue
+		case "--new-notes":
+			opts.NewNotes = true
 			i++
 			continue
 		default:
@@ -115,6 +133,7 @@ func parseSyncArgs(args []string) (syncOpts, error) {
 
 // runVaultSyncCmd implements `lumi vault sync`.
 func runVaultSyncCmd(args []string, stdout, stderr io.Writer) int {
+	stdout, stderr = termsafe.Writer(stdout), termsafe.Writer(stderr) // errors name files too
 	args, accountFlag, aerr := splitAccountFlag(args)
 	if aerr != nil {
 		fmt.Fprintf(stderr, i18n.T(i18n.CliErrorV), aerr)
@@ -175,11 +194,21 @@ func runVaultSyncCmd(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, i18n.T(i18n.CliErrorV), err)
 		return 1
 	}
+	keptBy := (&books.Registry{}).KeptBy
+	if st, err := openBooks(); err == nil {
+		keptBy = st.Registry.KeptBy
+	}
+	if err := keptBy(absTarget); err != nil {
+		fmt.Fprintf(stderr, i18n.T(i18n.CliErrorV), err)
+		return 1
+	}
 	if err := os.MkdirAll(absTarget, 0o755); err != nil {
 		fmt.Fprintf(stderr, i18n.T(i18n.CliErrCreate), absTarget, err)
 		return 1
 	}
 
+	syncer, saveCache := newBookSyncer(client, opts.Server, vault.ID, absTarget)
+	head, headKnown := syncer.ServerHead(ctx) // before the list, which then is not older
 	notes, err := client.ListAllNotes(ctx, vault.ID)
 	if err != nil {
 		fmt.Fprintf(stderr, i18n.T(i18n.CliSyncErrListNotes), err)
@@ -190,14 +219,47 @@ func runVaultSyncCmd(args []string, stdout, stderr io.Writer) int {
 		remoteByID[n.ID] = n
 	}
 
-	syncer, saveCache := newBookSyncer(client, opts.Server, vault.ID, absTarget)
 	if !opts.DryRun { // which changes nothing, not even what this device knows
 		defer saveCache(stderr)
+	}
+	if headKnown && syncer.WentBack(head) {
+		if opts.DryRun {
+			syncer.SaveCache = nil
+		}
+		if err := syncer.MarkRestored(notes); err != nil {
+			fmt.Fprintf(stderr, i18n.T(i18n.CliSyncCacheNotSaved), err)
+			return 1
+		}
 	}
 
 	unreleased := syncer.ResumeListed(notes, opts.DryRun) // hidden before, shown again
 	syncer.RefreshMarks(true)
 	syncer.AdoptHeaderIDs(ctx, true)
+	for _, n := range notes {
+		syncer.AdoptCanvas(n)
+	}
+	stats := syncStats{}
+	for _, n := range notes {
+		if opts.DryRun {
+			break
+		}
+		over, err := syncer.TakeOver(ctx, n)
+		if over.Copy != "" {
+			stats.Conflicts++
+			key := i18n.EntSyncTakenOver
+			if over.Same {
+				key = i18n.EntSyncHeaderKept
+			}
+			fmt.Fprintf(stdout, i18n.T(key), termsafe.Name(n.Path), termsafe.Name(over.Copy))
+		}
+		if err != nil {
+			fmt.Fprintf(stderr, i18n.T(i18n.CliSyncErrPull), termsafe.Name(n.Path), err)
+			stats.PullFailed++
+			if feed.StopsPass(err) {
+				break
+			}
+		}
+	}
 
 	scan, err := scanLocalNotesDetail(absTarget, syncer.FileID)
 	localByID, noID := scan.byID, scan.noID
@@ -206,16 +268,67 @@ func runVaultSyncCmd(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 
-	stats := syncStats{}
 	for _, p := range scan.outside {
-		fmt.Fprintf(stderr, i18n.T(i18n.CliSyncLinkOutside), relTo(absTarget, p), filesystem.ErrOutside)
+		fmt.Fprintf(stderr, i18n.T(i18n.CliSyncLinkOutside), termsafe.Name(relTo(absTarget, p)), filesystem.ErrOutside)
 	}
+	// A canvas in a folder that no one here knows may be one that got another id
+	// and moved: never a new one before the server was asked.
+	var waiting error // of one that nobody can say yet
+	said := map[string]bool{}
+	saidNew := func(p string) bool {
+		for _, c := range opts.NewCanvases {
+			at := c
+			if !filepath.IsAbs(at) {
+				at = filepath.Join(absTarget, filepath.FromSlash(at))
+			}
+			if filesystem.IsCanvas(p) && sameFile(at, p) {
+				said[c] = true
+				return true
+			}
+		}
+		return false
+	}
+	noID = slices.DeleteFunc(noID, func(p string) bool {
+		if !filesystem.IsCanvas(p) || attachments.IsConflictCopy(filepath.ToSlash(p)) {
+			return false
+		}
+		id, how, c, err := syncer.SettleCanvas(ctx, p, opts.DryRun)
+		if errors.Is(err, feed.ErrCanvasWaits) && saidNew(p) {
+			if !opts.DryRun {
+				_ = syncer.NewCanvas(p, "")
+			}
+			return false
+		}
+		switch {
+		case errors.Is(err, feed.ErrCanvasWaits):
+			stats.PushFailed++
+			fmt.Fprintf(stderr, i18n.T(i18n.CliSyncCanvasWaits), termsafe.Name(relTo(absTarget, p)), err, feed.NewCanvasCommand(opts.Server, opts.Slug, absTarget, relTo(absTarget, p)))
+		case err != nil:
+			waiting = err
+			stats.PushFailed++
+			fmt.Fprintf(stderr, i18n.T(i18n.CliSyncErrPush), termsafe.Name(relTo(absTarget, p)), err)
+		case how == feed.SettledUnsynced:
+			stats.Unsynced++
+			fmt.Fprintf(stdout, i18n.T(i18n.EntSyncUnsynced), termsafe.Name(relTo(absTarget, p)))
+		case how == feed.SettledConflict:
+			stats.Conflicts++
+			fmt.Fprintf(stdout, i18n.T(i18n.EntSyncRekeyBoth), termsafe.Name(relTo(absTarget, p)), termsafe.Name(c.Path), termsafe.Name(c.Copy))
+		case how == feed.SettledRekeyed:
+			n, _ := filesystem.ReadNote(p)
+			if n != nil && !opts.DryRun {
+				n.ID, localByID[id] = id, n
+			}
+		default:
+			return false
+		}
+		return true
+	})
 	// Files that say the same id: which one is the note is the person's call.
 	twice := map[string]bool{}
 	sameID := func(id string, paths ...string) {
 		var names []string
 		for _, p := range paths {
-			names = append(names, relTo(absTarget, p))
+			names = append(names, termsafe.Name(relTo(absTarget, p)))
 		}
 		fmt.Fprintf(stderr, i18n.T(i18n.CliSyncSameID), strings.Join(names, ", "), id)
 		stats.PushFailed++
@@ -247,7 +360,12 @@ func runVaultSyncCmd(args []string, stdout, stderr io.Writer) int {
 			continue // removed below, with the one that has the same id
 		}
 		sid := id // the scan went through the aliases
-		if _, ok := remoteByID[sid]; !ok && syncer.Known(sid) && !syncer.IsUnsynced(sid) {
+		settled := false
+	ask:
+		for range 8 { // a new id may have got another one, or be hidden by now
+			if _, ok := remoteByID[sid]; ok || !syncer.Known(sid) || syncer.IsUnsynced(sid) {
+				break
+			}
 			// The list can miss a live note: ask before doing anything to it.
 			err := offline
 			var n *account.RemoteNote
@@ -257,27 +375,49 @@ func runVaultSyncCmd(args []string, stdout, stderr io.Writer) int {
 			if feed.StopsPass(err) {
 				offline = err
 			}
-			if err != nil {
-				fmt.Fprintf(stderr, i18n.T(i18n.CliSyncErrPush), relTo(absTarget, local.Path), err)
+			if errors.Is(err, feed.ErrCanvasWaits) {
+				if saidNew(local.Path) {
+					if !opts.DryRun {
+						err = syncer.NewCanvas(local.Path, sid)
+					}
+					if opts.DryRun || err == nil {
+						break // not listed, so a new one
+					}
+				}
+				fmt.Fprintf(stderr, i18n.T(i18n.CliSyncCanvasWaits), termsafe.Name(relTo(absTarget, local.Path)), err, feed.NewCanvasCommand(opts.Server, opts.Slug, absTarget, relTo(absTarget, local.Path)))
 				stats.PushFailed++
-				delete(localByID, id)
-				continue
+				settled = true
+				break
+			}
+			if err != nil {
+				fmt.Fprintf(stderr, i18n.T(i18n.CliSyncErrPush), termsafe.Name(relTo(absTarget, local.Path)), err)
+				stats.PushFailed++
+				settled = true
+				break
 			}
 			if n != nil {
 				remoteByID[sid] = *n
+				break
 			}
-		}
-		if _, ok := remoteByID[sid]; !ok && !opts.DryRun && syncer.Known(sid) {
+			if opts.DryRun {
+				break
+			}
 			newID, how, c := syncer.SettleMissing(ctx, sid, local.Path)
 			switch how {
 			case feed.SettledRekeyed:
 				sid = newID
 			case feed.SettledConflict:
-				delete(localByID, id)
 				stats.Conflicts++
-				fmt.Fprintf(stdout, i18n.T(i18n.EntSyncRekeyBoth), relTo(absTarget, local.Path), c.Path, c.Copy)
-				continue
+				fmt.Fprintf(stdout, i18n.T(i18n.EntSyncRekeyBoth), termsafe.Name(relTo(absTarget, local.Path)), termsafe.Name(c.Path), termsafe.Name(c.Copy))
+				settled = true
+				break ask
+			default:
+				break ask
 			}
+		}
+		if settled {
+			delete(localByID, id)
+			continue
 		}
 		if sid != id {
 			delete(localByID, id)
@@ -293,25 +433,33 @@ func runVaultSyncCmd(args []string, stdout, stderr io.Writer) int {
 			localByID[sid] = local
 		}
 	}
+	for _, c := range opts.NewCanvases {
+		if !said[c] {
+			stats.PushFailed++
+			fmt.Fprintf(stderr, i18n.T(i18n.CliSyncNoCanvasWaits), termsafe.Name(c))
+		}
+	}
 	ids := sortedKeys(localByID)
 	for _, id := range ids {
 		local := localByID[id]
 		rel := relTo(absTarget, local.Path)
-		if syncer.IsUnsynced(id) {
+		_, listed := remoteByID[id]
+		if syncer.IsUnsynced(id) && (listed || !syncer.IsNewer(id, local)) {
 			// The server no longer shows this note to this account
 			// (SPEC-ENTERPRISE §8.8): never push it, never re-create it.
+			syncer.Found(id, local.Path)
 			stats.Unsynced++
-			fmt.Fprintf(stdout, i18n.T(i18n.EntSyncUnsynced), rel)
+			fmt.Fprintf(stdout, i18n.T(i18n.EntSyncUnsynced), termsafe.Name(rel))
 			continue
 		}
-		if _, ok := remoteByID[id]; !ok {
+		if !listed {
 			fresh = append(fresh, local.Path)
 			continue
 		}
 		if opts.DryRun {
-			if !syncer.IsClean(id, local) {
+			if syncer.Unsent(id, local) {
 				stats.PushPlanned++
-				fmt.Fprintf(stdout, i18n.T(i18n.CliSyncPushPlanned), rel)
+				fmt.Fprintf(stdout, i18n.T(i18n.CliSyncPushPlanned), termsafe.Name(rel))
 			}
 			continue
 		}
@@ -321,33 +469,33 @@ func runVaultSyncCmd(args []string, stdout, stderr io.Writer) int {
 		res, err := syncer.SyncNote(ctx, local.Path)
 		if errors.Is(err, feed.ErrNoteUnsynced) {
 			stats.Unsynced++
-			fmt.Fprintf(stdout, i18n.T(i18n.EntSyncUnsynced), rel)
+			fmt.Fprintf(stdout, i18n.T(i18n.EntSyncUnsynced), termsafe.Name(rel))
 			continue
 		}
 		if err != nil {
-			fmt.Fprintf(stderr, i18n.T(i18n.CliSyncErrPush), rel, err)
+			fmt.Fprintf(stderr, i18n.T(i18n.CliSyncErrPush), termsafe.Name(rel), err)
 			stats.PushFailed++
 			continue
 		}
 		switch res.Outcome {
 		case feed.PushMerged:
 			stats.Pushed++
-			fmt.Fprintf(stdout, i18n.T(i18n.CliSyncPushed), rel)
+			fmt.Fprintf(stdout, i18n.T(i18n.CliSyncPushed), termsafe.Name(rel))
 		case feed.PushPulled:
 			stats.Pulled++
-			fmt.Fprintf(stdout, i18n.T(i18n.CliSyncPulled), rel)
+			fmt.Fprintf(stdout, i18n.T(i18n.CliSyncPulled), termsafe.Name(rel))
 		case feed.PushConflict:
 			stats.Conflicts++
-			fmt.Fprintf(stdout, i18n.T(i18n.CliSyncConflict), rel)
+			fmt.Fprintf(stdout, i18n.T(i18n.CliSyncConflict), termsafe.Name(rel))
 			if res.Lineage {
 				fmt.Fprintf(stderr,
 					i18n.T(i18n.CliSyncConflictEpoch),
-					rel, res.Copies())
+					termsafe.Name(rel), termsafe.Name(res.Copies()))
 				continue
 			}
 			fmt.Fprintf(stderr,
 				i18n.T(i18n.CliSyncConflictBoth),
-				rel, rel, res.Copies())
+				termsafe.Name(rel), termsafe.Name(rel), termsafe.Name(res.Copies()))
 		}
 	}
 
@@ -362,18 +510,25 @@ func runVaultSyncCmd(args []string, stdout, stderr io.Writer) int {
 	for _, e := range syncer.Cache.Notes {
 		synced[filepath.ToSlash(e.Path)] = true
 	}
+	broken := map[string]bool{} // notes a file here still names, unreadable
 	kept := fresh[:0]
+	var left []string // of notes a restored server does not have
 	for _, p := range fresh {
 		rel := relTo(absTarget, p)
 		if attachments.IsConflictCopy(filepath.ToSlash(p)) {
 			continue
+		}
+		if filesystem.IsCanvas(p) && slices.ContainsFunc(notes, func(n account.RemoteNote) bool {
+			return !syncer.Known(n.ID) && assertSafeRelPath(n.Path) == nil && sameFile(p, filepath.Join(absTarget, filepath.Clean(n.Path)))
+		}) {
+			continue // the server has a canvas here that AdoptCanvas refused: told below, not sent as a new one
 		}
 		if hidden[filepath.ToSlash(rel)] {
 			// The file of a note this account no longer sees, whose header
 			// does not say its id any more: not a new note.
 			if n, _ := filesystem.ReadNote(p); n == nil || !filesystem.HasHeaderID(n) {
 				stats.Unsynced++
-				fmt.Fprintf(stdout, i18n.T(i18n.EntSyncUnsynced), rel)
+				fmt.Fprintf(stdout, i18n.T(i18n.EntSyncUnsynced), termsafe.Name(rel))
 				continue
 			}
 		}
@@ -382,12 +537,40 @@ func runVaultSyncCmd(args []string, stdout, stderr io.Writer) int {
 			// which does not make it a new one.
 			if n, _ := filesystem.ReadNote(p); n != nil && n.HadFrontmatter && n.ID != "" && !filesystem.HasHeaderID(n) {
 				stats.PushFailed++
-				fmt.Fprintf(stderr, i18n.T(i18n.CliSyncErrPush), rel, errors.New(i18n.T(i18n.CliFeedUnreadable)))
+				fmt.Fprintf(stderr, i18n.T(i18n.CliSyncErrPush), termsafe.Name(rel), errors.New(i18n.T(i18n.CliFeedUnreadable)))
 				continue
 			}
 		}
 		if n, _ := filesystem.ReadNote(p); n != nil {
+			if id := syncer.LeftBehind(p, n); id != "" {
+				if !opts.NewNotes {
+					left = append(left, rel)
+					continue
+				}
+				if !opts.DryRun {
+					if err := syncer.AsNew(id); err != nil {
+						stats.PushFailed++
+						fmt.Fprintf(stderr, i18n.T(i18n.CliSyncErrPush), termsafe.Name(rel), err)
+						continue
+					}
+				}
+			}
 			listed := func(id string) bool { _, ok := remoteByID[id]; return ok }
+			// The same slip in a file that was moved too: the id its text
+			// still shows says which note it is.
+			switch id := syncer.BrokenID(p, n); {
+			case id == "":
+			case syncer.IsUnsynced(id):
+				broken[id] = true
+				stats.Unsynced++
+				fmt.Fprintf(stdout, i18n.T(i18n.EntSyncUnsynced), termsafe.Name(rel))
+				continue
+			case syncer.Known(id) || listed(id):
+				broken[id] = true
+				stats.PushFailed++
+				fmt.Fprintf(stderr, i18n.T(i18n.CliSyncErrPush), termsafe.Name(rel), errors.New(i18n.T(i18n.CliFeedUnreadable)))
+				continue
+			}
 			hiddenID, hiddenText, err := false, false, offline
 			if err == nil {
 				hiddenID, err = syncer.IsHiddenID(ctx, n, listed, opts.DryRun)
@@ -400,78 +583,124 @@ func runVaultSyncCmd(args []string, stdout, stderr io.Writer) int {
 			}
 			if err != nil {
 				stats.PushFailed++
-				fmt.Fprintf(stderr, i18n.T(i18n.CliSyncErrPush), rel, err)
+				fmt.Fprintf(stderr, i18n.T(i18n.CliSyncErrPush), termsafe.Name(rel), err)
 				continue
 			}
 			if hiddenID {
 				stats.Unsynced++
-				fmt.Fprintf(stdout, i18n.T(i18n.EntSyncUnsynced), rel)
+				fmt.Fprintf(stdout, i18n.T(i18n.EntSyncUnsynced), termsafe.Name(rel))
+				continue
+			}
+			// An old id of a note: maybe that note itself, written back where it
+			// was before it moved to a restricted folder.
+			if id, own := syncer.AliasOf(p, n); id != "" && (listed(id) || syncer.Known(id)) {
+				if own == "" {
+					own = remoteByID[id].Path
+				}
+				stats.PushFailed++
+				if _, err := os.Lstat(filepath.Join(absTarget, filepath.FromSlash(own))); own == "" || err != nil {
+					fmt.Fprintf(stderr, i18n.T(i18n.CliSyncOldIDGone), termsafe.Name(rel), n.ID)
+				} else {
+					fmt.Fprintf(stderr, i18n.T(i18n.CliSyncOldID), termsafe.Name(rel), n.ID, termsafe.Name(own))
+				}
 				continue
 			}
 			if hiddenText {
 				stats.Unsynced++
-				fmt.Fprintf(stderr, i18n.T(i18n.CliSyncErrPush), rel, errors.New(i18n.T(i18n.CliFeedHiddenText)))
+				fmt.Fprintf(stderr, i18n.T(i18n.CliSyncErrPush), termsafe.Name(rel), errors.New(i18n.T(i18n.CliFeedHiddenText)))
 				continue
 			}
 		}
 		kept = append(kept, p)
 	}
 	fresh = kept
+	if len(left) > 0 {
+		fmt.Fprint(stderr, i18n.T(i18n.CliSyncRestored))
+		for _, rel := range left {
+			fmt.Fprintf(stderr, i18n.T(i18n.CliSyncMarksLostFile), termsafe.Name(rel))
+		}
+		stats.CreateRefused += len(left)
+	}
+	if opts.NewNotes {
+		syncer.Cache.MarksLost = false
+	}
+	if syncer.Cache.MarksLost && len(fresh) > 0 {
+		// What this device knew of the notes this account no longer sees may be
+		// gone: any of these may be the file of one. Nobody may be reading this (a
+		// scheduled sync), so they wait until the person says that they are new.
+		fmt.Fprint(stderr, i18n.T(i18n.CliSyncMarksLost))
+		for _, p := range fresh {
+			fmt.Fprintf(stderr, i18n.T(i18n.CliSyncMarksLostFile), termsafe.Name(relTo(absTarget, p)))
+		}
+		stats.CreateRefused += len(fresh)
+		fresh = nil
+	}
+	if headKnown {
+		syncer.Cache.Head = head // before what is made now
+	}
 	createNewNotes(ctx, client, syncer, vault.ID, absTarget, fresh, opts.DryRun, &stats, stdout, stderr)
 
 	// Pull remote notes that aren't on disk locally. Existing files were
 	// handled (merged or pulled) by the pass above.
 	for _, n := range notes {
-		if _, ok := localByID[n.ID]; ok || twice[n.ID] {
+		// broken: a second file would have the same id
+		if _, ok := localByID[n.ID]; ok || twice[n.ID] || broken[n.ID] {
 			continue
 		}
 		if err := unreleased[n.ID]; err != nil {
 			var file *feed.UnreadableError
 			if errors.As(err, &file) {
-				fmt.Fprintf(stderr, i18n.T(i18n.CliSyncErrPush), file.Path, err)
+				fmt.Fprintf(stderr, i18n.T(i18n.CliSyncErrPush), termsafe.Name(file.Path), err)
 			}
 			stats.PullFailed++
 			continue
 		}
 		if err := assertSafeRelPath(n.Path); err != nil {
-			fmt.Fprintf(stderr, i18n.T(i18n.CliSyncRefusePull), n.Path, n.ID, err)
+			fmt.Fprintf(stderr, i18n.T(i18n.CliSyncRefusePull), termsafe.Name(n.Path), n.ID, err)
+			stats.PullFailed++
+			continue
+		}
+		if waiting != nil && filesystem.IsCanvas(n.Path) && !syncer.Known(n.ID) {
+			// It may be the one that waits, moved: with a second file here, the
+			// first would be sent as a new canvas next time.
+			fmt.Fprintf(stderr, i18n.T(i18n.CliSyncErrPull), termsafe.Name(n.Path), waiting)
 			stats.PullFailed++
 			continue
 		}
 		dest := filepath.Join(absTarget, filepath.Clean(n.Path))
 		if !filesystem.Inside(absTarget, dest) {
-			fmt.Fprintf(stderr, i18n.T(i18n.CliSyncRefusePull), n.Path, n.ID, filesystem.ErrOutside)
+			fmt.Fprintf(stderr, i18n.T(i18n.CliSyncRefusePull), termsafe.Name(n.Path), n.ID, filesystem.ErrOutside)
 			stats.PullFailed++
 			continue
 		}
 		if opts.DryRun {
 			stats.PullPlanned++
-			fmt.Fprintf(stdout, i18n.T(i18n.CliSyncPullPlanned), relTo(absTarget, dest))
+			fmt.Fprintf(stdout, i18n.T(i18n.CliSyncPullPlanned), termsafe.Name(relTo(absTarget, dest)))
 			continue
 		}
 		if _, err := os.Stat(dest); err == nil {
 			// An unrelated local file sits at the path: never clobber.
-			if taken := syncer.TakenError(dest); taken.NoAccess {
-				fmt.Fprintf(stderr, i18n.T(i18n.CliSyncErrPull), n.Path, taken)
+			if taken := syncer.TakenBy(n, dest); taken.NoAccess || taken.NotYet {
+				fmt.Fprintf(stderr, i18n.T(i18n.CliSyncErrPull), termsafe.Name(n.Path), taken)
 			} else {
-				fmt.Fprintf(stderr, i18n.T(i18n.CliSyncPullExists), n.Path)
+				fmt.Fprintf(stderr, i18n.T(i18n.CliSyncPullExists), termsafe.Name(n.Path))
 			}
 			stats.PullFailed++
 			continue
 		}
 		snap, err := client.GetNoteSnapshot(ctx, vault.ID, n.ID)
 		if err != nil {
-			fmt.Fprintf(stderr, i18n.T(i18n.CliSyncErrPull), n.Path, err)
+			fmt.Fprintf(stderr, i18n.T(i18n.CliSyncErrPull), termsafe.Name(n.Path), err)
 			stats.PullFailed++
 			continue
 		}
 		if !filesystem.Inside(absTarget, dest) { // the server took its time
-			fmt.Fprintf(stderr, i18n.T(i18n.CliSyncRefusePull), n.Path, n.ID, filesystem.ErrOutside)
+			fmt.Fprintf(stderr, i18n.T(i18n.CliSyncRefusePull), termsafe.Name(n.Path), n.ID, filesystem.ErrOutside)
 			stats.PullFailed++
 			continue
 		}
 		if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
-			fmt.Fprintf(stderr, i18n.T(i18n.CliSyncErrMkdir), filepath.Dir(dest), err)
+			fmt.Fprintf(stderr, i18n.T(i18n.CliSyncErrMkdir), termsafe.Name(filepath.Dir(dest)), err)
 			stats.PullFailed++
 			continue
 		}
@@ -488,22 +717,26 @@ func runVaultSyncCmd(args []string, stdout, stderr io.Writer) int {
 				fm, err = filesystem.WithRow(c.Frontmatter, n.ID, n.Title, n.CreatedAt, n.UpdatedAt)
 			}
 			if err != nil {
-				fmt.Fprintf(stderr, i18n.T(i18n.CliSyncErrPull), n.Path, err)
+				fmt.Fprintf(stderr, i18n.T(i18n.CliSyncErrPull), termsafe.Name(n.Path), err)
 				stats.PullFailed++
 				continue
 			}
 			data = filesystem.MarkdownBytes(fm, snap.Text)
 		}
 		if _, err := filesystem.WriteIfChanged(dest, data); err != nil {
-			fmt.Fprintf(stderr, i18n.T(i18n.CliSyncErrWrite), dest, err)
+			fmt.Fprintf(stderr, i18n.T(i18n.CliSyncErrWrite), termsafe.Name(dest), err)
 			stats.PullFailed++
 			continue
 		}
 		if err := syncer.Record(n.ID, dest, snap); err != nil {
-			fmt.Fprintf(stderr, i18n.T(i18n.CliSyncBaseNotSaved), n.Path, err)
+			fmt.Fprintf(stderr, i18n.T(i18n.CliSyncBaseNotSaved), termsafe.Name(n.Path), err)
 		}
 		stats.Pulled++
-		fmt.Fprintf(stdout, i18n.T(i18n.CliSyncPulled), relTo(absTarget, dest))
+		fmt.Fprintf(stdout, i18n.T(i18n.CliSyncPulled), termsafe.Name(relTo(absTarget, dest)))
+	}
+
+	if headKnown {
+		syncer.Synced(notes, head)
 	}
 
 	// Attachments (SPEC.md "Files"): download, upload, skip by sha256.
@@ -513,11 +746,11 @@ func runVaultSyncCmd(args []string, stdout, stderr io.Writer) int {
 		Upload: true, DryRun: opts.DryRun, Base: fileBase.Files,
 		Line: func(action, rel string) {
 			if action != "" {
-				fmt.Fprintf(stdout, "  %-29s %s\n", "file "+action, rel)
+				fmt.Fprintf(stdout, "  %-29s %s\n", "file "+action, termsafe.Name(rel))
 			}
 		},
 		Warn: func(rel string, err error) {
-			fmt.Fprintf(stderr, i18n.T(i18n.CliSyncErrFile), rel, err)
+			fmt.Fprintf(stderr, i18n.T(i18n.CliSyncErrFile), termsafe.Name(rel), err)
 		},
 	})
 	if ferr != nil {
@@ -532,7 +765,7 @@ func runVaultSyncCmd(args []string, stdout, stderr io.Writer) int {
 	stats.Files = fstats
 
 	fmt.Fprint(stdout, stats.Summary(opts.DryRun))
-	if stats.PushFailed+stats.PullFailed+stats.Files.Failed > 0 {
+	if stats.PushFailed+stats.PullFailed+stats.CreateRefused+stats.Files.Failed > 0 {
 		return 2
 	}
 	return 0
@@ -752,6 +985,14 @@ func (s syncStats) summary(dry bool) string {
 	return out
 }
 
+// importRefusal says why the server did not take a file.
+func importRefusal(r account.ImportResult) string {
+	if r.Error == "id_retired" {
+		return i18n.T(i18n.CliSyncRetired)
+	}
+	return r.Status + " " + r.Error
+}
+
 // createNewNotes sends the local notes the server does not know through
 // the batch import (on_conflict=keep_both, idempotent per key) and records
 // a sync base for each one that landed at its own path. Dry runs only list
@@ -764,7 +1005,7 @@ func createNewNotes(ctx context.Context, client *account.Client, syncer *feed.Sy
 		info, err := os.Lstat(p)
 		link := err == nil && info.Mode()&os.ModeSymlink != 0
 		if link {
-			fmt.Fprintf(stderr, i18n.T(i18n.CliSyncLinkNew), relTo(root, p))
+			fmt.Fprintf(stderr, i18n.T(i18n.CliSyncLinkNew), termsafe.Name(relTo(root, p)))
 		}
 		return link || !filesystem.Inside(root, p)
 	})
@@ -775,7 +1016,7 @@ func createNewNotes(ctx context.Context, client *account.Client, syncer *feed.Sy
 	if dry {
 		for _, p := range paths {
 			stats.CreatePlanned++
-			fmt.Fprintf(stdout, i18n.T(i18n.SyncCreatePlan), relTo(root, p))
+			fmt.Fprintf(stdout, i18n.T(i18n.SyncCreatePlan), termsafe.Name(relTo(root, p)))
 		}
 		return
 	}
@@ -784,7 +1025,7 @@ func createNewNotes(ctx context.Context, client *account.Client, syncer *feed.Sy
 	for _, p := range paths {
 		data, err := os.ReadFile(p)
 		if err != nil {
-			fmt.Fprintf(stderr, i18n.T(i18n.CliSyncErrPush), relTo(root, p), err)
+			fmt.Fprintf(stderr, i18n.T(i18n.CliSyncErrPush), termsafe.Name(relTo(root, p)), err)
 			stats.PushFailed++
 			continue
 		}
@@ -798,6 +1039,7 @@ func createNewNotes(ctx context.Context, client *account.Client, syncer *feed.Sy
 	fmt.Fprintf(stdout, i18n.T(i18n.SyncCreating), len(items))
 	err := booklink.SendBatches(ctx, client, vaultID, booklink.NewULID(), "keep_both", false, items, linkSleep,
 		func(_ []booklink.Item, resp *account.ImportResponse) error {
+			syncer.Cache.Head = max(syncer.Cache.Head, resp.VaultHead)
 			for _, r := range resp.Results {
 				abs := byKey[r.Key]
 				rel := r.Path
@@ -805,10 +1047,10 @@ func createNewNotes(ctx context.Context, client *account.Client, syncer *feed.Sy
 				case "created", "exists", "updated":
 					if r.Status == "created" {
 						stats.Created++
-						fmt.Fprintf(stdout, i18n.T(i18n.SyncCreated), rel)
+						fmt.Fprintf(stdout, i18n.T(i18n.SyncCreated), termsafe.Name(rel))
 					} else {
 						stats.CreatedExisting++
-						fmt.Fprintf(stdout, i18n.T(i18n.SyncCreatedLine), rel)
+						fmt.Fprintf(stdout, i18n.T(i18n.SyncCreatedLine), termsafe.Name(rel))
 					}
 					if abs == "" || filepath.ToSlash(relTo(root, abs)) != r.Path {
 						continue // a keep_both copy: the local file is not that note
@@ -819,13 +1061,19 @@ func createNewNotes(ctx context.Context, client *account.Client, syncer *feed.Sy
 						if filesystem.HasHeaderID(local) {
 							syncer.TakeID(abs, local.ID, r.NoteID)
 						}
+						syncer.Resume(r.NoteID) // a new note may get the id of a hidden one
 						if err := syncer.Record(r.NoteID, abs, snap); err != nil {
-							fmt.Fprintf(stderr, i18n.T(i18n.CliSyncBaseNotSaved), r.Path, err)
+							fmt.Fprintf(stderr, i18n.T(i18n.CliSyncBaseNotSaved), termsafe.Name(r.Path), err)
 						}
+					}
+					var ae *account.APIError
+					if errors.As(err, &ae) && ae.Status == 400 && ae.Code == "invalid_note_id" && strings.Contains(r.NoteID, "/") {
+						// this server gives a canvas in a folder an id it cannot open
+						fmt.Fprintf(stderr, i18n.T(i18n.CliSyncCanvasFirst), termsafe.Name(rel))
 					}
 				default:
 					stats.CreateRefused++
-					fmt.Fprintf(stderr, i18n.T(i18n.CliSyncErrPush), r.Path, r.Status+" "+r.Error)
+					fmt.Fprintf(stderr, i18n.T(i18n.CliSyncErrPush), termsafe.Name(r.Path), importRefusal(r))
 				}
 			}
 			return nil

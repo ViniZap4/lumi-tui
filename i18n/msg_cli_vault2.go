@@ -19,6 +19,12 @@ const (
 	CliSyncLinkOutside       Key = "cli.sync.link_outside"
 	CliSyncLinkNew           Key = "cli.sync.link_new"
 	CliSyncSameID            Key = "cli.sync.same_id"
+	CliSyncOldID             Key = "cli.sync.old_id"
+	CliSyncOldIDGone         Key = "cli.sync.old_id_gone"
+	CliSyncRetired           Key = "cli.sync.retired"
+	CliSyncRestored          Key = "cli.sync.restored"
+	CliSyncMarksLost         Key = "cli.sync.marks_lost"
+	CliSyncMarksLostFile     Key = "cli.sync.marks_lost_file"
 	CliSyncErrPull           Key = "cli.sync.err_pull"
 	CliSyncErrMkdir          Key = "cli.sync.err_mkdir"
 	CliSyncErrWrite          Key = "cli.sync.err_write"
@@ -84,6 +90,11 @@ const (
 	CliCardPromoteNone       Key = "cli.card.promote_none"
 	CliCardPromoted          Key = "cli.card.promoted"
 	CliCardWillPromote       Key = "cli.card.will_promote"
+
+	CliSyncCanvasWaits        Key = "cli.sync.canvas_waits"
+	CliSyncCanvasFirst        Key = "cli.sync.canvas_first"
+	CliSyncNoCanvasWaits      Key = "cli.sync.no_canvas_waits"
+	CliErrNewCanvasNeedsValue Key = "cli.err.new_canvas_needs_value"
 )
 
 func init() {
@@ -128,6 +139,18 @@ func init() {
 		CliSyncLinkNew:     {"  ignorado  %s (é um link; não vira nota nova no servidor)\n", "  skipped   %s (a link; it does not become a new note on the server)\n"},
 		CliSyncSameID: {"Erro: %s têm o mesmo id (%s); nenhum foi sincronizado. Mude o id de um deles e sincronize de novo.\n",
 			"Error: %s have the same id (%s); none was synced. Change the id of one and sync again.\n"},
+		CliSyncOldID: {"Erro: %s tem o mesmo id (%s) de %s; não foi enviado. Cole o que é novo no outro arquivo ou, se for outra nota, mude o id e sincronize de novo.\n",
+			"Error: %s has the same id (%s) as %s; it was not sent. Paste what is new into the other file or, if it is another note, change its id and sync again.\n"},
+		CliSyncOldIDGone: {"Erro: %s tem o mesmo id (%s) de uma nota cujo arquivo não está aqui; não foi enviado. Se for outra nota, mude o id e sincronize de novo.\n",
+			"Error: %s has the same id (%s) as a note whose file is not here; it was not sent. If it is another note, change its id and sync again.\n"},
+		CliSyncMarksLost: {"O registro do que este aparelho sincronizou estava danificado. Nenhuma nota nova foi criada agora: um arquivo daqui pode ser de uma nota que você não acessa mais. Confira os arquivos listados e tire daqui os que não quer enviar. Depois sincronize com --new-notes: os que ainda estiverem aqui serão enviados como notas novas.\n",
+			"The record of what this device had synced was damaged. No new note was created this time: a file here may be of a note you can no longer open. Check the files listed and move away the ones you do not want to send. Then sync with --new-notes: the ones that are still here are sent as new notes.\n"},
+		CliSyncRestored: {"O servidor voltou a um estado mais antigo (um backup restaurado) e não tem mais as notas destes arquivos. Eles ficam aqui e não foram enviados. Tire daqui os que não quer enviar e sincronize com --new-notes para enviar os outros como notas novas.\n",
+			"The server went back to an older state (a restored backup) and no longer has the notes of these files. They stay here and were not sent. Move away the ones you do not want to send and sync with --new-notes to send the others as new notes.\n"},
+		CliSyncMarksLostFile: {"  não criada  %s\n",
+			"  not created %s\n"},
+		CliSyncRetired: {"cópia antiga de uma nota que mudou de lugar; o arquivo fica aqui. Duplique-o para mantê-lo como uma nota própria",
+			"an old copy of a note that has moved; the file stays here. Duplicate it to keep it as a note of its own"},
 		CliSyncPullExists: {`Erro: receber %s: já existe outro arquivo local ali
 `, `Error: pull %s: a different local file already exists there
 `},
@@ -304,5 +327,12 @@ func init() {
 		CliErrEmptyPath: {"caminho vazio", "empty path"},
 		CliErrAbsPath:   {"caminho absoluto %q recusado", "absolute path %q rejected"},
 		CliErrTraversal: {"caminho com .. %q recusado", "traversal path %q rejected"},
+
+		CliSyncCanvasWaits: {"  espera      %s: %v. Se é um canvas novo, envie com o comando abaixo: todas as pessoas com acesso a essa pasta vão ver. Se não é, apague o arquivo ou tire-o do livro.\n              %s\n",
+			"  waiting     %s: %v. If it is a new canvas, send it with the command below: everybody with access to that folder will see it. If it is not, delete the file or move it out of the book.\n              %s\n"},
+		CliSyncCanvasFirst: {"  aviso       %s: esta primeira versão foi enviada; as próximas edições esperam uma atualização do servidor, que ainda não abre um canvas numa pasta\n",
+			"  note        %s: this first version was sent; later edits wait for an update of the server, which cannot open a canvas in a folder yet\n"},
+		CliSyncNoCanvasWaits:      {"--new-canvas: nenhum canvas espera em %s\n", "--new-canvas: no canvas waits at %s\n"},
+		CliErrNewCanvasNeedsValue: {"--new-canvas precisa do arquivo do canvas", "--new-canvas needs the file of the canvas"},
 	})
 }

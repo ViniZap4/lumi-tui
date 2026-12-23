@@ -459,6 +459,43 @@ func (e *Engine) Replace(text string) (dropped bool) {
 	return dropped
 }
 
+// maxRebase is how many bytes of history Rebase goes through: it runs between
+// two keys.
+const maxRebase = 4 << 20
+
+// Rebase is Replace that keeps the history, for a text that has the one now in
+// the buffer in it: merge brings what changed from base to theirs into ours,
+// here into every step, so a step back takes away only what the person did. The
+// first step where that is not clean goes, with all behind it. kept is how many
+// steps back are left; dropped says whether any, back or forth, went.
+func (e *Engine) Rebase(text string, merge func(base, ours, theirs string) (string, bool)) (kept int, dropped bool) {
+	was, left := e.Text(), maxRebase
+	undo, lostUndo := rebase(e.undo, was, text, merge, &left)
+	redo, lostRedo := rebase(e.redo, was, text, merge, &left)
+	e.Replace(text)
+	e.undo, e.redo = append(undo, e.undo...), redo // Replace's own step last
+	return len(undo), lostUndo || lostRedo
+}
+
+func rebase(steps []snapshot, was, text string, merge func(base, ours, theirs string) (string, bool), left *int) (out []snapshot, dropped bool) {
+	out = make([]snapshot, len(steps))
+	for i := len(steps) - 1; i >= 0; i-- {
+		old := joinLines(steps[i].lines)
+		*left -= len(old) + 1
+		if *left < 0 {
+			return slices.Clone(out[i+1:]), true
+		}
+		next, ok := merge(was, old, text)
+		if !ok {
+			return slices.Clone(out[i+1:]), true
+		}
+		lines := splitLines(next)
+		at, _ := follow(steps[i].lines, lines)(steps[i].cur)
+		out[i] = snapshot{lines: lines, cur: clampPos(lines, at)}
+	}
+	return out, false
+}
+
 // SetCursor moves the cursor (clamped).
 func (e *Engine) SetCursor(p Pos) {
 	e.cur = p

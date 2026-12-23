@@ -31,15 +31,3 @@ func TaskGlyph(icon string, ascii bool) string {
 	}
 	return "•"
 }
-
-// TaskGlyphs lists every glyph TaskGlyph can return (reader task mapping).
-func TaskGlyphs() []string {
-	out := []string{"•", "[·]"}
-	for _, g := range taskGlyphs {
-		out = append(out, g)
-	}
-	for _, g := range taskGlyphsASCII {
-		out = append(out, g)
-	}
-	return out
-}

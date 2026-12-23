@@ -3,6 +3,8 @@ package account
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -250,5 +252,143 @@ func TestCanSaveEndsTheSessionsItDrops(t *testing.T) {
 		if time.Now().After(end) {
 			t.Fatal("the dropped session was not ended")
 		}
+	}
+}
+
+// signed_out_at came from a clock an hour ahead. The person signs in again: the
+// new session stays, at this Load and at the next.
+func TestASignInAfterASignOutInTheFuture(t *testing.T) {
+	for name, signIn := range map[string]func(f *File){
+		"upsert": func(f *File) {
+			f.Upsert(Account{Server: "https://a.example", Username: "alice", Token: "tok-new"})
+		},
+		"token on the row": func(f *File) { f.Find("https://a.example", "alice").Token = "tok-new" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			reg := filepath.Join(t.TempDir(), "accounts.yaml")
+			out := time.Now().Add(time.Hour)
+			row := Account{Server: "https://a.example", Username: "alice", SignedOutAt: out}
+			if err := os.WriteFile(reg, EncodeRegistry([]Account{row}), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			f, err := LoadFrom(reg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			signIn(f)
+			if err := f.Save(); err != nil {
+				t.Fatal(err)
+			}
+			for range 2 {
+				got, err := LoadFrom(reg)
+				if err != nil {
+					t.Fatal(err)
+				}
+				a := got.Find("https://a.example", "alice")
+				if a == nil || a.Token != "tok-new" || len(got.Dropped) != 0 {
+					t.Fatalf("%+v, dropped %+v", a, got.Dropped)
+				}
+				if !a.SignedOutAt.Equal(utcSeconds(out)) {
+					t.Fatalf("signed out at %v", a.SignedOutAt)
+				}
+			}
+		})
+	}
+}
+
+// A server that does not answer does not keep the sessions of another from
+// being ended, and whoever waits goes on after the limit.
+func TestEachServerHasItsOwnTimeToEndSessions(t *testing.T) {
+	release := make(chan struct{})
+	slow := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-release }))
+	srv, ts := newFakeLinkServer()
+	t.Cleanup(func() {
+		close(release)
+		WaitEnded(5 * time.Second)
+		slow.Close()
+		ts.Close()
+	})
+	srv.tokens["tok-b"] = "bob"
+	reg := filepath.Join(t.TempDir(), "accounts.yaml")
+	f := &File{}
+	f.Upsert(Account{Server: slow.URL, Username: "alice", Token: "tok-a"})
+	f.Upsert(Account{Server: ts.URL, Username: "bob", Token: "tok-b"})
+	if err := f.SaveTo(reg); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(reg, EncodeRegistry(nil), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := load(reg); err != nil {
+		t.Fatal(err)
+	}
+	for end := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		srv.mu.Lock()
+		n := len(srv.revoked)
+		srv.mu.Unlock()
+		if n == 1 {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatal("the other server was not asked")
+		}
+	}
+	start := time.Now()
+	WaitEnded(20 * time.Millisecond)
+	if d := time.Since(start); d < 20*time.Millisecond || d > 3*time.Second {
+		t.Fatalf("waited %v", d)
+	}
+}
+
+// The clock that noted the last sign-out was an hour ahead: a sign-out from the
+// new session still ends it for every program that has it.
+func TestASignOutAfterAStampInTheFuture(t *testing.T) {
+	const server = "https://a.example"
+	reg := filepath.Join(t.TempDir(), "accounts.yaml")
+	ahead := time.Now().Add(time.Hour)
+	if err := os.WriteFile(reg, EncodeRegistry([]Account{{Server: server, Username: "alice", SignedOutAt: ahead}}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f, err := LoadFrom(reg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Upsert(Account{Server: server, Username: "alice", Token: "tok-new"})
+	if err := f.Save(); err != nil {
+		t.Fatal(err)
+	}
+	kept, err := os.ReadFile(tokensPathFor(reg)) // what another program still has
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f, err = LoadFrom(reg); err != nil || f.Find(server, "alice").Token != "tok-new" {
+		t.Fatalf("not signed in: %v", err)
+	}
+	f.SignOutMac(server, "alice", time.Now())
+	if err := f.Save(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(tokensPathFor(reg), kept, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := LoadFrom(reg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := got.Find(server, "alice")
+	if a == nil || a.Token != "" || len(got.Dropped) != 1 || got.Dropped[0].Token != "tok-new" || !a.SignedOutAt.After(utcSeconds(ahead)) {
+		t.Fatalf("%+v, dropped %+v", a, got.Dropped)
+	}
+}
+
+// The clock was ahead at the sign-in and is right now: the sign-out counts all
+// the same.
+func TestASignOutAfterASignInInTheFuture(t *testing.T) {
+	const server = "https://a.example"
+	in := time.Now().Add(time.Hour)
+	f := &File{Accounts: []Account{{Server: server, Username: "alice", Token: "tok", SignedInAt: in}}}
+	f.SignOutMac(server, "alice", time.Now())
+	if a := f.Find(server, "alice"); a == nil || a.SignedOutAt.Before(utcSeconds(in)) {
+		t.Fatalf("%+v", a)
 	}
 }

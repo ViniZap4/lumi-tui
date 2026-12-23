@@ -142,6 +142,12 @@ func runVaultLinkCmd(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, i18n.T(i18n.CliErrNotDir), abs)
 		return 1
 	}
+	if st, err := openBooks(); err == nil {
+		if err := st.Registry.KeptBy(abs); err != nil {
+			fmt.Fprintf(stderr, i18n.T(i18n.CliErrorV), err)
+			return 1
+		}
+	}
 
 	// Optional cross-check: when --server is given, prefer it to also
 	// be a server the user has signed in to. This catches typos like

@@ -286,7 +286,7 @@ var asciiProseGlyphs = proseGlyphs{
 	quote:   "|", callout: "|",
 	hr: "-", h1: "=", h2: "-",
 	tblV: "|", tblH: "-", tblX: "+",
-	taskOpen: "☐", taskDone: "☑", // task lines are found by these (reader.go mapTasks)
+	taskOpen: "☐", taskDone: "☑",
 	foldOpen: "v", foldClosed: ">",
 	codeBar: "|", codeCont: ">", ellipse: "...", codeContBar: ":",
 	img: "#",

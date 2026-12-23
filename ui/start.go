@@ -13,6 +13,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/vinizap/lumi/tui-client/books"
 	"github.com/vinizap/lumi/tui-client/filesystem"
+	"github.com/vinizap/lumi/tui-client/internal/termsafe"
 	"github.com/vinizap/lumi/tui-client/recents"
 	"github.com/vinizap/lumi/tui-client/transclude"
 )
@@ -656,9 +657,9 @@ func (m Model) startRecents() []recents.Entry {
 // recentTitle is a recent note's title (its file name without one).
 func recentTitle(e recents.Entry) string {
 	if e.Title != "" {
-		return e.Title
+		return termsafe.Name(e.Title)
 	}
-	return strings.TrimSuffix(e.Path[strings.LastIndex(e.Path, "/")+1:], ".md")
+	return termsafe.Name(strings.TrimSuffix(e.Path[strings.LastIndex(e.Path, "/")+1:], ".md"))
 }
 
 // startCounts is how many rows each section has (Ações hide while a

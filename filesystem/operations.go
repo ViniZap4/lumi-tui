@@ -199,6 +199,36 @@ func KeepConflict(n *domain.Note, suffix string, now time.Time) (string, error) 
 	return dest, nil
 }
 
+// KeptCopy is the conflict copy of n that is already there, with the text and the
+// header KeepConflict would give it but for the title; "" when there is none. A
+// save that fails after its copy was made would add one at every try.
+func KeptCopy(n *domain.Note) string {
+	stem := strings.TrimSuffix(filepath.Base(n.Path), filepath.Ext(n.Path)) + ConflictSuffix
+	ext := ".md"
+	if IsCanvas(n.Path) {
+		ext = ".canvas"
+	}
+	entries, _ := os.ReadDir(filepath.Dir(n.Path))
+	for _, e := range entries {
+		if !e.Type().IsRegular() || !strings.HasPrefix(e.Name(), stem) || filepath.Ext(e.Name()) != ext {
+			continue
+		}
+		p := filepath.Join(filepath.Dir(n.Path), e.Name())
+		c, _ := ReadNote(p)
+		if c != nil && c.HadFrontmatter == n.HadFrontmatter && c.Content == n.Content && untitled(c.Head) == untitled(n.Head) {
+			return p
+		}
+	}
+	return ""
+}
+
+func untitled(head string) string {
+	if head == "" {
+		return ""
+	}
+	return copyHead(head, "", "")
+}
+
 // MoveFolder moves a directory tree to a new parent. Refuses
 // circular moves (folder into itself or a subfolder).
 func MoveFolder(oldPath, destDir string) error {

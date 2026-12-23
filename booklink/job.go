@@ -161,6 +161,20 @@ func (j *Job) Unfinished() bool {
 	return false
 }
 
+// CopiesSent counts the conflict copies in root that this job sent: an older
+// lumi listed them like any note.
+func (j *Job) CopiesSent(root string) (n int) {
+	for _, e := range j.Files {
+		if (e.State != StateSent && e.State != StateExists) || !attachments.IsConflictCopy(e.Path) {
+			continue
+		}
+		if fi, err := os.Lstat(filepath.Join(root, filepath.FromSlash(e.Path))); err == nil && fi.Mode().IsRegular() {
+			n++
+		}
+	}
+	return n
+}
+
 // Refresh merges a fresh scan into a job being resumed (§2.3): a sent
 // entry whose size or sha256 changed goes back to pending (it will be an
 // edit under the merge rules); a file that vanished is failed; a new file

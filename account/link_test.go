@@ -397,3 +397,128 @@ func TestOutgoingRequests(t *testing.T) {
 		t.Fatal("answered request still outgoing")
 	}
 }
+
+func desktopChannel(tui *LinkChannel) *LinkChannel {
+	return &LinkChannel{Dir: tui.Dir, Self: LinkClientDesktop, PID: 2002, PIDAlive: tui.PIDAlive}
+}
+
+// lumi desktop gets a session only by the person's answer: the loop that
+// serves Lumi.app leaves its request alone.
+func TestDesktopRequestWaitsForThePerson(t *testing.T) {
+	srv, ts := newFakeLinkServer()
+	defer ts.Close()
+	srv.tokens["tui-token"] = "alice"
+	tui, _, dir := testChannels(t)
+	desktop := desktopChannel(tui)
+	reg := filepath.Join(dir, "accounts.yaml")
+	f := &File{}
+	f.Upsert(Account{Server: ts.URL, Username: "alice", Token: "tui-token"})
+	if err := f.SaveTo(reg); err != nil {
+		t.Fatal(err)
+	}
+	ask := func() (LinkRequest, string) {
+		t.Helper()
+		req, verifier, err := desktop.WriteRequest(LinkClientTUI, ts.URL, "alice", "lumi desktop")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n := ServeLinkRequests(context.Background(), tui, f, nil); n != 0 {
+			t.Fatalf("served %d without asking", n)
+		}
+		if resp, _ := desktop.ReadResponse(req.ID); resp != nil {
+			t.Fatalf("answered without asking: %+v", resp)
+		}
+		p := tui.Pending()
+		if len(p) != 1 || p[0] != req || !p[0].Asks() {
+			t.Fatalf("pending %+v", p)
+		}
+		return req, verifier
+	}
+
+	req, _ := ask()
+	if err := AnswerLinkRequest(context.Background(), tui, nil, req, false, nil); err != nil {
+		t.Fatal(err)
+	}
+	if resp, _ := desktop.ReadResponse(req.ID); resp == nil || resp.Error != "denied" || resp.Code != "" {
+		t.Fatalf("denied: %+v", resp)
+	}
+	if err := AnswerLinkRequest(context.Background(), tui, f, req, true, nil); !errors.Is(err, ErrLinkGone) {
+		t.Fatalf("allowed after the denial: %v", err)
+	}
+	if len(srv.codes) != 0 {
+		t.Fatal("a code was issued")
+	}
+	desktop.Finish(req.ID)
+
+	req, verifier := ask()
+	if err := AnswerLinkRequest(context.Background(), tui, f, req, true, nil); err != nil {
+		t.Fatal(err)
+	}
+	resp, _ := desktop.ReadResponse(req.ID)
+	if resp == nil || resp.Code == "" {
+		t.Fatalf("allowed: %+v", resp)
+	}
+	c, _ := NewClient(ts.URL)
+	if _, err := c.RedeemDeviceLink(context.Background(), resp.Code, verifier, "lumi desktop"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := LoadFrom(reg); !got.Find(ts.URL, "alice").LinkedApp {
+		t.Fatal("not noted as linked")
+	}
+}
+
+// The person allows what they saw: not the request that took its place.
+func TestARequestThatChangedIsNotAllowed(t *testing.T) {
+	srv, ts := newFakeLinkServer()
+	defer ts.Close()
+	srv.tokens["tui-token"] = "alice"
+	tui, _, _ := testChannels(t)
+	desktop := desktopChannel(tui)
+	f := &File{}
+	f.Upsert(Account{Server: ts.URL, Username: "alice", Token: "tui-token"})
+	seen, _, err := desktop.WriteRequest(LinkClientTUI, ts.URL, "alice", "lumi desktop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := seen
+	_, other.Challenge, _ = NewVerifier()
+	if err := desktop.writeJSON("req-"+seen.ID+".json", other); err != nil {
+		t.Fatal(err)
+	}
+	if err := AnswerLinkRequest(context.Background(), tui, f, seen, true, nil); !errors.Is(err, ErrLinkGone) {
+		t.Fatalf("err %v", err)
+	}
+	if len(srv.codes) != 0 {
+		t.Fatal("a code was issued")
+	}
+	desktop.Finish(seen.ID)
+	if err := AnswerLinkRequest(context.Background(), tui, f, other, true, nil); !errors.Is(err, ErrLinkGone) {
+		t.Fatalf("withdrawn: %v", err)
+	}
+}
+
+// A program the channel does not name gets nothing, with or without asking.
+func TestUnknownProgramsAreNotServed(t *testing.T) {
+	tui, _, _ := testChannels(t)
+	other := &LinkChannel{Dir: tui.Dir, Self: "other", PID: 2002, PIDAlive: tui.PIDAlive}
+	if _, _, err := other.WriteRequest(LinkClientTUI, "https://s.example", "alice", "x"); err != nil {
+		t.Fatal(err)
+	}
+	if p := tui.Pending(); len(p) != 0 {
+		t.Fatalf("pending %+v", p)
+	}
+}
+
+func TestNameOfTheProgramThatAsks(t *testing.T) {
+	for in, want := range map[string]string{
+		"lumi desktop":               "lumi desktop",
+		"":                           "lumi desktop",
+		" \x1b\x07 ":                 "lumi desktop",
+		"a\x1b[31m\nb\u202e\tc":      "a[31m b c",
+		strings.Repeat("\u00e9", 99): strings.Repeat("\u00e9", 64),
+	} {
+		if got := (LinkRequest{Label: in}).Name(); got != want {
+			t.Errorf("%q: %q, want %q", in, got, want)
+		}
+	}
+}

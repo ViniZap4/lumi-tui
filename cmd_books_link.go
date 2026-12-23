@@ -23,6 +23,7 @@ import (
 	"github.com/vinizap/lumi/tui-client/feed"
 	"github.com/vinizap/lumi/tui-client/filesystem"
 	"github.com/vinizap/lumi/tui-client/i18n"
+	"github.com/vinizap/lumi/tui-client/internal/termsafe"
 )
 
 // Swapped by tests.
@@ -64,6 +65,8 @@ func runBooksLinkUpload(o booksLinkOpts, stdout, stderr io.Writer) int {
 	if o.JSON {
 		r.say = stderr
 	}
+	r.say, stderr = termsafe.Writer(r.say), termsafe.Writer(stderr) // errors name files too
+	r.stderr = stderr
 	r.in = bufio.NewReader(linkStdin)
 	r.interactive = linkInteractive()
 	st, code := loadBooks(r.say, stderr)
@@ -80,6 +83,10 @@ func runBooksLinkUpload(o booksLinkOpts, stdout, stderr io.Writer) int {
 		r.abs = b.AbsPath()
 	} else {
 		fmt.Fprintf(stderr, i18n.T(i18n.LinkErrNotDir), o.Target)
+		return 1
+	}
+	if err := reg.KeptBy(r.abs); err != nil {
+		fmt.Fprintf(stderr, i18n.T(i18n.CliErrorV), err)
 		return 1
 	}
 	book := reg.ByPath(r.abs)
@@ -101,6 +108,7 @@ func runBooksLinkUpload(o booksLinkOpts, stdout, stderr io.Writer) int {
 			break
 		}
 	}
+	past := job // what it sent stays sent, finished or not
 	if job != nil && !o.Resume {
 		if job.Unfinished() {
 			fmt.Fprintf(stderr, i18n.T(i18n.LinkErrJobPending), job.Path())
@@ -152,15 +160,27 @@ func runBooksLinkUpload(o booksLinkOpts, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, i18n.T(i18n.LinkErrScan), err)
 		return 1
 	}
+	if past != nil && past.Server == r.server {
+		man.CopiesSent = past.CopiesSent(r.abs)
+		man.Copies = max(0, man.Copies-man.CopiesSent)
+	}
 	if job != nil {
 		job.Resumed++
 		if n := job.Refresh(man); n > 0 {
 			job.DryRunDone = false // edited files go through the merge rules again
 		}
-		man = &booklink.Manifest{Entries: job.Files, Copies: man.Copies}
+		man = &booklink.Manifest{Entries: job.Files, Copies: man.Copies, CopiesSent: man.CopiesSent}
 	}
 	totals := man.Totals()
 	if totals.Count() == 0 {
+		if job != nil && !job.Unfinished() && !o.DryRun {
+			// all it had left was not to be sent: it ends here, or the next
+			// link would ask to go on with it
+			if err := os.Remove(job.Path()); err != nil && !os.IsNotExist(err) {
+				fmt.Fprintf(stderr, i18n.T(i18n.LinkErrJob), err)
+				return 1
+			}
+		}
 		fmt.Fprint(stderr, i18n.T(i18n.LinkErrEmpty))
 		return 1
 	}
@@ -208,8 +228,8 @@ func runBooksLinkUpload(o booksLinkOpts, stdout, stderr io.Writer) int {
 		if code := r.disclose(book, totals, man, members); code != 0 {
 			return code
 		}
-	} else if man.Copies > 0 {
-		fmt.Fprintf(r.say, i18n.T(i18n.LinkDiscCopies), man.Copies)
+	} else {
+		r.sayCopies(man)
 	}
 
 	name := o.Name
@@ -332,6 +352,16 @@ func runBooksLinkUpload(o booksLinkOpts, stdout, stderr io.Writer) int {
 	return r.finish(job, name)
 }
 
+// sayCopies says where the folder's conflict copies are.
+func (r *linkRun) sayCopies(man *booklink.Manifest) {
+	if man.Copies > 0 {
+		fmt.Fprintf(r.say, i18n.T(i18n.LinkDiscCopies), man.Copies)
+	}
+	if man.CopiesSent > 0 {
+		fmt.Fprintf(r.say, i18n.T(i18n.LinkDiscCopiesSent), man.CopiesSent)
+	}
+}
+
 // disclose prints §3.4 and asks for acceptance (unless --yes).
 func (r *linkRun) disclose(book *books.Book, t booklink.Totals, man *booklink.Manifest, members []string) int {
 	w := r.say
@@ -350,13 +380,11 @@ func (r *linkRun) disclose(book *books.Book, t booklink.Totals, man *booklink.Ma
 	if t.Skipped > 0 {
 		fmt.Fprintf(w, i18n.T(i18n.LinkDiscSkipped), t.Skipped)
 	}
-	if man.Copies > 0 {
-		fmt.Fprintf(w, i18n.T(i18n.LinkDiscCopies), man.Copies)
-	}
+	r.sayCopies(man)
 	if len(t.Largest) > 0 {
 		fmt.Fprint(w, i18n.T(i18n.LinkDiscLargest))
 		for _, e := range t.Largest {
-			fmt.Fprintf(w, "    %10d  %s\n", e.Size, e.Path)
+			fmt.Fprintf(w, "    %10d  %s\n", e.Size, termsafe.Name(e.Path))
 		}
 	}
 	fmt.Fprint(w, i18n.T(i18n.LinkDiscSends))
@@ -364,7 +392,7 @@ func (r *linkRun) disclose(book *books.Book, t booklink.Totals, man *booklink.Ma
 	if len(t.Sensitive) > 0 {
 		fmt.Fprintf(w, i18n.T(i18n.LinkDiscSensitive), len(t.Sensitive))
 		for _, e := range t.Sensitive {
-			fmt.Fprintf(w, "    %s\n", e.Path)
+			fmt.Fprintf(w, "    %s\n", termsafe.Name(e.Path))
 		}
 	}
 	if !needs {
@@ -421,7 +449,7 @@ func (r *linkRun) dryRun(mode, name string, man *booklink.Manifest, t booklink.T
 	}
 	fmt.Fprintf(r.say, i18n.T(i18n.LinkDryMerge), fresh, conflicts)
 	for _, p := range probs {
-		fmt.Fprintf(r.say, i18n.T(i18n.LinkRepProblem), p.State, p.Path, p.Reason)
+		fmt.Fprintf(r.say, i18n.T(i18n.LinkRepProblem), p.State, termsafe.Name(p.Path), p.Reason)
 	}
 	return 0
 }
@@ -520,7 +548,7 @@ func (r *linkRun) resolve(cs []*booklink.Entry) error {
 		if e.Conflict != nil {
 			kind = e.Conflict.Kind
 		}
-		fmt.Fprintf(r.say, i18n.T(i18n.LinkConflictItem), kind, e.Path, other)
+		fmt.Fprintf(r.say, i18n.T(i18n.LinkConflictItem), kind, termsafe.Name(e.Path), termsafe.Name(other))
 		raw := strings.TrimSpace(r.askRaw(i18n.T(i18n.LinkAskConflict)))
 		all := strings.HasSuffix(raw, "!")
 		raw = strings.TrimSuffix(raw, "!")
@@ -709,7 +737,7 @@ func (r *linkRun) settleKeepBoth(e *booklink.Entry, vault string, syncer *feed.S
 	if syncer.Record(e.ServerID, dest, snap) != nil {
 		return false
 	}
-	fmt.Fprintf(r.say, i18n.T(i18n.LinkKeepBothMoved), e.Path, e.ServerPath)
+	fmt.Fprintf(r.say, i18n.T(i18n.LinkKeepBothMoved), termsafe.Name(e.Path), termsafe.Name(e.ServerPath))
 	if e.Conflict == nil || e.Conflict.OtherNoteID == "" {
 		return true // the next sync pulls the server's note into the free path
 	}
@@ -737,7 +765,7 @@ func (r *linkRun) takeServer(e *booklink.Entry, vault string) bool {
 		fmt.Fprintf(r.stderr, i18n.T(i18n.CliErrorV), err)
 		return false
 	}
-	fmt.Fprintf(r.say, i18n.T(i18n.LinkKeepServer), e.Path, relTo(r.abs, backup))
+	fmt.Fprintf(r.say, i18n.T(i18n.LinkKeepServer), termsafe.Name(e.Path), termsafe.Name(relTo(r.abs, backup)))
 	return true
 }
 
@@ -768,9 +796,12 @@ func (r *linkRun) printReport(rep booklink.Report, name string, job *booklink.Jo
 			if p.Resolution != "" && why == "" {
 				why = p.Resolution
 			}
-			fmt.Fprintf(w, i18n.T(i18n.LinkRepProblem), p.State, p.Path, why)
+			if why == "id_retired" {
+				why = i18n.T(i18n.CliSyncRetired)
+			}
+			fmt.Fprintf(w, i18n.T(i18n.LinkRepProblem), p.State, termsafe.Name(p.Path), why)
 			if p.CopyPath != "" {
-				fmt.Fprintf(w, i18n.T(i18n.LinkRepCopy), p.CopyPath)
+				fmt.Fprintf(w, i18n.T(i18n.LinkRepCopy), termsafe.Name(p.CopyPath))
 			}
 		}
 	}

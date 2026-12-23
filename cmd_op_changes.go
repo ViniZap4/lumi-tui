@@ -17,6 +17,7 @@ import (
 	"github.com/ViniZap4/lumi-spec/go/ops"
 	"github.com/vinizap/lumi/tui-client/books"
 	"github.com/vinizap/lumi/tui-client/i18n"
+	"github.com/vinizap/lumi/tui-client/internal/termsafe"
 )
 
 // ---- changeset store --------------------------------------------------------
@@ -443,7 +444,7 @@ func runChangesCmd(args []string, stdout, stderr io.Writer) int {
 		}
 		_ = json.Unmarshal(raw, &p)
 		for _, n := range p.Notes {
-			fmt.Fprintf(w, "%6d  %s  %s\n", n.ChangeSeq, n.Path, n.UpdatedAt)
+			fmt.Fprintf(w, "%6d  %s  %s\n", n.ChangeSeq, termsafe.Name(n.Path), n.UpdatedAt)
 		}
 		for _, d := range p.Deleted {
 			fmt.Fprintf(w, i18n.T(i18n.CliChangesDeleted), d.Seq, d.ID)

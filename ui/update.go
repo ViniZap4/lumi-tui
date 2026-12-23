@@ -321,6 +321,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case signOutDoneMsg:
 		return m, nil
 
+	case basesKeptMsg:
+		return m, m.basesKept(msg)
+
 	case settingsProblemMsg:
 		return m, m.showToast(loadProblemText(msg.err), ToastError, 10*time.Second)
 
@@ -338,6 +341,12 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case AccountsChangedMsg:
 		return m.onAccountsChanged(msg)
+
+	case LinkAskMsg:
+		return m.onLinkAsk(msg)
+
+	case linkAnsweredMsg:
+		return m.onLinkAnswered(msg)
 
 	case settingsReloadMsg:
 		return m.onSettingsReload(msg)
@@ -371,6 +380,12 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.updateHelp(msg)
 		}
 		if m.showBookDetails {
+			if cmd := m.waitingCommand(); cmd != "" && msg.String() == "y" {
+				if err := projClipboard(cmd); err != nil {
+					return m, m.showToast(err.Error(), ToastError, 4*time.Second)
+				}
+				return m, m.showToast(i18n.T(i18n.BookCommandCopied), ToastSuccess, 2*time.Second)
+			}
 			m.showBookDetails = false
 			return m, nil
 		}

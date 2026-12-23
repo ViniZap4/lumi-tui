@@ -4,18 +4,63 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/vinizap/lumi/tui-client/domain"
+	"github.com/vinizap/lumi/tui-client/feed"
 	"github.com/vinizap/lumi/tui-client/i18n"
 	"github.com/vinizap/lumi/tui-client/notestate"
 )
 
 // Edits is the open notes of a Model and of every one that comes from it.
 // After a panic bubbletea gives no model back: main keeps this.
-type Edits struct{ ws *workspace }
+type Edits struct {
+	ws   *workspace
+	root string // the book's folder
+	// what the feed knows of the book's notes; nil without one, and after a
+	// panic, which may have left it locked
+	mgr  *feed.Manager
+	book string
+}
+
+// notePath is where the last sync left the note with the header of n, and the id
+// it has now; read is when the file at rel was read.
+func (e *Edits) notePath(n *domain.Note, rel string, read time.Time) (at, now string) {
+	if e == nil || e.mgr == nil || e.book == "" {
+		return "", ""
+	}
+	return e.mgr.NotePath(e.book, n, rel, read)
+}
+
+// canvasPath is where the last sync left the canvas of b.
+func (e *Edits) canvasPath(b *noteBuffer, rel string) string {
+	if e == nil || e.mgr == nil || e.book == "" {
+		return ""
+	}
+	return e.mgr.CanvasPath(e.book, b.canvasID, rel, b.read)
+}
+
+// rememberCanvas notes which canvas b is while its file is where the sync left it.
+func (e *Edits) rememberCanvas(b *noteBuffer, rel string) {
+	if b.isCanvas && b.canvasID == "" && e != nil && e.mgr != nil && e.book != "" {
+		b.canvasID = e.mgr.CanvasID(e.book, rel)
+	}
+}
+
+// freed: the file at rel, read there at that time, was taken away since.
+func (e *Edits) freed(rel string, read time.Time) bool {
+	return e != nil && e.mgr != nil && e.book != "" && e.mgr.Freed(e.book, rel, read)
+}
+
+// wrote tells the marks of the hidden notes what was written.
+func (e *Edits) wrote(w feed.Wrote) bool {
+	return e != nil && e.mgr != nil && e.book != "" && e.mgr.Wrote(e.book, w)
+}
 
 // Edits is what main saves when the program ends.
 func (m Model) Edits() *Edits { return m.edits }
@@ -24,7 +69,8 @@ func (m Model) Edits() *Edits { return m.edits }
 // opened, or of a book that was only local, belongs to the account the book has
 // now; and that account may have signed out, or in again.
 func (e *Edits) follow(m *Model) {
-	if e.ws = m.ws; e.ws == nil || len(e.ws.bufs) == 0 {
+	e.mgr, e.book = m.bookMgr, m.activeBookID
+	if e.ws, e.root = m.ws, m.rootDir; e.ws == nil || len(e.ws.bufs) == 0 {
 		return
 	}
 	gen := notestate.Gen() // before asking who is signed in
@@ -38,6 +84,7 @@ func (e *Edits) follow(m *Model) {
 			k := now
 			k.Note = m.relOf(b.path)
 			b.owner = &k
+			e.rememberCanvas(b, k.Note)
 		}
 		if k := *b.owner; k.Server != now.Server || k.Account != now.Account || k.Book != now.Book {
 			continue
@@ -59,14 +106,17 @@ func (e *Edits) Flush(stderr io.Writer, crashed bool) {
 	if e == nil || e.ws == nil {
 		return
 	}
+	if crashed {
+		e.mgr = nil
+	}
 	say := func(k i18n.Key, args ...any) { fmt.Fprintln(stderr, i18n.T(k, args...)) }
-	for _, b := range e.ws.bufs {
+	for _, b := range slices.Collect(maps.Values(e.ws.bufs)) { // a moved note changes the map
 		if !b.dirty() {
 			continue
 		}
 		name, safe := filepath.Base(b.path), true
 		if crashed {
-			data, err := os.ReadFile(b.path)
+			data, err := os.ReadFile(e.fileOf(b))
 			if err == nil {
 				var f string
 				if f, err = b.keep(string(data)); err == nil {
@@ -93,6 +143,28 @@ func (e *Edits) Flush(stderr io.Writer, crashed bool) {
 	}
 }
 
+// model is what saves when there is no program: no bookMgr, so nothing is
+// pushed while exiting, and nobody types in a pane.
+func (e *Edits) model() Model {
+	ws := *e.ws
+	ws.focus = nil
+	return Model{ws: &ws, rootDir: e.root, edits: e}
+}
+
+// fileOf is the file the next save of b goes to.
+func (e *Edits) fileOf(b *noteBuffer) (file string) {
+	defer func() {
+		if recover() != nil {
+			file = b.path
+		}
+	}()
+	if _, err := os.Stat(b.path); !os.IsNotExist(err) {
+		return b.path
+	}
+	m := e.model()
+	return firstNonEmptyStr(m.movedTo(b).to, b.path)
+}
+
 // save is saveBuffer without a program around it. A second panic is a failure
 // like any other.
 func (e *Edits) save(b *noteBuffer) (ok bool) {
@@ -102,7 +174,7 @@ func (e *Edits) save(b *noteBuffer) (ok bool) {
 		}
 	}()
 	b.copied = ""
-	m := Model{ws: e.ws} // no bookMgr: no push while exiting
+	m := e.model()
 	m.saveBuffer(b)
 	return !b.dirty()
 }

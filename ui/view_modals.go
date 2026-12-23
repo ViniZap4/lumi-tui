@@ -8,6 +8,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/vinizap/lumi/tui-client/filesystem"
 	"github.com/vinizap/lumi/tui-client/i18n"
+	"github.com/vinizap/lumi/tui-client/internal/termsafe"
 	"github.com/vinizap/lumi/tui-client/theme"
 )
 
@@ -29,7 +30,7 @@ func (m Model) renderWithNavModal(base string) string {
 	header.WriteString(lipgloss.NewStyle().
 		Bold(true).
 		Foreground(primaryColor).
-		Render(" " + navPath))
+		Render(" " + termsafe.Name(navPath)))
 	if m.navDir != m.rootDir {
 		parentName := filepath.Base(filepath.Dir(m.navDir))
 		if filepath.Dir(m.navDir) == m.rootDir {
@@ -37,7 +38,7 @@ func (m Model) renderWithNavModal(base string) string {
 		}
 		header.WriteString(lipgloss.NewStyle().
 			Foreground(mutedColor).
-			Render("  <- " + parentName))
+			Render("  <- " + termsafe.Name(parentName)))
 	}
 
 	// Column dimensions
@@ -111,7 +112,7 @@ func (m Model) navParentCol(width, height int) string {
 			if count >= maxItems {
 				break
 			}
-			name := f.Name
+			name := termsafe.Name(f.Name)
 			if f.Path == m.navDir {
 				s.WriteString(lipgloss.NewStyle().
 					Foreground(accentColor).
@@ -132,7 +133,7 @@ func (m Model) navParentCol(width, height int) string {
 			}
 			s.WriteString(lipgloss.NewStyle().
 				Foreground(mutedColor).
-				Render("   " + n.Title))
+				Render("   " + termsafe.Name(n.Title)))
 			s.WriteString("\n")
 			count++
 		}
@@ -220,7 +221,7 @@ func (m Model) navPreviewCol(width, height int) string {
 				}
 				s.WriteString(lipgloss.NewStyle().
 					Foreground(mutedColor).
-					Render("   " + f.Name + "/"))
+					Render("   " + termsafe.Name(f.Name) + "/"))
 				s.WriteString("\n")
 				count++
 			}
@@ -228,7 +229,7 @@ func (m Model) navPreviewCol(width, height int) string {
 				if count >= height-5 {
 					break
 				}
-				s.WriteString("   " + n.Title)
+				s.WriteString("   " + termsafe.Name(n.Title))
 				s.WriteString("\n")
 				count++
 			}
@@ -239,7 +240,7 @@ func (m Model) navPreviewCol(width, height int) string {
 		s.WriteString(lipgloss.NewStyle().
 			Foreground(secondaryColor).
 			Bold(true).
-			Render(" " + item.Note.Title))
+			Render(" " + termsafe.Name(item.Note.Title)))
 		s.WriteString("\n")
 		s.WriteString(lipgloss.NewStyle().
 			Foreground(mutedColor).

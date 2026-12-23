@@ -151,8 +151,11 @@ func valueNode(v any) *yaml.Node {
 
 // MarkdownBytes is a note file: the frontmatter lines (as RenderFrontmatter
 // returns them) between `---` fences, a blank line, then the body with
-// one trailing newline. An empty fm gives the bare body.
+// its own end, or a newline when it has none. An empty fm gives the bare body.
 func MarkdownBytes(fm []byte, body string) []byte {
+	if !strings.HasSuffix(body, "\n") {
+		body += "\n"
+	}
 	if len(fm) == 0 {
 		return []byte(plainText(body))
 	}
@@ -160,8 +163,7 @@ func MarkdownBytes(fm []byte, body string) []byte {
 	buf.WriteString("---\n")
 	buf.Write(bytes.TrimRight(fm, "\n"))
 	buf.WriteString("\n---\n\n")
-	buf.WriteString(strings.TrimRight(body, "\n"))
-	buf.WriteByte('\n')
+	buf.WriteString(body)
 	return buf.Bytes()
 }
 

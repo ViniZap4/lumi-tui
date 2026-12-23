@@ -9,6 +9,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/vinizap/lumi/tui-client/i18n"
 	"github.com/vinizap/lumi/tui-client/image"
+	"github.com/vinizap/lumi/tui-client/internal/termsafe"
 	"github.com/vinizap/lumi/tui-client/theme"
 	"github.com/vinizap/lumi/tui-client/vim"
 )
@@ -163,6 +164,7 @@ func (m Model) renderPane(p *notePane, w, h int, origin bool) []string {
 	if title == "" {
 		title = filepath.Base(p.buf.path)
 	}
+	title = termsafe.Name(title)
 	marks := ""
 	if p.buf.dirty() {
 		marks = " ●"

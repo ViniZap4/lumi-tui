@@ -123,6 +123,9 @@ type Manifest struct {
 	// Copies counts the local conflict copies among them: they stay on
 	// this device, and the person is told.
 	Copies int
+	// CopiesSent counts the ones an older lumi sent (Job.CopiesSent), not in
+	// Copies.
+	CopiesSent int
 }
 
 // ScanOpts tunes Scan.

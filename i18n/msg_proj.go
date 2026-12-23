@@ -29,6 +29,7 @@ const (
 	ProjNothingUndo          Key = "proj.nothing_undo"
 	ProjNothingRedo          Key = "proj.nothing_redo"
 	ProjNoteChanged          Key = "proj.note_changed"
+	ProjHalfDone             Key = "proj.half_done"
 	ProjUngrouped            Key = "proj.ungrouped"
 	ProjGroupedBy            Key = "proj.grouped_by"
 	ProjArchiveConfirm       Key = "proj.archive_confirm"
@@ -125,6 +126,7 @@ func init() {
 		ProjPathOutside:          {"caminho fora do livro: %s", "path outside the book: %s"},
 		ProjNothingUndo:          {"nada para desfazer", "nothing to undo"},
 		ProjNothingRedo:          {"nada para refazer", "nothing to redo"},
+		ProjHalfDone:             {"%s — só parte foi gravada: %s", "%s — only part was written: %s"},
 		ProjNoteChanged:          {"a nota mudou desde então: %s", "the note changed since: %s"},
 		ProjUngrouped:            {"sem agrupar", "ungrouped"},
 		ProjGroupedBy:            {"agrupado por %s", "grouped by %s"},

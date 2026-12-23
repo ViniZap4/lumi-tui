@@ -210,7 +210,7 @@ func TestWriteBodyStampKeepsCommentAndCRLF(t *testing.T) {
 	in := "---\r\nupdated_at: 2026-02-16 # c\r\nx: |\r\n  updated_at: no\r\n---\r\n\r\ncorpo\r\n"
 	p, _ := headerFile(t, in)
 	now := time.Date(2026, 3, 1, 10, 0, 0, 0, time.UTC)
-	if err := WriteBody(p, "corpo\r", true, now); err != nil {
+	if err := WriteBody(p, "corpo", true, now); err != nil {
 		t.Fatal(err)
 	}
 	raw, _ := os.ReadFile(p)

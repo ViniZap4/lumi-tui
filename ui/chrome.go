@@ -8,6 +8,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/mattn/go-runewidth"
 	"github.com/vinizap/lumi/tui-client/i18n"
+	"github.com/vinizap/lumi/tui-client/internal/termsafe"
 	"github.com/vinizap/lumi/tui-client/theme"
 	"github.com/vinizap/lumi/tui-client/vim"
 )
@@ -402,11 +403,14 @@ func (m Model) renderStatusLine() string {
 			}
 		}
 	}
+	if n := m.unsavedAway(); n > 0 {
+		left = append(left, lipgloss.NewStyle().Foreground(t.Warning).Render(i18n.N(i18n.CoreUnsavedAway, n)))
+	}
 	if AccountsFault() != nil {
 		left = append(left, lipgloss.NewStyle().Foreground(t.Warning).Render(i18n.T(i18n.AcctFileFault)))
 	}
 	if m.statusMsg != "" {
-		left = append(left, lipgloss.NewStyle().Foreground(t.Info).Render(m.statusMsg))
+		left = append(left, lipgloss.NewStyle().Foreground(t.Info).Render(termsafe.Name(m.statusMsg)))
 	}
 	l := pill + " " + strings.Join(left, dim.Render(" · "))
 

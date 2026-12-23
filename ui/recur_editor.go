@@ -581,8 +581,8 @@ func (m Model) editorRecurrence() (Model, tea.Cmd) {
 		at := buf.eng.Cursor()
 		buf.eng.SetText(next)
 		buf.eng.SetCursor(at)
-		m.statusMsg = i18n.T(i18n.QvRecurSet)
-		return m, m.saveBuffer(buf)
+		cmd, _ := m.saveDone(buf, i18n.T(i18n.QvRecurSet))
+		return m, cmd
 	})
 	return m, nil
 }

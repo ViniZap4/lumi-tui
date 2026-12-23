@@ -9,6 +9,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vinizap/lumi/tui-client/domain"
 	"gopkg.in/yaml.v3"
 )
 
@@ -504,7 +505,7 @@ func MirrorNote(path string, fm, row []byte, body string) (bool, error) {
 			merged, ok = head, true
 		}
 		if ok {
-			return WriteIfChanged(path, []byte(joinBody(merged, body)))
+			return WriteIfChanged(path, []byte(compose(string(data), merged, body)))
 		}
 	}
 	if r, err := headerRoot(string(fm)); err == nil && r != nil && find(r, "title") < 0 && len(row) > 0 {
@@ -548,4 +549,64 @@ func mergeHead(head, y, fm, row string) (string, bool) {
 	}
 	out, err := editHead(head, changes...)
 	return out, err == nil
+}
+
+// OtherHeader reports whether the header head says something else than the
+// server's (fm and row, see MirrorNote): another value, or a key that only one of
+// them has. The id, and the time of the last change, are not compared; the title
+// and dates the server's lacks stay as they are. A note without a header has
+// nothing to lose.
+func OtherHeader(head string, fm, row []byte) bool {
+	if head == "" {
+		return false
+	}
+	y, _, _ := splitFrontmatter([]byte(head))
+	have, err := headerRoot(string(y))
+	want, werr := headerRoot(string(fm) + "\n")
+	known, kerr := headerRoot(string(row))
+	if err != nil || werr != nil || kerr != nil {
+		return true
+	}
+	skip := func(k string) bool { return k == "id" || k == "updated_at" }
+	if have != nil {
+		for i := 0; i < len(have.Content); i += 2 {
+			k := have.Content[i].Value
+			from, j := want, find(want, k)
+			if j < 0 {
+				from, j = known, find(known, k)
+			}
+			switch {
+			case skip(k):
+			case j < 0 && k != "title" && k != "created_at", j >= 0 && !sameValue(have.Content[i+1], from.Content[j+1]):
+				return true
+			}
+		}
+	}
+	if want != nil {
+		for i := 0; i < len(want.Content); i += 2 {
+			if k := want.Content[i].Value; !skip(k) && find(have, k) < 0 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// HeaderCreated is the created_at line of n's header. Only a time with a zone
+// (RFC 3339) counts: any other is a different moment on another device.
+func HeaderCreated(n *domain.Note) (time.Time, bool) {
+	y, _, ok := splitFrontmatter([]byte(n.Head))
+	if !ok {
+		return time.Time{}, false
+	}
+	r, err := headerRoot(string(y))
+	if err != nil {
+		return time.Time{}, false
+	}
+	i := find(r, "created_at")
+	if i < 0 || r.Content[i+1].Kind != yaml.ScalarNode {
+		return time.Time{}, false
+	}
+	t, err := time.Parse(time.RFC3339, r.Content[i+1].Value)
+	return t, err == nil
 }

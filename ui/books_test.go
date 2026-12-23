@@ -2,13 +2,18 @@ package ui
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/vinizap/lumi/tui-client/books"
+	"github.com/vinizap/lumi/tui-client/domain"
 	"github.com/vinizap/lumi/tui-client/feed"
+	"github.com/vinizap/lumi/tui-client/i18n"
+	"github.com/vinizap/lumi/tui-client/recents"
 )
 
 func runeKey(s string) tea.KeyMsg { return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(s)} }
@@ -35,6 +40,75 @@ func pressKeys(m Model, keys ...string) (Model, tea.Cmd) {
 		m = tm.(Model)
 	}
 	return m, cmd
+}
+
+// A canvas that waits: the details say which, what a yes means and the command.
+func TestBookDetailsSayWhichCanvasWaits(t *testing.T) {
+	for lang, want := range map[i18n.Lang][]string{
+		i18n.PtBR: {"esperam", "sub/mapa.canvas", "todas as pessoas com acesso", "tire-o do livro", "lumi vault sync https://s/", "--new-canvas"},
+		i18n.En:   {"waiting", "sub/mapa.canvas", "everybody with access", "out of the book", "lumi vault sync https://s/", "--new-canvas"},
+	} {
+		withLang(t, lang)
+		dir, cacheDir := t.TempDir(), t.TempDir()
+		if err := os.MkdirAll(filepath.Join(dir, "sub"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "sub", "mapa.canvas"), []byte(`{"nodes":[]}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		c := feed.LoadCache(cacheDir, "c", "v", "https://s")
+		c.Waiting = map[string]string{"sub/mapa.canvas": "h", "sub/longe.canvas": "h"}
+		if err := c.Save(cacheDir, "c"); err != nil {
+			t.Fatal(err)
+		}
+		reg := &books.Registry{}
+		reg.Add(books.Book{ID: "c", Name: "Remote", Kind: books.KindBound, ServerURL: "https://s", Account: "u", VaultID: "v", Path: dir})
+		mgr := feed.NewManager(&books.Store{Path: filepath.Join(t.TempDir(), "books.yaml"), Registry: reg}, nil)
+		mgr.SetCacheDir(cacheDir)
+		m := NewModelWithInitialNote(dir, "").WithBooks(mgr, "c")
+		m.width, m.height = 120, 40
+		m, _ = pressKeys(m, "g", "s")
+		v := stripAnsi(m.View())
+		flat := strings.Join(strings.Fields(strings.ReplaceAll(v, "│", " ")), " ")
+		for _, w := range want {
+			if !strings.Contains(flat, w) {
+				t.Errorf("%s: no %q in\n%s", lang, w, v)
+			}
+		}
+		var copied string
+		was := projClipboard
+		projClipboard = func(s string) error { copied = s; return nil }
+		m, _ = pressKeys(m, "y")
+		projClipboard = was
+		if !strings.HasPrefix(copied, "lumi vault sync https://s/") || !strings.HasSuffix(copied, " --new-canvas sub/mapa.canvas") || strings.Contains(copied, "\n") || !m.showBookDetails {
+			t.Errorf("%s: copied %q", lang, copied)
+		}
+		if strings.Contains(v, "longe.canvas") {
+			t.Errorf("%s: a file that is not there is listed", lang)
+		}
+	}
+}
+
+// The lists of files and the notices show no control or bidi character of a name.
+func TestNoRawNamesInTheLists(t *testing.T) {
+	const bad = "a\u202e\u009bx"
+	it := Item{Name: bad, Path: "/l/" + bad + ".md", Note: &domain.Note{Title: bad, Path: "/l/" + bad + ".md"}}
+	m := NewModelWithInitialNote(t.TempDir(), "")
+	m.width, m.height = 100, 30
+	m.items = []Item{it, {Name: bad, IsFolder: true, Path: "/l/" + bad}}
+	m.searchResults = m.items
+	m.showToast(bad, ToastInfo, time.Second)
+	m.statusMsg = bad
+	for name, v := range map[string]string{
+		"row": m.renderCenterRow(it, 60, false, false), "folder row": m.renderCenterRow(m.items[1], 60, true, false), "preview": m.renderNotePreview(it, 60, 20, 58),
+		"folder": m.renderFolderPreview(m.items[1], 60, 20, 58), "toast": m.toastMsg, "status": m.renderStatusLine(),
+		"recent": recentTitle(recents.Entry{Path: "x/" + bad + ".md"}), "recent title": recentTitle(recents.Entry{Title: bad}),
+		"pending": strings.Join(firstPaths([]string{bad}), ""),
+	} {
+		if strings.ContainsAny(v, "\u202e\u009b") || !strings.Contains(v, "a\ufffd") {
+			t.Errorf("%s: %q", name, v)
+		}
+	}
 }
 
 // LUMI-144: gb is books.open, Início with the cursor on the open book;

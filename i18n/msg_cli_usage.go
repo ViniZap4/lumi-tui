@@ -595,8 +595,8 @@ Dates take hoje, amanhã, +3d, 25/12, 2026-12-25 (and today, tomorrow).
 		CliUsageSync: {`lumi vault sync — envia as edições locais e traz as mudanças remotas de um livro do servidor
 
 Uso:
-  lumi vault sync <url-do-servidor>/<slug> [<pasta>] [--dry-run]
-  lumi vault sync --server <url> --slug <slug> [<pasta>] [--dry-run]
+  lumi vault sync <url-do-servidor>/<slug> [<pasta>] [--dry-run] [--new-notes]
+  lumi vault sync --server <url> --slug <slug> [<pasta>] [--dry-run] [--new-notes]
 
 Comportamento:
   * Envio: cada *.md local (com 'id:') mudado desde a sua base —
@@ -629,6 +629,12 @@ Opções:
   --slug <slug>     Slug do livro (quando não vem no primeiro argumento).
   --dry-run         Mostra o plano de envio/recebimento/pulos sem gravar
                     nada (local OU remoto).
+  --new-canvas <arquivo>
+                    Envia como novo um canvas que espera (pode repetir): todas as
+                    pessoas com acesso à pasta dele vão ver. Se não é novo,
+                    apague o arquivo ou tire-o do livro.
+  --new-notes       Você confirma: os arquivos que a última sincronização
+                    listou e não enviou são notas novas. Envia cada um.
 
 Notas:
   * A sincronização NÃO apaga arquivos aqui nem no servidor (um anexo
@@ -639,8 +645,8 @@ Notas:
 `, `lumi vault sync — push local edits and pull remote changes for a server vault
 
 Usage:
-  lumi vault sync <server-url>/<slug> [<path>] [--dry-run]
-  lumi vault sync --server <url> --slug <slug> [<path>] [--dry-run]
+  lumi vault sync <server-url>/<slug> [<path>] [--dry-run] [--new-notes]
+  lumi vault sync --server <url> --slug <slug> [<path>] [--dry-run] [--new-notes]
 
 Behaviour:
   * Push: every local *.md file (with an 'id:') modified since its base —
@@ -673,6 +679,12 @@ Flags:
   --slug <slug>     Vault slug (when not embedded in the first arg).
   --dry-run         Print the planned push/pull/skip set without writing
                     anything (local OR remote).
+  --new-canvas <file>
+                    Send a waiting canvas as a new one (may be repeated):
+                    everybody with access to its folder will see it. If it is
+                    not new, delete the file or move it out of the book.
+  --new-notes       You confirm that the files the last sync listed and did
+                    not send are new notes. Sends each one.
 
 Notes:
   * Sync does NOT delete files locally or remotely (an attachment

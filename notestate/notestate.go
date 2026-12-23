@@ -142,20 +142,23 @@ func LostSince(server, account, book string, now time.Time) time.Time {
 // loss counts from its own date.
 func Found(server, account, book string) {
 	Hide(server, account, book, false)
-	if file := lostFile(server, account, book); file != "" && read(file) != nil {
-		_ = write(file, nil)
-	}
+	_ = write(lostFile(server, account, book), nil)
 }
 
 func lostFile(server, account, book string) string {
 	return Key{Server: server, Account: account, Book: book, Note: lostSince}.file(lostSince)
 }
 
+// readTime reads a loss date from the disk, never from memory: another lumi may
+// have written it, or removed it, since.
 func readTime(file string) (at time.Time, ok bool) {
 	if file == "" {
 		return at, false
 	}
-	err := json.Unmarshal(read(file), &at)
+	b, err := os.ReadFile(file)
+	if err == nil {
+		err = json.Unmarshal(b, &at)
+	}
 	return at, err == nil && !at.IsZero()
 }
 

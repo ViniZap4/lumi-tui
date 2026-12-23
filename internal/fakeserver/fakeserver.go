@@ -28,9 +28,11 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -76,6 +78,10 @@ type Server struct {
 	diffs     []DiffRequest
 	// OnDiff runs (unlocked) before a /diff is processed.
 	OnDiff func(DiffRequest)
+	// LoseDiff drops the connection of the next /diff calls instead of an
+	// answer: true, after the edit is in the note; false, before.
+	LoseDiff []bool
+	readOnly bool // BecomeReadOnly
 	// Fail409 forces the next /diff calls to answer 409 with these codes.
 	Fail409 []string
 	// OmitState makes GET /snapshot leave out `state` (pre-S9 server).
@@ -105,6 +111,8 @@ type Server struct {
 	epochSeq     int
 	contents     int
 
+	// PageSize cuts the answers of GET .../changes; 0: one page.
+	PageSize int
 	// FailChanges makes GET .../changes answer this status. 410: the
 	// tombstones after any older cursor are gone.
 	FailChanges int
@@ -123,6 +131,8 @@ type Server struct {
 	// TakenIDs are ids an import may not have (a hidden note has them) ->
 	// the id it gives instead.
 	TakenIDs map[string]string
+	// Retired are old ids of notes that moved: an import with one is refused.
+	Retired map[string]bool
 
 	// tombs are /changes tombstones (SPEC-ENTERPRISE §8.8 reasons).
 	tombs []map[string]any
@@ -280,6 +290,35 @@ func (s *Server) RemoveNote(id, reason, newID string) {
 	s.tombs = append(s.tombs, t)
 }
 
+// Hide takes a note away from the caller without a tombstone, as a new rule for
+// its folder does.
+func (s *Server) Hide(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.notes, id)
+	s.order = slices.DeleteFunc(s.order, func(o string) bool { return o == id })
+}
+
+// Backup keeps the notes, the changes and the head of now. The function it
+// returns restores them.
+func (s *Server) Backup() (restore func()) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	notes, order, states, tombs, head := map[string]Note{}, slices.Clone(s.order), maps.Clone(s.states), slices.Clone(s.tombs), s.head
+	for id, n := range s.notes {
+		notes[id] = *n
+	}
+	return func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.notes = map[string]*Note{}
+		for id, n := range notes {
+			s.notes[id] = &n
+		}
+		s.order, s.states, s.tombs, s.head = slices.Clone(order), maps.Clone(states), slices.Clone(tombs), head
+	}
+}
+
 // RekeyNote re-keys a note as SPEC-ENTERPRISE §8.7 does: same history
 // and crdt_epoch under newID (path too, unless newPath is ""), the
 // frontmatter id rewritten, and a `rekeyed` tombstone for the old id.
@@ -311,6 +350,14 @@ func (s *Server) RekeyNote(oldID, newID, newPath string) {
 	s.tombs = append(s.tombs, map[string]any{"id": oldID, "seq": s.head, "reason": "rekeyed", "new_id": newID})
 	s.head++
 	n.Seq = s.head
+}
+
+// MoveNote gives a note another path.
+func (s *Server) MoveNote(id, path string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.head++
+	s.notes[id].Path, s.notes[id].Seq = path, s.head
 }
 
 func mustAtoi(v string) int {
@@ -391,6 +438,13 @@ func (s *Server) Text(id string) string {
 	return s.notes[id].Text
 }
 
+// BecomeReadOnly answers every /diff with 403 from now on.
+func (s *Server) BecomeReadOnly() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.readOnly = true
+}
+
 // Diffs returns the /diff requests received so far.
 func (s *Server) Diffs() []DiffRequest {
 	s.mu.Lock()
@@ -423,7 +477,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
 		return
 	}
-	// split before unescaping: a canvas id has slashes
+	// split before unescaping: an id may have slashes, which is refused
 	parts := strings.Split(strings.Trim(r.URL.EscapedPath(), "/"), "/")
 	for i, p := range parts {
 		if u, err := url.PathUnescape(p); err == nil {
@@ -439,6 +493,8 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch {
+	case len(parts) >= 5 && parts[3] == "notes" && strings.Contains(parts[4], "/"):
+		writeJSON(w, 400, map[string]string{"error": "invalid_note_id"}) // as the real one
 	case len(parts) >= 4 && parts[3] == "files":
 		s.fileRoute(w, r)
 	case len(parts) == 4 && parts[3] == "import" && r.Method == http.MethodPost:
@@ -473,19 +529,34 @@ func (s *Server) changes(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, s.FailChanges, map[string]any{"error": "resync_required", "head": s.head})
 		return
 	}
+	last := s.head
+	if s.PageSize > 0 {
+		var seqs []int64
+		for _, n := range s.notes {
+			seqs = append(seqs, n.Seq)
+		}
+		for _, t := range s.tombs {
+			seqs = append(seqs, t["seq"].(int64))
+		}
+		seqs = slices.DeleteFunc(seqs, func(q int64) bool { return q <= after })
+		slices.Sort(seqs)
+		if len(seqs) > s.PageSize {
+			last = seqs[s.PageSize-1]
+		}
+	}
 	notes := []map[string]any{}
 	for _, id := range s.order {
-		if n := s.notes[id]; n.Seq > after {
+		if n := s.notes[id]; n.Seq > after && n.Seq <= last {
 			notes = append(notes, s.row(n))
 		}
 	}
 	deleted := []map[string]any{}
 	for _, t := range s.tombs {
-		if t["seq"].(int64) > after {
+		if q := t["seq"].(int64); q > after && q <= last {
 			deleted = append(deleted, t)
 		}
 	}
-	writeJSON(w, 200, map[string]any{"notes": notes, "deleted": deleted, "head": s.head, "more": false})
+	writeJSON(w, 200, map[string]any{"notes": notes, "deleted": deleted, "head": s.head, "more": last < s.head})
 }
 
 func (s *Server) list(w http.ResponseWriter, r *http.Request) {
@@ -607,6 +678,18 @@ func (s *Server) diff(w http.ResponseWriter, r *http.Request, n *Note) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.readOnly {
+		writeJSON(w, 403, map[string]string{"error": "forbidden"})
+		return
+	}
+	lose := len(s.LoseDiff) > 0
+	if lose {
+		after := s.LoseDiff[0]
+		s.LoseDiff = s.LoseDiff[1:]
+		if !after {
+			panic(http.ErrAbortHandler)
+		}
+	}
 	if len(s.Fail409) > 0 {
 		code := s.Fail409[0]
 		s.Fail409 = s.Fail409[1:]
@@ -643,6 +726,9 @@ func (s *Server) diff(w http.ResponseWriter, r *http.Request, n *Note) {
 		s.head++
 		n.Seq = s.head
 		s.stateLocked(n)
+	}
+	if lose {
+		panic(http.ErrAbortHandler)
 	}
 	out := s.epochField(map[string]any{"id": n.ID, "path": n.Path, "text": n.Text, "vector_clock": clock(n)}, n)
 	if !s.DiffOmitState {

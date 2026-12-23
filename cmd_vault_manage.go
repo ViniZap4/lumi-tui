@@ -13,6 +13,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/vinizap/lumi/tui-client/account"
+	"github.com/vinizap/lumi/tui-client/internal/termsafe"
 )
 
 func manageUsage() string { return i18n.T(i18n.CliUsageManage) }
@@ -236,7 +237,7 @@ func (m vaultManageModel) View() string {
 			}
 		}
 		fmt.Fprintf(&b, "%s%-30s  %s\n", marker, truncateMiddle(v.Name, 30), bind)
-		fmt.Fprintf(&b, "    %s\n", v.Path)
+		fmt.Fprintf(&b, "    %s\n", termsafe.Name(v.Path))
 		when := v.LastOpenedAt
 		if when.IsZero() {
 			when = v.AddedAt

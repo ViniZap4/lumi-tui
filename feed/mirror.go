@@ -34,8 +34,7 @@ type Mirror struct {
 	*Syncer
 
 	index map[string]string // note id -> absolute path
-	// broken is the same for files whose header is not valid YAML, by the
-	// id its text still shows.
+	// broken is the same for files whose header is not valid YAML (BrokenID).
 	broken map[string]string
 }
 
@@ -50,6 +49,9 @@ type MirrorStats struct {
 	// Unsynced lists local files that stopped syncing because the server
 	// no longer shows their note to this account (SPEC-ENTERPRISE §8.8).
 	Unsynced []string
+	// Restored lists files that a server restored from a backup has no note for:
+	// they stay and wait for the person (BookCache.Restored).
+	Restored []string
 }
 
 // Conflict is a note whose local version had to be set aside.
@@ -70,13 +72,16 @@ func (m *Mirror) buildIndex() {
 	}
 	m.index, m.broken = map[string]string{}, map[string]string{}
 	m.walkNotes(func(p string, n *domain.Note) bool {
-		if g := brokenID.FindSubmatch(n.RawFrontmatter); g != nil && !filesystem.HasHeaderID(n) {
-			m.broken[string(g[1])] = p
+		if id := m.BrokenID(p, n); id != "" {
+			m.broken[id] = p
 		}
 		id := m.idOf(p, n)
 		// the note's own file wins
 		if _, dup := m.index[id]; !dup || filepath.ToSlash(m.Cache.Notes[id].Path) == m.rel(p) {
 			m.index[id] = p
+		}
+		if !m.IsNewer(id, n) {
+			m.Found(id, p)
 		}
 		return true
 	})
@@ -84,6 +89,19 @@ func (m *Mirror) buildIndex() {
 
 // brokenID is the id line of a header the YAML parser refused.
 var brokenID = regexp.MustCompile(`(?m)^["']?id["']?[ \t]*:[ \t]*["']?([^"'\s#]+)`)
+
+// BrokenID is the server id of the file at absPath when its header is not valid
+// YAML, by the id its text still shows; "" for any other file.
+func (s *Syncer) BrokenID(absPath string, n *domain.Note) string {
+	g := brokenID.FindSubmatch(n.RawFrontmatter)
+	if g == nil || filesystem.HasHeaderID(n) {
+		return ""
+	}
+	if a, ok := s.Cache.Aliases[aliasAt(string(g[1]), s.rel(absPath))]; ok {
+		return a
+	}
+	return s.ServerID(string(g[1]))
+}
 
 // refreshIndex reads the folder again. A renamed folder costs this one walk:
 // its other notes are then found, and removed ones are no longer in the
@@ -145,9 +163,9 @@ func safeRel(p string) (string, error) {
 	return clean, nil
 }
 
-// noteIDFor is a note's server id: the frontmatter id for markdown, the
-// book-relative path for a canvas (canvas id = `<slug>.canvas`, the same
-// as its path; canvases never carry frontmatter).
+// noteIDFor is the id a file gives its note: the frontmatter id for markdown,
+// the book-relative path for a canvas, which has no frontmatter. The server may
+// know a canvas by another id: ask idOf.
 func noteIDFor(root, absPath string, n *domain.Note) string {
 	if filesystem.IsCanvas(absPath) {
 		return relOrSelf(root, absPath)
@@ -166,6 +184,9 @@ type UnreadableError struct {
 	// NoAccess: it is the file of a note this account no longer sees, at the
 	// path of another.
 	NoAccess bool
+	// NotYet: it is the file of a canvas the server cannot open until it gives
+	// it another id.
+	NotYet bool
 }
 
 func (e *UnreadableError) Error() string {
@@ -174,6 +195,9 @@ func (e *UnreadableError) Error() string {
 	}
 	if e.NoAccess {
 		return i18n.T(i18n.CliFeedPathNoAccess)
+	}
+	if e.NotYet {
+		return i18n.T(i18n.CliFeedCanvasNotYet)
 	}
 	return i18n.T(i18n.CliFeedUnreadable)
 }
@@ -192,6 +216,13 @@ func (s *Syncer) TakenError(p string) *UnreadableError {
 	return e
 }
 
+// TakenBy is TakenError for the note rn, whose path is p.
+func (s *Syncer) TakenBy(rn account.RemoteNote, p string) *UnreadableError {
+	e := s.TakenError(p)
+	e.NotYet = !e.Outside && filesystem.IsCanvas(p) && strings.Contains(rn.ID, "/")
+	return e
+}
+
 // ApplyNote brings one changed note into the folder.
 func (m *Mirror) ApplyNote(ctx context.Context, rn account.RemoteNote, st *MirrorStats) error {
 	m.buildIndex()
@@ -206,6 +237,24 @@ func (m *Mirror) ApplyNote(ctx context.Context, rn account.RemoteNote, st *Mirro
 		return err
 	}
 	dest := filepath.Join(m.Root, rel)
+	if _, ok := m.index[rn.ID]; !ok && m.AdoptCanvas(rn) {
+		m.index[rn.ID] = filepath.Join(m.Root, filepath.FromSlash(m.Cache.Notes[rn.ID].Path))
+	}
+	if _, ok := m.index[rn.ID]; !ok {
+		over, err := m.TakeOver(ctx, rn)
+		if err != nil {
+			return err
+		}
+		if over.Same {
+			m.index[rn.ID] = dest
+		}
+		if over.Old != "" {
+			delete(m.index, over.Old)
+		}
+		if over.Copy != "" {
+			st.Conflicts = append(st.Conflicts, Conflict{Path: m.rel(dest), Copy: over.Copy})
+		}
+	}
 	localPath, exists := m.index[rn.ID]
 	var local *domain.Note
 	if exists && !m.inside(localPath) {
@@ -226,7 +275,8 @@ func (m *Mirror) ApplyNote(ctx context.Context, rn account.RemoteNote, st *Mirro
 			return m.fileError(localPath)
 		}
 	}
-	if exists && !m.IsClean(rn.ID, local) {
+	// (nothing is sent from a read-only book: there a clean file takes the text)
+	if exists && (!m.IsClean(rn.ID, local) || !m.NoPush && m.Unsent(rn.ID, local)) {
 		snap, err := m.fetch(ctx, rn.ID)
 		if err != nil {
 			return err
@@ -273,7 +323,7 @@ func (m *Mirror) ApplyNote(ctx context.Context, rn account.RemoteNote, st *Mirro
 		// Another file, or this note with a header lumi cannot read, sits at
 		// the path: never clobber (checked again before writing).
 		if _, err := os.Lstat(dest); err == nil || !m.inside(dest) {
-			return m.TakenError(dest)
+			return m.TakenBy(rn, dest)
 		}
 		// The same note under another name, its header with a slip: a second
 		// file would have its id.
@@ -333,14 +383,47 @@ func (m *Mirror) ApplyNote(ctx context.Context, rn account.RemoteNote, st *Mirro
 				if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 					return err
 				}
-				if err := os.Rename(localPath, dest); err != nil {
+				done := func(time.Time, error) {}
+				if m.Moving != nil {
+					done = m.Moving(m.rel(localPath), m.rel(dest), rn.ID)
+				}
+				err := os.Rename(localPath, dest)
+				at := m.now()
+				if done(at, err); err != nil {
 					return err
 				}
 				st.Moved++
+				m.index[rn.ID] = dest
+				m.follow(rn.ID, dest) // also when the text cannot be written below
+				// a canvas never has an id in it
+				if n, _ := filesystem.ReadNote(dest); n == nil || !filesystem.HasHeaderID(n) {
+					if m.Cache.Moved == nil {
+						m.Cache.Moved = map[string]MovedFile{}
+					}
+					m.Cache.Moved[m.rel(localPath)] = MovedFile{ID: rn.ID, At: at}
+				}
 			}
 		}
 		if !m.inside(dest) {
 			return m.fileError(dest)
+		}
+		// An open editor follows the file as soon as it is moved, and may have
+		// saved there by now.
+		if n, _ := filesystem.ReadNote(dest); n != nil && !sameBody(n.Content, local.Content) {
+			if m.NoPush {
+				st.Dirty = append(st.Dirty, m.rel(dest))
+			}
+			return nil // the next push merges it from the base it still has
+		}
+		if m.newerHere(rn.ID, snap) && !sameBody(text, local.Content) {
+			// a restored server: what is here is newer, and maybe nowhere else
+			mine := *local
+			mine.Path = dest
+			cp, err := m.writeConflictCopyAs(&mine, " (conflito offline)")
+			if err != nil {
+				return err
+			}
+			st.Conflicts = append(st.Conflicts, Conflict{Path: m.rel(dest), Copy: m.rel(cp), Lineage: true})
 		}
 		switch {
 		case fmKnown:
@@ -355,7 +438,7 @@ func (m *Mirror) ApplyNote(ctx context.Context, rn account.RemoteNote, st *Mirro
 			// Frontmatter unknown (older server, /content failed): keep
 			// the local head byte for byte. Re-marshalling it from
 			// domain.Note would drop every key lumi does not model.
-			if err := filesystem.WriteBody(dest, text, false, time.Time{}); err != nil {
+			if err := filesystem.WriteText(dest, text); err != nil {
 				return err
 			}
 		default:
@@ -413,12 +496,12 @@ type ContentAPI interface {
 // with its id; row is the title and dates only the note list has. ok is
 // false when it is unknown (no ContentAPI, or err: the request failed) or
 // the server file has none: the caller then keeps the local head.
-func (m *Mirror) serverFrontmatter(ctx context.Context, rn account.RemoteNote) (fm, row []byte, ok bool, err error) {
-	api, ok := m.API.(ContentAPI)
+func (s *Syncer) serverFrontmatter(ctx context.Context, rn account.RemoteNote) (fm, row []byte, ok bool, err error) {
+	api, ok := s.API.(ContentAPI)
 	if !ok {
 		return nil, nil, false, nil
 	}
-	c, err := api.GetNoteContent(ctx, m.VaultID, rn.ID)
+	c, err := api.GetNoteContent(ctx, s.VaultID, rn.ID)
 	if ae := (*account.APIError)(nil); errors.As(err, &ae) && ae.Status == 404 {
 		return nil, nil, false, nil // a server without the route: the text just came
 	}
@@ -463,6 +546,10 @@ func (m *Mirror) ApplyDelete(id string, st *MirrorStats) error {
 		delete(m.index, id)
 		return nil
 	}
+	if m.holdBack(id) {
+		return nil
+	}
+	delete(m.Cache.Stuck, id)
 	p, ok := m.index[id]
 	if !ok {
 		return m.Forget(id)
@@ -491,13 +578,24 @@ func (m *Mirror) ApplyDelete(id string, st *MirrorStats) error {
 // why (the tombstones are gone: 410). What this client cannot tell from a
 // hidden note (SPEC-ENTERPRISE §8.8) stops syncing instead of becoming a
 // local note, which would go back to the server as a new one: a file with
-// edits, or one that cannot be read. A clean file goes, as with a tombstone.
+// edits, or one that cannot be read. A clean file goes, as with a tombstone, but
+// the mark stays: an editor may still have the note open and write it again.
 func (m *Mirror) ApplyGone(id string, st *MirrorStats) error {
 	m.buildIndex()
+	if m.Cache.Unproven[id] {
+		p := m.index[id]
+		delete(m.index, id)
+		return m.setAside(id, p, st)
+	}
 	p, ok := m.index[id]
 	if ok {
-		if n, _ := filesystem.ReadNote(p); n != nil && m.IsClean(id, n) && m.inside(p) {
-			return m.ApplyDelete(id, st)
+		if n, _ := filesystem.ReadNote(p); n != nil && m.IsClean(id, n) && m.inside(p) && !m.unsettled(id) {
+			if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
+				return err
+			}
+			delete(m.index, id)
+			st.Deleted++
+			return m.stopWithoutFile(id)
 		}
 	}
 	delete(m.index, id)
@@ -520,13 +618,7 @@ func (s *Syncer) stopHidden(id, p string, st *MirrorStats) error {
 			}
 			// maybe moved, and its header does not say this id: its text must
 			// not come back as a new note
-			if err := s.StopSyncing(id, UnsyncedHidden); err != nil {
-				return err
-			}
-			u := s.Cache.Unsynced[id]
-			u.Path = ""
-			s.Cache.Unsynced[id] = u
-			return nil
+			return s.stopWithoutFile(id)
 		}
 	}
 	if err := s.StopSyncing(id, UnsyncedHidden); err != nil {
@@ -536,7 +628,7 @@ func (s *Syncer) stopHidden(id, p string, st *MirrorStats) error {
 	if p != "" {
 		u.Path = s.rel(p)
 		s.Cache.Unsynced[id] = u
-		s.markHash(id)
+		s.markHash(id, s.bookTexts())
 	}
 	if rel, err := safeRel(u.Path); err == nil && s.Root != "" {
 		if _, err := os.Lstat(filepath.Join(s.Root, rel)); err == nil {
@@ -544,6 +636,16 @@ func (s *Syncer) stopHidden(id, p string, st *MirrorStats) error {
 		}
 	}
 	return nil
+}
+
+// stopWithoutFile is StopSyncing for a hidden note whose file is not there: its
+// id and its text are remembered, and its path is free for another note.
+func (s *Syncer) stopWithoutFile(id string) error {
+	err := s.StopSyncing(id, UnsyncedHidden)
+	u := s.Cache.Unsynced[id]
+	u.Path = "" // also when its base could not be deleted
+	s.Cache.Unsynced[id] = u
+	return err
 }
 
 func relOrSelf(root, p string) string {

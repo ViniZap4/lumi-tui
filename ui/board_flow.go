@@ -298,7 +298,10 @@ func (m Model) flowMove(p *notePane, b *kanban.Board, l *boardFlowLayout, key st
 		case o.Warn != nil && *o.Warn:
 			note = i18n.T(i18n.QvOutOfFlowMoved, from, o.To)
 		}
-		cmds = append(cmds, m.flowMoveTo(p, b, ci, to, key))
+		cmd, ok := m.flowMoveTo(p, b, ci, to, key)
+		if cmds = append(cmds, cmd); !ok {
+			break
+		}
 		if note != "" {
 			cmds = append(cmds, m.showToast(note, ToastInfo, 3e9))
 		}
@@ -323,7 +326,7 @@ func laneIndex(b *kanban.Board, title string) int {
 // flowMoveTo moves card ci of the focused lane into lane to (one
 // card.move edit): the top of a lower stacked stage (J), the bottom of
 // an upper one (K), else the same position as today's lane moves.
-func (m *Model) flowMoveTo(p *notePane, b *kanban.Board, ci, to int, key string) tea.Cmd {
+func (m *Model) flowMoveTo(p *notePane, b *kanban.Board, ci, to int, key string) (cmd tea.Cmd, ok bool) {
 	ti := min(ci, len(b.Columns[to].Cards))
 	switch key {
 	case "J":
@@ -331,9 +334,11 @@ func (m *Model) flowMoveTo(p *notePane, b *kanban.Board, ci, to int, key string)
 	case "K":
 		ti = len(b.Columns[to].Cards)
 	}
-	cmd := m.applyBoard(p, b.Move(p.bcol, ci, to, ti))
+	if cmd = m.applyBoard(p, b.Move(p.bcol, ci, to, ti)); !p.buf.stored() {
+		return cmd, false // the board does not have it: the notice says so
+	}
 	p.bcol, p.bfilter, p.bcard = to, "", ti
-	return cmd
+	return cmd, true
 }
 
 // flowPicker is the flow-aware "mover para" (§4.3) limited to targets
@@ -382,9 +387,14 @@ func (m Model) flowPicker(p *notePane, b *kanban.Board, l *boardFlowLayout, targ
 			if l.policy == ops.FlowBlock {
 				return m, m.showToast(i18n.T(i18n.QvBlocked, from, it.value), ToastError, 3e9)
 			}
-			return m, tea.Batch(m.flowMoveTo(f, b, card, to, ""), m.showToast(i18n.T(i18n.QvOutOfFlowMoved, from, it.value), ToastInfo, 3e9))
+			cmd, ok := m.flowMoveTo(f, b, card, to, "")
+			if ok {
+				cmd = tea.Batch(cmd, m.showToast(i18n.T(i18n.QvOutOfFlowMoved, from, it.value), ToastInfo, 3e9))
+			}
+			return m, cmd
 		}
-		return m, m.flowMoveTo(f, b, card, to, "")
+		cmd, _ := m.flowMoveTo(f, b, card, to, "")
+		return m, cmd
 	}
 	m.openPopup(pop)
 	return m, nil
@@ -405,7 +415,10 @@ func (m Model) flowConfirmKey(p *notePane, key string) (tea.Model, tea.Cmd) {
 	}
 	p.bcol = c.lane
 	from, to := b.Columns[c.lane].Title, b.Columns[c.to].Title
-	cmd := m.flowMoveTo(p, b, c.card, c.to, "")
+	cmd, ok := m.flowMoveTo(p, b, c.card, c.to, "")
+	if !ok {
+		return m, cmd
+	}
 	return m, tea.Batch(cmd, m.showToast(i18n.T(i18n.QvOutOfFlowMoved, from, to), ToastInfo, 3e9))
 }
 
@@ -469,7 +482,11 @@ func (m Model) cardTaskOp(p *notePane, b *kanban.Board, n int, args map[string]a
 		return m, nil
 	}
 	p.buf.eng.SetText(next)
-	cmds := []tea.Cmd{m.saveBuffer(p.buf)}
+	save, ok := m.saveDone(p.buf, "")
+	if !ok {
+		return m, save
+	}
+	cmds := []tea.Cmd{save}
 	var r map[string]any
 	if rb, err := json.Marshal(res.Result); err == nil {
 		_ = json.Unmarshal(rb, &r)
@@ -902,8 +919,8 @@ func (m Model) boardRecurrence(p *notePane) (Model, tea.Cmd) {
 			return m, nil
 		}
 		p.buf.eng.SetText(next)
-		m.statusMsg = i18n.T(i18n.QvRecurSet)
-		return m, m.saveBuffer(p.buf)
+		cmd, _ := m.saveDone(p.buf, i18n.T(i18n.QvRecurSet))
+		return m, cmd
 	})
 	return m, nil
 }
@@ -1016,11 +1033,16 @@ func (m Model) boardSharedKey(p *notePane, b *kanban.Board, key string) (tea.Mod
 		}
 	case "u", "ctrl+r":
 		p.takeCount()
+		if key == "u" {
+			if cmd, ok := m.undoHalf(p.buf); ok {
+				return m, cmd, true
+			}
+		}
 		before := p.buf.eng.Gen()
 		p.buf.eng.Feed(key)
 		if p.buf.eng.Gen() != before {
-			m.statusMsg = i18n.T(map[string]i18n.Key{"u": i18n.BoardUndone, "ctrl+r": i18n.BoardRedone}[key])
-			return m, m.saveBuffer(p.buf), true
+			cmd, _ := m.saveDone(p.buf, i18n.T(map[string]i18n.Key{"u": i18n.BoardUndone, "ctrl+r": i18n.BoardRedone}[key]))
+			return m, cmd, true
 		}
 		m.statusMsg = i18n.T(map[string]i18n.Key{"u": i18n.BoardNothingUndo, "ctrl+r": i18n.BoardNothingRedo}[key])
 		return m, nil, true

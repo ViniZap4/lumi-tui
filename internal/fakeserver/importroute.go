@@ -48,16 +48,23 @@ func (s *Server) importRoute(w http.ResponseWriter, r *http.Request) {
 		if id == "" {
 			id = strings.NewReplacer("/", "-", ".md", "", " ", "-").Replace(strings.ToLower(e.Path))
 		}
+		if s.Retired[id] {
+			results = append(results, map[string]any{"key": e.Key, "path": e.Path, "status": "invalid", "error": "id_retired"})
+			continue
+		}
 		if other := s.TakenIDs[id]; other != "" {
 			id = other
 		}
-		path, status := e.Path, "created"
+		path, status, ext := e.Path, "created", ".md"
+		if strings.HasSuffix(e.Path, ".canvas") {
+			ext = ".canvas"
+		}
 		if cur, ok := s.notes[id]; ok {
 			if strings.TrimSpace(cur.Text) == strings.TrimSpace(body) {
 				status = "exists"
 			} else {
 				id += "-importado"
-				path = strings.TrimSuffix(e.Path, ".md") + " (importado).md"
+				path = strings.TrimSuffix(e.Path, ext) + " (importado)" + ext
 			}
 		}
 		res := map[string]any{"key": e.Key, "note_id": id, "path": path, "status": status}

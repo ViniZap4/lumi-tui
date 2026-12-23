@@ -101,13 +101,33 @@ func (m Model) projectNotes(proj string) (ops.MultiIn, error) {
 // projectOpSeed varies the planners' ^id seed per call.
 var projectOpSeed = func() string { return fmt.Sprintf("tui-%d", time.Now().UnixNano()) }
 
+// opWrite puts a planned text in a note that exists (tests make it fail).
+var opWrite = atomicWrite
+
+// plannedWrite is one step of an op, ready to be written.
+type plannedWrite struct {
+	abs, note, next string
+	create          bool
+}
+
 // runProjectOp plans op over the project folder and writes its steps in
-// order (inserts before deletes); it returns the op's result.
+// order (inserts before deletes); it returns the op's result. Every text is
+// computed and every path checked before the first write.
 func (m *Model) runProjectOp(proj, op string, args map[string]any) (map[string]any, error) {
-	// the open buffers hold what the user sees: save them first
+	// the open buffers hold what the user sees: save them first. A note that
+	// does not have it afterwards is not the one the op was asked for.
+	unsaved := map[string]error{}
 	for _, b := range m.ws.bufs {
-		if b.dirty() {
-			m.saveBuffer(b)
+		if !b.dirty() {
+			continue
+		}
+		b.copied = ""
+		m.saveBuffer(b)
+		switch {
+		case b.copied != "":
+			unsaved[b.path] = errors.New(i18n.T(i18n.CoreConflictCopy, filepath.Base(b.copied)))
+		case b.dirty():
+			unsaved[b.path] = errors.New(i18n.T(i18n.CoreSaveErr, b.saveErr))
 		}
 	}
 	in, err := m.projectNotes(proj)
@@ -129,64 +149,126 @@ func (m *Model) runProjectOp(proj, op string, args map[string]any) (map[string]a
 	}
 	out, oerr := ops.RunMulti(op, in, raw, ctx)
 	if oerr != nil {
+		for _, err := range unsaved { // it may be why: what the user saw is not there
+			return nil, err
+		}
 		return nil, fmt.Errorf("%s", oerr.Message)
 	}
+	var writes []plannedWrite
 	for _, s := range out.Steps {
-		// reading the project takes a while: nothing is written over a note
-		// that changed meanwhile
+		abs, cur := m.absOf(s.Note), ""
+		if !filepath.IsLocal(filepath.FromSlash(s.Note)) || !pathIsInsideVault(m.rootDir, abs) {
+			return nil, fmt.Errorf(i18n.T(i18n.ProjPathOutside), s.Note)
+		}
+		if err := unsaved[abs]; err != nil {
+			return nil, err
+		}
 		if s.Create {
-			continue
-		}
-		if b, err := os.ReadFile(m.absOf(s.Note)); err != nil || string(b) != in.Notes[s.Note].Text {
-			return nil, errors.New(i18n.T(i18n.ProjNoteChanged, path.Base(s.Note)))
-		}
-	}
-	for _, s := range out.Steps {
-		cur := ""
-		if !s.Create {
+			if _, err := os.Lstat(abs); err == nil {
+				return nil, &fs.PathError{Op: "create", Path: s.Note, Err: fs.ErrExist}
+			} else if !errors.Is(err, fs.ErrNotExist) {
+				return nil, err
+			}
+		} else {
+			// reading the project takes a while: nothing is written over a note
+			// that changed meanwhile
 			cur = in.Notes[s.Note].Text
+			if b, err := os.ReadFile(abs); err != nil || string(b) != cur {
+				return nil, errors.New(i18n.T(i18n.ProjNoteChanged, path.Base(s.Note)))
+			}
 		}
 		next, aerr := ops.ApplyWire(cur, s.Edits)
 		if aerr != nil {
 			return nil, aerr
 		}
-		abs := m.absOf(s.Note)
-		if !filepath.IsLocal(filepath.FromSlash(s.Note)) {
-			return nil, fmt.Errorf(i18n.T(i18n.ProjPathOutside), s.Note)
+		writes = append(writes, plannedWrite{abs, s.Note, next, s.Create})
+	}
+	var rec []fileChange
+	if m.opRec == nil { // nobody keeps a history: an op that stops midway needs one
+		m.opRec = &rec
+		defer func() { m.opRec = nil }()
+	}
+	var names []string
+	defer func() {
+		if len(names) > 0 { // also when a later one failed
+			m.localEdit()
 		}
-		if s.Create {
-			// a new folder (sprints/, milestones/…) first: the guard
-			// resolves the parent's symlinks
-			if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
-				return nil, err
+	}()
+	for _, w := range writes {
+		if err := m.writePlanned(w); err != nil {
+			if len(names) > 0 {
+				err = &halfDone{err, strings.Join(names, ", "), rec}
 			}
-		}
-		if !pathIsInsideVault(m.rootDir, abs) {
-			return nil, fmt.Errorf(i18n.T(i18n.ProjPathOutside), s.Note)
-		}
-		m.recordChange(abs, next)
-		if s.Create {
-			f, err := os.OpenFile(abs, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
-			if err != nil {
-				return nil, err
-			}
-			_, werr := f.WriteString(next)
-			if cerr := f.Close(); werr == nil {
-				werr = cerr
-			}
-			if werr != nil {
-				return nil, werr
-			}
-		} else if err := os.WriteFile(abs, []byte(next), 0o644); err != nil {
 			return nil, err
 		}
-		m.reloadBuffer(abs)
+		names = append(names, path.Base(w.note))
+		m.reloadBuffer(w.abs)
 	}
-	m.localEdit()
 	res := map[string]any{}
 	b, _ := json.Marshal(out.Result)
 	_ = json.Unmarshal(b, &res)
 	return res, nil
+}
+
+// halfDone is an op that stopped after it wrote some of its notes.
+type halfDone struct {
+	err   error
+	names string
+	step  []fileChange // to undo it; empty when the caller records (opRec)
+}
+
+func (e *halfDone) Error() string { return i18n.T(i18n.ProjHalfDone, e.err.Error(), e.names) }
+func (e *halfDone) Unwrap() error { return e.err }
+
+// halfOp is what `u` on a board takes back after such an op, while the board is
+// as the op left it.
+type halfOp struct {
+	step []fileChange
+	buf  *noteBuffer
+	gen  int
+}
+
+func (m *Model) keepHalf(b *noteBuffer, err error) {
+	if h := (*halfDone)(nil); errors.As(err, &h) && len(h.step) > 0 {
+		m.half = &halfOp{h.step, b, b.eng.Gen()}
+	}
+}
+
+// undoHalf is `u` right after an op that stopped midway; ok false: there is none.
+func (m *Model) undoHalf(b *noteBuffer) (cmd tea.Cmd, ok bool) {
+	h := m.half
+	if h == nil || h.buf != b || h.gen != b.eng.Gen() {
+		return nil, false
+	}
+	if err := m.applyStep(h.step, false); err != nil {
+		h.gen = b.eng.Gen() // it can be tried again
+		return m.showToast(err.Error(), ToastError, 4*time.Second), true
+	}
+	m.half, m.statusMsg = nil, i18n.T(i18n.BoardUndone)
+	return nil, true
+}
+
+// writePlanned writes one step and notes it for undo.
+func (m *Model) writePlanned(w plannedWrite) (err error) {
+	defer m.recordWrite(w.abs, w.next)(&err)
+	if !w.create {
+		return opWrite(w.abs, []byte(w.next))
+	}
+	if err := os.MkdirAll(filepath.Dir(w.abs), 0o755); err != nil {
+		return err
+	}
+	if !pathIsInsideVault(m.rootDir, w.abs) { // a folder became a link meanwhile
+		return fmt.Errorf(i18n.T(i18n.ProjPathOutside), w.note)
+	}
+	f, err := os.OpenFile(w.abs, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		return err
+	}
+	_, err = f.WriteString(w.next)
+	if err = errors.Join(err, f.Close()); err != nil {
+		os.Remove(w.abs) // half a note, made just now
+	}
+	return err
 }
 
 func (m Model) linkStyle() string {
@@ -233,6 +315,7 @@ func (m Model) projectAddCard(p *notePane, proj, rel string, b *kanban.Board, c,
 	res, err := m.runProjectOp(proj, "issue.create", map[string]any{
 		"project": proj, "title": title, "board": rel, "lane": b.Columns[c].Title, "index": at})
 	if err != nil {
+		m.keepHalf(p.buf, err)
 		return m, m.showToast(i18n.T(i18n.ProjNewIssueErr, err.Error()), ToastError, 4*time.Second)
 	}
 	p.bfilter = ""
@@ -251,6 +334,7 @@ func (m Model) projectMoveCard(p *notePane, proj, rel string, b *kanban.Board, c
 	res, err := m.runProjectOp(proj, "issue.move", map[string]any{
 		"card": addr, "from": rel, "to_lane": map[string]any{"title": b.Columns[tc].Title, "i": tc}, "to_index": ti})
 	if err != nil {
+		m.keepHalf(p.buf, err)
 		return m, m.showToast(i18n.T(i18n.ProjMoveErr, err.Error()), ToastError, 4*time.Second), true
 	}
 	p.bfilter = ""

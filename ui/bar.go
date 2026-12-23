@@ -29,6 +29,7 @@ import (
 	"github.com/vinizap/lumi/tui-client/domain"
 	"github.com/vinizap/lumi/tui-client/filesystem"
 	"github.com/vinizap/lumi/tui-client/i18n"
+	"github.com/vinizap/lumi/tui-client/internal/termsafe"
 	"github.com/vinizap/lumi/tui-client/recents"
 	"github.com/vinizap/lumi/tui-client/theme"
 	"github.com/vinizap/lumi/tui-client/vim"
@@ -578,7 +579,7 @@ func (m Model) hitRows(p barParse) []paletteEntry {
 	}
 	out := make([]paletteEntry, 0, len(m.bar.hits))
 	for _, h := range m.bar.hits {
-		out = append(out, paletteEntry{kind: palHit, label: h.title, detail: h.rel, id: h.path, line: h.line, text: h.text, ranges: h.ranges})
+		out = append(out, paletteEntry{kind: palHit, label: termsafe.Name(h.title), detail: termsafe.Name(h.rel), id: h.path, line: h.line, text: h.text, ranges: h.ranges})
 	}
 	return out
 }
@@ -1129,7 +1130,7 @@ func (m *Model) revealFileLine(path string, line int) {
 	off := strings.Count(head, "\n")
 	if head == "" {
 		s := string(data)
-		off = strings.Count(s[:len(s)-len(strings.TrimLeft(s, " \t\r\n"))], "\n")
+		off = strings.Count(s[:len(s)-len(strings.TrimLeft(s, "\r\n"))], "\n")
 	}
 	bl := line - 1 - off
 	if bl < 0 {

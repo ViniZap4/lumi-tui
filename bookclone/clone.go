@@ -72,6 +72,7 @@ type Stage string
 const (
 	StageListVaults Stage = "list vaults"
 	StageNotFound   Stage = "not found"
+	StageKept       Stage = "kept" // another program looks after the folder, or the book
 	StageMkdir      Stage = "create"
 	StageListNotes  Stage = "list notes"
 	StageDownload   Stage = "download"
@@ -85,7 +86,7 @@ type Error struct {
 }
 
 func (e *Error) Error() string {
-	if e.Stage == StageDownload || e.Err == nil {
+	if e.Stage == StageDownload || e.Stage == StageKept || e.Err == nil {
 		if e.Err == nil {
 			return string(e.Stage)
 		}
@@ -130,6 +131,13 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 	}
 	res.Vault = *vault
 
+	reg := &books.Registry{Others: others()}
+	if b := reg.OtherByVaultID(vault.ID); b != nil {
+		return res, &Error{StageKept, &books.KeptError{Path: b.AbsPath(), Keeper: b.Keeper}}
+	}
+	if err := reg.KeptBy(opts.Path); err != nil {
+		return res, &Error{StageKept, err}
+	}
 	if _, err := os.Stat(opts.Path); os.IsNotExist(err) {
 		res.CreatedRoot = true
 	}
@@ -225,6 +233,14 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 	return res, nil
 }
 
+// others are the rows of books.yaml that other programs look after.
+func others() []books.Book {
+	if st, err := books.Open(); err == nil {
+		return st.Registry.Others
+	}
+	return nil
+}
+
 // DownloadNote writes one note at root/<note.Path>. An existing file is
 // left alone unless force (wrote=false). Traversal paths are rejected, and
 // one that leaves root through a link is filesystem.ErrOutside.
@@ -314,7 +330,8 @@ func SyncerFor(api feed.NoteAPI, server, vaultID, root string, reg *books.Regist
 	}
 	cache := feed.LoadCache(dir, bookID, strings.ToLower(vaultID), bookServer)
 	s := &feed.Syncer{API: api, VaultID: vaultID, Root: root, Cache: cache, Bases: feed.BasesFor(dir, bookID)}
-	return s, func() error { return cache.Save(dir, bookID) }
+	s.SaveCache = func() error { return cache.Save(dir, bookID) }
+	return s, s.SaveCache
 }
 
 // bookKey is the per-book cache key of a vault folder: the book bound to
@@ -361,7 +378,7 @@ func RegisterBook(reg *books.Registry, server, username, vaultID, name, abs stri
 		return true
 	}
 	id := strings.ToLower(vaultID)
-	if reg.Get(id) != nil {
+	if reg.HasID(id) {
 		id = NewID()
 	}
 	_, err := reg.Add(books.Book{ID: id, Name: name, Kind: books.KindBound, ServerURL: server,

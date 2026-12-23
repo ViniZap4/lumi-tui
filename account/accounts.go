@@ -24,7 +24,6 @@
 package account
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"github.com/vinizap/lumi/tui-client/i18n"
@@ -57,6 +56,9 @@ type Account struct {
 	// (obtained from the app, or the app obtained its own from it), so
 	// "sign out on this Mac" ends both. This TUI's own state (tokens.yaml).
 	LinkedApp bool
+	// Extra is the YAML of the keys of the accounts.yaml row this lumi does
+	// not know.
+	Extra string
 }
 
 // IsExpired returns true when the account's `expires_at` is in the past.
@@ -76,9 +78,12 @@ type File struct {
 	// ReadOnly is set when accounts.yaml is newer than this build; Save
 	// refuses to write.
 	ReadOnly bool
+	// NoTokens: there was no tokens.yaml. Nobody signed out by that: it was lost, or
+	// nobody ever signed in here (the last sign-out leaves a file).
+	NoTokens bool
 	// Dropped lists TUI tokens discarded on load because the account was
-	// removed or signed out on this Mac by another client. Revoke them
-	// best effort with RevokeDropped.
+	// removed or signed out on this Mac by another client. Load ends them on
+	// their servers.
 	Dropped []Account
 
 	path   string
@@ -135,7 +140,23 @@ func Load() (*File, error) {
 	if err != nil {
 		return nil, err
 	}
-	return LoadFrom(path)
+	return load(path)
+}
+
+// load is LoadFrom for the files in use: the sessions it drops, which no later
+// Load knows of, are ended on their servers in the background. A program about
+// to exit waits for that with WaitEnded.
+func load(path string) (*File, error) {
+	f, err := LoadFrom(path)
+	if err == nil && len(f.Dropped) > 0 {
+		dropped := f.Dropped
+		done := ending.begin()
+		go func() {
+			defer done()
+			endSessions(dropped)
+		}()
+	}
+	return f, err
 }
 
 // CanSave says why a new session could not be saved, nil when it could. It is
@@ -149,26 +170,14 @@ func CanSave() error {
 }
 
 func canSaveTo(path string) error {
-	f, err := LoadFrom(path)
+	f, err := load(path)
 	if err != nil {
 		return err
 	}
-	go f.EndDropped()
 	if f.ReadOnly {
 		return ErrRegistryTooNew
 	}
 	return nil
-}
-
-// EndDropped ends, best effort, the sessions this Load dropped from
-// tokens.yaml: no later Load knows of them.
-func (f *File) EndDropped() {
-	if len(f.Dropped) == 0 {
-		return
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	RevokeDropped(ctx, f.Dropped)
 }
 
 // EndUnsaved ends, best effort, a new session that could not be saved: nobody
@@ -179,9 +188,7 @@ func EndUnsaved(a Account) {
 	if err != nil || tokenKept(path, a.Token) {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	RevokeDropped(ctx, []Account{a})
+	endSessions([]Account{a})
 }
 
 // tokenKept says whether the tokens.yaml beside the registry at path has the
@@ -218,6 +225,7 @@ func LoadFrom(path string) (*File, error) {
 		if lerr != nil {
 			return lerr
 		}
+		f.NoTokens = tf.missing
 		if f.ReadOnly {
 			return nil
 		}
@@ -363,7 +371,7 @@ func migrateLegacy(path string) error {
 			}
 		}
 		if added {
-			return writeFileAtomic(path, EncodeRegistry(disk))
+			return writeRegistry(path, disk)
 		}
 		return nil
 	})
@@ -371,6 +379,24 @@ func migrateLegacy(path string) error {
 		return err
 	}
 	return os.Remove(legacy)
+}
+
+// writeRegistry writes accs with the keys of the file that lumi does not know,
+// and nothing when that is what it has. The caller holds the lock.
+func writeRegistry(path string, accs []Account) error {
+	cur, err := os.ReadFile(path)
+	if err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("read %s: %w", path, err)
+	}
+	rest, rerr := registryRest(cur)
+	if rerr != nil {
+		return fmt.Errorf("parse %s: %w", path, rerr)
+	}
+	out := encodeRegistry(accs, rest)
+	if err == nil && string(cur) == string(out) {
+		return os.Chmod(path, 0600)
+	}
+	return writeFileAtomic(path, out)
 }
 
 // importTokens adds the tokens carried by legacy rows to the tokens.yaml of
@@ -470,12 +496,7 @@ func (f *File) SaveTo(path string) error {
 		if err := tf.checkRows(v, disk); err != nil {
 			return err
 		}
-		merged := mergeRegistry(f.base, f.Accounts, disk)
-		out := EncodeRegistry(merged)
-		if cur, err := os.ReadFile(path); err == nil && string(cur) == string(out) {
-			return os.Chmod(path, 0600)
-		}
-		return writeFileAtomic(path, out)
+		return writeRegistry(path, mergeRegistry(f.base, f.Accounts, disk))
 	})
 	if err != nil {
 		return err
@@ -488,7 +509,6 @@ func (f *File) SaveTo(path string) error {
 		}
 		changed := false
 		mine := map[string]bool{}
-		now := time.Now().UTC()
 		for i := range f.Accounts {
 			a := &f.Accounts[i]
 			k := accountKey(a.Server, a.Username)
@@ -504,7 +524,7 @@ func (f *File) SaveTo(path string) error {
 				continue
 			}
 			if a.SignedInAt.IsZero() || (inBase && b.Token != a.Token && b.SignedInAt.Equal(a.SignedInAt)) {
-				a.SignedInAt = now
+				a.SignedInAt = signInAt(a.SignedOutAt)
 			}
 			tf.set(TokenEntry{Server: a.Server, Username: a.Username, Token: a.Token,
 				ExpiresAt: a.ExpiresAt, SignedInAt: a.SignedInAt, Linked: a.LinkedApp})
@@ -630,6 +650,13 @@ func mergeRegistry(base map[string]Account, mine, disk []Account) []Account {
 	return res
 }
 
+// signInAt is the time to note for a sign-in that happens now, to an account
+// whose last sign-out is out: always after it. A sign-out noted by a clock that
+// was ahead would end the new session at the next Load.
+func signInAt(out time.Time) time.Time {
+	return laterOf(time.Now().UTC(), utcSeconds(out).Add(time.Second))
+}
+
 func laterOf(a, b time.Time) time.Time {
 	if b.After(a) {
 		return b
@@ -655,16 +682,17 @@ func (f *File) Upsert(a Account) bool {
 			a.WebOrigin = existing.WebOrigin
 		}
 		if a.Token != "" && a.Token != existing.Token {
-			a.SignedInAt = time.Now().UTC()
+			a.SignedInAt = signInAt(a.SignedOutAt)
 		}
 		if a.Token != "" && a.Token == existing.Token {
 			a.LinkedApp = a.LinkedApp || existing.LinkedApp
 		}
+		a.Extra = existing.Extra
 		*existing = a
 		return true
 	}
 	if a.Token != "" && a.SignedInAt.IsZero() {
-		a.SignedInAt = time.Now().UTC()
+		a.SignedInAt = signInAt(a.SignedOutAt)
 	}
 	f.Accounts = append(f.Accounts, a)
 	sortRegistry(f.Accounts)
@@ -685,14 +713,16 @@ func (f *File) Remove(server, username string) bool {
 }
 
 // SignOutMac records "sign out on this Mac" for the account: the TUI's
-// token goes, and signed_out_at tells Lumi.app to drop its own.
+// token goes, and signed_out_at tells Lumi.app to drop its own. The time is
+// after the last sign-out and not before the session's own sign-in, whatever
+// the clocks said then: else the sign-out would count for nobody.
 func (f *File) SignOutMac(server, username string, at time.Time) bool {
 	a := f.Find(server, username)
 	if a == nil {
 		return false
 	}
 	a.Token = ""
-	a.SignedOutAt = laterOf(a.SignedOutAt, utcSeconds(at))
+	a.SignedOutAt = laterOf(laterOf(utcSeconds(at), utcSeconds(a.SignedOutAt).Add(time.Second)), utcSeconds(a.SignedInAt))
 	return true
 }
 
@@ -750,21 +780,5 @@ func (f *File) Resolve(server, username string) (*Account, error) {
 		return matches[0], nil
 	default:
 		return nil, ErrAmbiguousAccount
-	}
-}
-
-// RevokeDropped logs out (best effort) tokens Load discarded because
-// another client removed the account or signed it out on this Mac.
-func RevokeDropped(ctx context.Context, dropped []Account) {
-	for _, a := range dropped {
-		if a.Token == "" {
-			continue
-		}
-		c, err := NewClient(a.Server)
-		if err != nil {
-			continue
-		}
-		c.SetToken(a.Token)
-		_ = c.Logout(ctx)
 	}
 }

@@ -20,19 +20,20 @@ const (
 	LinkErrInterrupted    Key = "cli.link.err_interrupted"
 	LinkErrBook           Key = "cli.link.err_book"
 
-	LinkDiscTitle     Key = "cli.link.disc_title"
-	LinkDiscDest      Key = "cli.link.disc_dest"
-	LinkDiscMembers   Key = "cli.link.disc_members"
-	LinkDiscCounts    Key = "cli.link.disc_counts"
-	LinkDiscSkipped   Key = "cli.link.disc_skipped"
-	LinkDiscCopies    Key = "cli.link.disc_copies"
-	LinkDiscLargest   Key = "cli.link.disc_largest"
-	LinkDiscSends     Key = "cli.link.disc_sends"
-	LinkDiscNotSent   Key = "cli.link.disc_not_sent"
-	LinkDiscSensitive Key = "cli.link.disc_sensitive"
-	LinkDiscRetention Key = "cli.link.disc_retention"
-	LinkDiscAccepted  Key = "cli.link.disc_accepted"
-	LinkDiscGrown     Key = "cli.link.disc_grown"
+	LinkDiscTitle      Key = "cli.link.disc_title"
+	LinkDiscDest       Key = "cli.link.disc_dest"
+	LinkDiscMembers    Key = "cli.link.disc_members"
+	LinkDiscCounts     Key = "cli.link.disc_counts"
+	LinkDiscSkipped    Key = "cli.link.disc_skipped"
+	LinkDiscCopies     Key = "cli.link.disc_copies"
+	LinkDiscCopiesSent Key = "cli.link.disc_copies_sent"
+	LinkDiscLargest    Key = "cli.link.disc_largest"
+	LinkDiscSends      Key = "cli.link.disc_sends"
+	LinkDiscNotSent    Key = "cli.link.disc_not_sent"
+	LinkDiscSensitive  Key = "cli.link.disc_sensitive"
+	LinkDiscRetention  Key = "cli.link.disc_retention"
+	LinkDiscAccepted   Key = "cli.link.disc_accepted"
+	LinkDiscGrown      Key = "cli.link.disc_grown"
 
 	LinkAskSend      Key = "cli.link.ask_send"
 	LinkAskExclude   Key = "cli.link.ask_exclude"
@@ -95,19 +96,20 @@ func init() {
 		LinkErrInterrupted:    {"envio interrompido: %v\nO job foi guardado em %s; continue com --resume.\n", "upload interrupted: %v\nThe job was kept at %s; continue with --resume.\n"},
 		LinkErrBook:           {"erro ao registrar o livro: %v\n", "could not register the book: %v\n"},
 
-		LinkDiscTitle:     {"Enviar este livro para o servidor\n", "Upload this book to the server\n"},
-		LinkDiscDest:      {"  Destino: %s (%s), conta %s\n  Todos com acesso, agora e depois, poderão ler estas notas.\n", "  Destination: %s (%s), account %s\n  Everyone with access, now and later, will be able to read these notes.\n"},
-		LinkDiscMembers:   {"  Membros atuais: %s\n", "  Current members: %s\n"},
-		LinkDiscCounts:    {"  Conteúdo: %d nota(s), %d canvas, %d anexo(s); %d byte(s) no total\n", "  Contents: %d note(s), %d canvas(es), %d attachment(s); %d byte(s) in total\n"},
-		LinkDiscSkipped:   {"  Não serão enviados (limite ou formato): %d arquivo(s)\n", "  Will not be sent (limit or format): %d file(s)\n"},
-		LinkDiscCopies:    {"  Ficam só neste aparelho: %d cópia(s) de conflito (*.conflict-*)\n", "  Stay on this device only: %d conflict copy(ies) (*.conflict-*)\n"},
-		LinkDiscLargest:   {"  Maiores arquivos:\n", "  Largest files:\n"},
-		LinkDiscSends:     {"  Sai do aparelho: o conteúdo dos arquivos, o frontmatter (inclusive dados pessoais nele), os caminhos e as datas.\n", "  Leaves the device: file contents, frontmatter (including any personal data in it), paths and timestamps.\n"},
-		LinkDiscNotSent:   {"  Não sai: o resto do disco, tokens, ajustes, .obsidian e arquivos ocultos.\n", "  Does not leave: the rest of the disk, tokens, settings, .obsidian and hidden files.\n"},
-		LinkDiscSensitive: {"  Atenção: %d arquivo(s) com nome ou frontmatter que lembra senha/token/CPF:\n", "  Heads-up: %d file(s) whose name or frontmatter looks like password/token/CPF:\n"},
-		LinkDiscRetention: {"  Retenção e apagamento: %s\n", "  Retention and erasure: %s\n"},
-		LinkDiscAccepted:  {"  (aviso já aceito para este livro e servidor em %s)\n", "  (notice already accepted for this book and server on %s)\n"},
-		LinkDiscGrown:     {"  O livro cresceu desde o último aviso aceito; confirme de novo.\n", "  The book grew since the last accepted notice; please confirm again.\n"},
+		LinkDiscTitle:      {"Enviar este livro para o servidor\n", "Upload this book to the server\n"},
+		LinkDiscDest:       {"  Destino: %s (%s), conta %s\n  Todos com acesso, agora e depois, poderão ler estas notas.\n", "  Destination: %s (%s), account %s\n  Everyone with access, now and later, will be able to read these notes.\n"},
+		LinkDiscMembers:    {"  Membros atuais: %s\n", "  Current members: %s\n"},
+		LinkDiscCounts:     {"  Conteúdo: %d nota(s), %d canvas, %d anexo(s); %d byte(s) no total\n", "  Contents: %d note(s), %d canvas(es), %d attachment(s); %d byte(s) in total\n"},
+		LinkDiscSkipped:    {"  Não serão enviados (limite ou formato): %d arquivo(s)\n", "  Will not be sent (limit or format): %d file(s)\n"},
+		LinkDiscCopies:     {"  Ficam só neste aparelho: %d cópia(s) de conflito (*.conflict-*)\n", "  Stay on this device only: %d conflict copy(ies) (*.conflict-*)\n"},
+		LinkDiscCopiesSent: {"  Já enviadas por uma versão anterior do lumi: %d cópia(s) de conflito\n", "  Already sent by an earlier version of lumi: %d conflict copy(ies)\n"},
+		LinkDiscLargest:    {"  Maiores arquivos:\n", "  Largest files:\n"},
+		LinkDiscSends:      {"  Sai do aparelho: o conteúdo dos arquivos, o frontmatter (inclusive dados pessoais nele), os caminhos e as datas.\n", "  Leaves the device: file contents, frontmatter (including any personal data in it), paths and timestamps.\n"},
+		LinkDiscNotSent:    {"  Não sai: o resto do disco, tokens, ajustes, .obsidian e arquivos ocultos.\n", "  Does not leave: the rest of the disk, tokens, settings, .obsidian and hidden files.\n"},
+		LinkDiscSensitive:  {"  Atenção: %d arquivo(s) com nome ou frontmatter que lembra senha/token/CPF:\n", "  Heads-up: %d file(s) whose name or frontmatter looks like password/token/CPF:\n"},
+		LinkDiscRetention:  {"  Retenção e apagamento: %s\n", "  Retention and erasure: %s\n"},
+		LinkDiscAccepted:   {"  (aviso já aceito para este livro e servidor em %s)\n", "  (notice already accepted for this book and server on %s)\n"},
+		LinkDiscGrown:      {"  O livro cresceu desde o último aviso aceito; confirme de novo.\n", "  The book grew since the last accepted notice; please confirm again.\n"},
 
 		LinkAskSend:      {"Enviar? [s/N] ", "Upload? [y/N] "},
 		LinkAskExclude:   {"Excluir esses arquivos do envio? [s/N] ", "Leave those files out of the upload? [y/N] "},

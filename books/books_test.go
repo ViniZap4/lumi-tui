@@ -367,3 +367,167 @@ func TestPlacementAndDisclosureRoundTrip(t *testing.T) {
 		t.Fatalf("absent fields were written:\n%s", out)
 	}
 }
+
+// lumi always writes the list of books: a file without it is blank or was cut
+// short. It is kept, by every way of writing.
+func TestADamagedFileIsKept(t *testing.T) {
+	book := Book{ID: "b1", Name: "One", Kind: KindLocal}
+	for name, text := range map[string]string{
+		"empty":        "",
+		"blank":        " \n\n",
+		"comments":     Header + "\n",
+		"null":         "null\n",
+		"cut short":    Header + "\nversion: 1\n",
+		"a null list":  Header + "\nversion: 1\nactive: null\nbooks:\n",
+		"cut to a key": "version: 1\nactive: x\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, "books.yaml")
+			if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			vaults := filepath.Join(dir, "vaults.yaml")
+			rows, err := os.ReadFile("testdata/vaults.yaml")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(vaults, rows, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			st, err := LoadOrMigrate(path, vaults)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !st.Registry.ReadOnly || !st.Registry.Damaged || len(st.Registry.Problems) == 0 || st.Migrated {
+				t.Fatalf("loaded %+v", st.Registry)
+			}
+			st.Registry.Books = append(st.Registry.Books, book)
+			if err := st.Save(); err != ErrDamaged {
+				t.Fatalf("Store.Save = %v", err)
+			}
+			if err := st.Registry.Save(path); err != ErrDamaged {
+				t.Fatalf("Registry.Save = %v", err)
+			}
+			called := false
+			if _, err := Update(path, func(*Registry) error { called = true; return nil }); err != ErrDamaged || called {
+				t.Fatalf("Update = %v, called %v", err, called)
+			}
+			if got, _ := os.ReadFile(path); string(got) != text {
+				t.Fatalf("now %q", got)
+			}
+		})
+	}
+}
+
+// The file went blank after it was read: what is in memory does not replace it.
+func TestAFileThatWentBlankIsKept(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "books.yaml")
+	first := &Registry{Books: []Book{{ID: "b1", Name: "One", Kind: KindLocal}}}
+	if err := first.Save(path); err != nil {
+		t.Fatal(err)
+	}
+	st, err := LoadOrMigrate(path, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	st.Registry.Books[0].Name = "Two"
+	if err := st.Save(); err != ErrDamaged {
+		t.Fatalf("Save = %v", err)
+	}
+	if got, _ := os.ReadFile(path); len(got) != 0 {
+		t.Fatalf("now %q", got)
+	}
+}
+
+const booksFromANewerLumi = Header + `
+version: 1
+active: "b1"
+books:
+  - id: "b1"
+    name: "One"
+    kind: bound
+    server_url: "https://s.example"
+    account: "ana"
+    vault_id: "v1"
+    path: null
+    sort: 10
+    added_at: null
+    last_opened_at: null
+    disclosure:
+      server: "https://s.example"
+      at: null
+      files: 2
+      bytes: 3
+      scope: all
+    colour: "teal"
+    view:
+      kind: grid
+      wide: true
+  - id: "b2"
+    name: "Two"
+    kind: local
+    server_url: null
+    account: null
+    vault_id: null
+    path: null
+    sort: 20
+    added_at: null
+    last_opened_at: null
+    colour: "pink"
+groups:
+  - Work
+  - Home
+`
+
+// What a newer lumi wrote in the file, in a row or in a disclosure stays when
+// this one writes, whatever it changes.
+func TestKeysOfANewerLumiAreKept(t *testing.T) {
+	r, err := Parse([]byte(booksFromANewerLumi))
+	if err != nil || r.ReadOnly {
+		t.Fatalf("%v %v", err, r.Problems)
+	}
+	if got := string(r.Marshal()); got != booksFromANewerLumi {
+		t.Fatalf("not the same bytes:\n%s", got)
+	}
+
+	path := filepath.Join(t.TempDir(), "books.yaml")
+	if err := os.WriteFile(path, []byte(booksFromANewerLumi), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	st, err := LoadOrMigrate(path, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// the newer lumi changes its keys while this one is open
+	now := strings.Replace(strings.Replace(booksFromANewerLumi, "teal", "gold", 1), "scope: all", "scope: some", 1)
+	if err := os.WriteFile(path, []byte(now), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	st.Registry.Get("b1").Name = "First"
+	st.Registry.Remove("b2")
+	if err := st.Save(); err != nil {
+		t.Fatal(err)
+	}
+	from := strings.Index(now, "  - id: \"b2\"")
+	to := strings.Index(now, "groups:")
+	want := strings.Replace(now[:from]+now[to:], `"One"`, `"First"`, 1)
+	if got, _ := os.ReadFile(path); string(got) != want {
+		t.Fatalf("got\n%s\nwant\n%s", got, want)
+	}
+}
+
+// Without a book left, the keys of the file stay.
+func TestKeysOfTheFileAreKeptWithoutBooks(t *testing.T) {
+	text := Header + "\nversion: 1\nactive: null\nbooks: []\ngroups: {a: 1}\n"
+	r, err := Parse([]byte(text))
+	if err != nil || r.ReadOnly {
+		t.Fatal(err)
+	}
+	if got := string(r.Marshal()); got != text {
+		t.Fatalf("got\n%s", got)
+	}
+}

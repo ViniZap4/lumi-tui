@@ -8,10 +8,12 @@ import (
 	"github.com/vinizap/lumi/tui-client/notestate"
 	"io"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/vinizap/lumi/tui-client/account"
 	"github.com/vinizap/lumi/tui-client/books"
+	"github.com/vinizap/lumi/tui-client/feed"
 	"github.com/vinizap/lumi/tui-client/recents"
 )
 
@@ -262,5 +264,33 @@ func runAccountsSignOut(args []string, remove bool, stdout, stderr io.Writer) in
 	default:
 		fmt.Fprintf(stdout, i18n.T(i18n.CliAcctSignedOutTerminal), who, stays)
 	}
+	kept := forgetBases(a)
+	if n := kept.Unsent; n > 0 {
+		fmt.Fprintln(stdout, i18n.N(i18n.AcctUnsentStays, n))
+	}
+	if n := kept.Unknown; n > 0 {
+		fmt.Fprintln(stdout, i18n.N(i18n.AcctNotChecked, n))
+	}
 	return 0
+}
+
+// forgetBases drops the texts kept for the merges of a's books, and says how many
+// notes keep theirs.
+func forgetBases(a account.Account) (kept feed.Kept) {
+	st, err := openBooks()
+	if err != nil {
+		return kept
+	}
+	dir, err := feed.CacheDir()
+	if err != nil {
+		return kept
+	}
+	for _, b := range st.Registry.Books {
+		if b.IsBound() && account.SameServer(b.ServerURL, a.Server) && strings.EqualFold(b.Account, a.Username) {
+			k := feed.ForgetBases(dir, b)
+			kept.Unsent += k.Unsent
+			kept.Unknown += k.Unknown
+		}
+	}
+	return kept
 }

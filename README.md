@@ -58,7 +58,12 @@ Built with [Go](https://golang.org) and [Bubbletea](https://github.com/charmbrac
   local book's `.lumi/book.yaml` opens from "Livros e contas"
 - Offline-safe sync: 3-way `/diff` pushes guarded by the note's `crdt_epoch`
   (a recreated note never absorbs an old offline edit; it is kept as
-  "(conflito offline)")
+  "(conflito offline)"). When an account loses access to a note, close it in
+  other editors too: lumi knows what they write back by the `id` in the header
+  or by a text it has seen, so without an `id` a changed text can go to the
+  server as a new note. A file that reads "no access" is never sent: paste your
+  edits into the original note, or duplicate the note (a copy is sent once its
+  text differs)
 - Two first-class editors: the built-in vim editor (modes with cursor
   shapes, motions, operators, counts, text objects, registers incl. the
   system clipboard / OSC 52, `.`, undo/redo, visual `v V ⌃v`, search, `:s`

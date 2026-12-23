@@ -92,6 +92,16 @@ func renderBody(c *proseCache, body, notePath string, width int, renderImages bo
 // renderBodyT is renderBody with note transclusions (tr; nil: none,
 // a `![[nota]]` line stays a caption).
 func renderBodyT(c *proseCache, body, notePath string, width int, renderImages bool, tr *transcluder) []string {
+	lines := renderBodyTasks(c, body, notePath, width, renderImages, tr)
+	for i, l := range lines {
+		lines[i] = strings.ReplaceAll(l, taskSeq, "")
+	}
+	return lines
+}
+
+// renderBodyTasks is renderBodyT with taskSeq before the box of every task of
+// body, and of no other note's.
+func renderBodyTasks(c *proseCache, body, notePath string, width int, renderImages bool, tr *transcluder) []string {
 	var trans [][]string
 	if tr != nil {
 		body, trans = tr.placeholders(c, body, notePath, width)
@@ -101,7 +111,7 @@ func renderBodyT(c *proseCache, body, notePath string, width int, renderImages b
 		root = tr.m.rootDir
 	}
 	md, blocks := mediaPlaceholders(body, root, notePath, renderImages)
-	lines := strings.Split(strings.TrimRight(c.renderL(md, width, newLinkIconer(root, notePath)), "\n"), "\n")
+	lines := strings.Split(strings.TrimRight(c.renderTasks(md, width, newLinkIconer(root, notePath)), "\n"), "\n")
 	if len(blocks) > 0 {
 		lines = expandImages(c.palette(), lines, blocks, width)
 	}
@@ -126,7 +136,8 @@ func (m Model) buildDoc(p *notePane, old *readerDoc, width int, images bool) *re
 	if strings.Contains(body, "![[") {
 		tr = m.newTranscluder(p.buf.path, body, images)
 	}
-	lines := renderBodyT(m.prose, body, p.buf.path, width, images, tr)
+	lines := renderBodyTasks(m.prose, body, p.buf.path, width, images, tr)
+	tasks := mapTasks(lines, p.buf.eng.Text(), hidden)
 	d := &readerDoc{key: key, width: width, lines: lines, plain: make([][]rune, len(lines)),
 		imgs: images && strings.Contains(body, "!["), imgGen: gen}
 	if tr != nil {
@@ -134,13 +145,15 @@ func (m Model) buildDoc(p *notePane, old *readerDoc, width int, images bool) *re
 	}
 	texts := make([]string, len(lines))
 	for i, l := range lines {
+		l = strings.ReplaceAll(l, taskSeq, "")
+		lines[i] = l
 		// a code block's box pads its lines: the padding is not text
 		texts[i] = strings.TrimRight(stripAnsi(l), " ")
 		d.plain[i] = []rune(texts[i])
 	}
 	d.links = findLinks(body)
 	d.pos = linkPositions(d.plain, d.links)
-	d.tasks = mapTasks(d.plain, p.buf.eng.Text(), hidden)
+	d.tasks = tasks
 	d.mermaid = mermaidBlocks(d.plain)
 	text := strings.Join(texts, "\n")
 	if old != nil {
@@ -191,36 +204,47 @@ func linkPositions(plain [][]rune, links []noteLink) []linkPos {
 	return pos
 }
 
-// sourceTasks lists the source lines holding a task (fenced code and
-// the hidden lines skipped).
+// sourceTasks lists the source line of every task that is drawn, in that order
+// (the hidden lines are not); -1 for one no op can change.
 func sourceTasks(body string, hidden []bool) []int {
-	var out []int
-	inFence := false
+	var shown []string
+	var at []int
 	for i, l := range strings.Split(body, "\n") {
-		t := strings.TrimSpace(l)
-		if strings.HasPrefix(t, "```") || strings.HasPrefix(t, "~~~") {
-			inFence = !inFence
-			continue
+		if i >= len(hidden) || !hidden[i] {
+			shown, at = append(shown, l), append(at, i)
 		}
-		if !inFence && reTask.MatchString(l) && (i >= len(hidden) || !hidden[i]) {
-			out = append(out, i)
+	}
+	_, _, _, tasks := cutProse(strings.Join(shown, "\n"))
+	var out []int
+	for _, k := range tasks {
+		if k.line >= 0 {
+			k.line = at[k.line]
 		}
+		out = append(out, k.line)
 	}
 	return out
 }
 
-// mapTasks pairs the rendered task lines (☐ / ☑ markers) with the
-// source tasks in order (hidden: the source lines not rendered).
-func mapTasks(plain [][]rune, body string, hidden []bool) []int {
+// mapTasks pairs the rows with a task box (lines have taskSeq) with the source
+// tasks in order (hidden: the source lines not rendered). When there are more of
+// one than of the other nobody knows which is which, and no row is a task: a
+// toggle must never change another line.
+func mapTasks(lines []string, body string, hidden []bool) []int {
 	src := sourceTasks(body, hidden)
-	out := make([]int, len(plain))
+	out := make([]int, len(lines))
 	k := 0
-	for i, l := range plain {
+	for i, l := range lines {
 		out[i] = -1
-		t := strings.TrimLeft(string(l), " │▌┃>")
-		if isTaskGlyphLine(t) && k < len(src) {
-			out[i] = src[k]
+		if strings.Contains(l, taskSeq) {
+			if k < len(src) {
+				out[i] = src[k]
+			}
 			k++
+		}
+	}
+	if k != len(src) {
+		for i := range out {
+			out[i] = -1
 		}
 	}
 	return out
@@ -617,12 +641,11 @@ func (m *Model) toggleTask(b *noteBuffer, l int) (tea.Cmd, bool) {
 	cur := b.eng.Cursor()
 	b.eng.SetText(next)
 	b.eng.SetCursor(cur)
-	cmd := m.saveBuffer(b)
+	say := i18n.CoreTaskReopened
 	if done {
-		m.statusMsg = i18n.T(i18n.CoreTaskDone)
-	} else {
-		m.statusMsg = i18n.T(i18n.CoreTaskReopened)
+		say = i18n.CoreTaskDone
 	}
+	cmd, _ := m.saveDone(b, i18n.T(say))
 	return cmd, true
 }
 

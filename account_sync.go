@@ -22,10 +22,10 @@ import (
 // accountSync keeps the interactive TUI in step with Lumi.app on the same
 // machine (SPEC-LIVROS §8): it notices accounts.yaml / tokens.yaml
 // changes within a second, answers the app's device-link requests with
-// this TUI's sessions, asks the app for a link for accounts the TUI has
-// no session for, and revokes tokens dropped because the app removed the
-// account or signed it out on this Mac. The same one-second loop watches
-// the themes folder (SPEC-THEMES §8.3).
+// this TUI's sessions, has the person answer those of lumi desktop, asks the app for a link for accounts the TUI has
+// no session for (account.Load ends the ones the app removed or signed out
+// on this Mac). The same one-second loop watches the themes folder
+// (SPEC-THEMES §8.3).
 type accountSync struct {
 	ch    *account.LinkChannel
 	mgr   *feed.Manager
@@ -36,6 +36,8 @@ type accountSync struct {
 	stamp string
 	needs []account.Account
 	ready bool
+	// asking is the request the person was asked about, by the program in send.
+	asking string
 }
 
 func startAccountSync(ctx context.Context, mgr *feed.Manager, initial []account.Account) *accountSync {
@@ -67,6 +69,7 @@ func (s *accountSync) setSend(f func(tea.Msg)) {
 	}
 	s.mu.Lock()
 	s.send = f
+	s.asking = "" // the new program has not asked
 	s.mu.Unlock()
 }
 
@@ -134,7 +137,8 @@ func (s *accountSync) tick(ctx context.Context) {
 	}
 	dir := filepath.Dir(reg)
 	stamp := fileStamp(reg, filepath.Join(dir, "tokens.yaml"))
-	pending := len(s.ch.Pending()) > 0
+	auto, ask := s.linkRequests()
+	pending := auto || ask != nil
 	if stamp != s.stamp || pending || !s.ready || ui.AccountsFault() != nil {
 		f, err := account.Load()
 		if ui.SetAccountsFault(err) {
@@ -144,14 +148,10 @@ func (s *accountSync) tick(ctx context.Context) {
 			return
 		}
 		s.ready = true
-		if len(f.Dropped) > 0 {
-			go func(d []account.Account) {
-				cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-				defer cancel()
-				account.RevokeDropped(cctx, d)
-			}(f.Dropped)
+		if ask != nil {
+			s.askPerson(ctx, f, *ask)
 		}
-		if pending {
+		if auto {
 			if n := account.ServeLinkRequests(ctx, s.ch, f, nil); n > 0 {
 				s.notify(ui.AccountsChangedMsg{Toast: i18n.T(i18n.CliToastAppSignedIn)})
 			}
@@ -182,6 +182,71 @@ func (s *accountSync) tick(ctx context.Context) {
 	}
 }
 
+// linkRequests looks at the open requests: whether some are answered without
+// the person, and the next one to ask about, nil while a question is open.
+func (s *accountSync) linkRequests() (auto bool, ask *account.LinkRequest) {
+	s.mu.Lock()
+	asking, up := s.asking, s.send != nil
+	s.mu.Unlock()
+	open := false
+	for _, r := range s.ch.Pending() {
+		switch {
+		case !r.Asks():
+			auto = true
+		case r.ID == asking:
+			open = true
+		case ask == nil:
+			ask = &r
+		}
+	}
+	if open || !up {
+		return auto, nil
+	}
+	if asking != "" { // answered, or withdrawn by the program that asked
+		s.mu.Lock()
+		if s.asking == asking {
+			s.asking = ""
+		}
+		s.mu.Unlock()
+		s.notify(ui.LinkAskMsg{ID: asking})
+	}
+	return auto, ask
+}
+
+// askPerson shows the question about r. Without a session there is nothing to
+// give, and nothing to ask.
+func (s *accountSync) askPerson(ctx context.Context, f *account.File, r account.LinkRequest) {
+	a := f.Find(r.Server, r.Username)
+	if a == nil || a.Token == "" {
+		_ = account.AnswerLinkRequest(ctx, s.ch, f, r, true, nil)
+		return
+	}
+	s.mu.Lock()
+	send := s.send
+	if send != nil {
+		s.asking = r.ID
+	}
+	s.mu.Unlock()
+	if send == nil {
+		return
+	}
+	send(ui.LinkAskMsg{ID: r.ID, Name: r.Name(), User: a.Username, Host: books.Host(a.Server), Answer: func(allow bool) (err error) {
+		var f *account.File
+		if allow {
+			f, err = account.Load()
+		}
+		if err == nil {
+			err = account.AnswerLinkRequest(ctx, s.ch, f, r, allow, nil)
+		}
+		if err != nil { // asked again if the request is still open
+			s.mu.Lock()
+			s.asking = ""
+			s.mu.Unlock()
+		}
+		return err
+	}})
+}
+
 // reconcile tells the feed manager about accounts added, removed or
 // re-tokened by another process. An account that signed out leaves nothing here
 // (LGPD), but only when the registry says so: its row has a new signed_out_at,
@@ -203,6 +268,7 @@ func (s *accountSync) reconcile(f *account.File) {
 		}
 		if ok && a.Token == "" && a.SignedOutAt.After(had.SignedOutAt) && !had.SignedInAt.Truncate(time.Second).After(a.SignedOutAt) {
 			_ = notestate.WipeAccount(a.Server, a.Username)
+			s.forgetBases(a)
 		}
 	}
 	for k, had := range s.known {
@@ -220,10 +286,18 @@ func (s *accountSync) reconcile(f *account.File) {
 		}
 		if f.Version >= account.RegistryVersion && !f.ReadOnly {
 			_ = notestate.WipeAccount(had.Server, had.Username)
+			s.forgetBases(had)
 		}
 		changed = true
 	}
 	if changed {
 		s.notify(ui.AccountsChangedMsg{})
+	}
+}
+
+// forgetBases drops the texts kept for the merges of a's books, but the unsent ones.
+func (s *accountSync) forgetBases(a account.Account) {
+	if s.mgr != nil {
+		s.mgr.ForgetBases(a.Server, a.Username)
 	}
 }

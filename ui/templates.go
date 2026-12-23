@@ -226,15 +226,31 @@ func (m Model) templateAskAgain(cmd tea.Cmd) (Model, tea.Cmd) {
 // the caret, else appended; the body changes as one undo step and the
 // caret lands on {{cursor}} (else the end of the inserted text).
 func (m Model) templateInsert(buf *noteBuffer, tpl string, at vim.Pos, atCaret bool) (Model, tea.Cmd) {
+	read := time.Now()
 	head, disk, err := filesystem.ReadRaw(buf.path)
 	if err != nil && !os.IsNotExist(err) {
 		return m, m.showToast(i18n.T(i18n.TplInsertErr, err.Error()), ToastError, 4*time.Second)
 	}
+	var notice tea.Cmd
+	if err != nil {
+		switch where := m.movedTo(buf); {
+		case where.back:
+			return m.templateInsert(buf, tpl, at, atCaret)
+		case where.to != "":
+			save := m.saveMoved(buf, where.to)
+			return m.templateAskAgain(save) // the place was in the text before
+		case where.several:
+			notice = m.showToast(i18n.T(i18n.CoreNoteSeveral, m.relOf(buf.path)), ToastInfo, 6*time.Second)
+		}
+		head = buf.head // the file is gone: it comes back with its header
+	}
 	if head != "" && !strings.HasSuffix(head, "\n") {
 		head += "\n"
 	}
+	if err == nil && m.otherNote(buf, head) {
+		return m.templateAskAgain(m.takeOther(buf, head, disk, read))
+	}
 	body := buf.eng.Text()
-	var notice tea.Cmd
 	if err == nil && disk != buf.savedBody {
 		// the file changed since it was loaded: its new text stays too
 		var merged bool
@@ -248,7 +264,7 @@ func (m Model) templateInsert(buf *noteBuffer, tpl string, at vim.Pos, atCaret b
 			return m.templateAskAgain(tea.Batch(notice, save))
 		}
 	}
-	text := head + strings.TrimRight(body, "\n") + "\n"
+	text := head + body + "\n"
 	ctx := ops.Ctx{Kind: "markdown", Frontmatter: ops.FrontmatterInline, Today: opsToday(), Path: m.relOf(buf.path)}
 	m.bookCtx(&ctx)
 	ctx.Template = m.readTemplate(tpl, ctx)
@@ -265,17 +281,21 @@ func (m Model) templateInsert(buf *noteBuffer, tpl string, at vim.Pos, atCaret b
 	if aerr != nil {
 		return m, m.showToast(i18n.T(i18n.TplInsertErr, aerr.Error()), ToastError, 4*time.Second)
 	}
-	if err := atomicWrite(buf.path, []byte(next)); err != nil {
+	nh, nb := filesystem.SplitNote(next)
+	if err := filesystem.WriteHead(buf.path, nh, nb); err != nil {
 		return m, m.showToast(i18n.T(i18n.TplInsertErr, err.Error()), ToastError, 4*time.Second)
 	}
+	buf.read = time.Now()
 	h2, b2, _ := filesystem.ReadRaw(buf.path)
 	if strings.Contains(next, b2) {
 		buf.eng.SetText(b2) // one undo step
 	} else {
-		m.takeText(buf, b2) // somebody wrote right after
+		m.tellUndo(buf, m.replaceText(buf, b2)) // somebody wrote right after
 	}
+	was := buf.savedBody
 	buf.savedBody, buf.savedGen = b2, buf.eng.Gen()
-	buf.meta = bufferMeta(h2, b2)
+	buf.head, buf.meta = h2, bufferMeta(h2, b2)
+	m.tellMarks(buf, was, b2, err != nil)
 	if n, err := filesystem.ReadNote(buf.path); err == nil {
 		buf.note = n
 	}
@@ -487,8 +507,8 @@ func (m Model) editorStatusPick() (Model, tea.Cmd) {
 		at := buf.eng.Cursor()
 		buf.eng.SetText(next)
 		buf.eng.SetCursor(at)
-		m.statusMsg = i18n.T(i18n.TplStatusSet, statusSet.Of(sym).Name)
-		return m, m.saveBuffer(buf)
+		cmd, _ := m.saveDone(buf, i18n.T(i18n.TplStatusSet, statusSet.Of(sym).Name))
+		return m, cmd
 	}))
 	return m, nil
 }
@@ -568,6 +588,6 @@ func (m Model) editorTaskCancel() (Model, tea.Cmd) {
 	at := buf.eng.Cursor()
 	buf.eng.SetText(next)
 	buf.eng.SetCursor(at)
-	m.statusMsg = i18n.T(i18n.TplStatusSet, statusSet.Of(to).Name)
-	return m, m.saveBuffer(buf)
+	cmd, _ := m.saveDone(buf, i18n.T(i18n.TplStatusSet, statusSet.Of(to).Name))
+	return m, cmd
 }

@@ -8,6 +8,7 @@ import (
 
 	"github.com/ViniZap4/lumi-spec/go/ops"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/vinizap/lumi/tui-client/feed"
 	"github.com/vinizap/lumi/tui-client/filesystem"
 	"github.com/vinizap/lumi/tui-client/i18n"
 	"github.com/vinizap/lumi/tui-client/kanban"
@@ -59,8 +60,11 @@ func (m *Model) takeHeader(b *noteBuffer, head, body string) tea.Cmd {
 		return m.showToast(i18n.T(i18n.CoreSaveErr, err.Error()), ToastError, 4*time.Second)
 	}
 	m.replaceText(b, body)
-	b.saveErr, b.savedBody, b.savedGen = "", strings.TrimSpace(body), b.eng.Gen()
-	b.meta = bufferMeta(head, body)
+	was := b.savedBody
+	b.saveErr, b.savedBody, b.savedGen = "", filesystem.AsRead(body), b.eng.Gen()
+	b.head, b.meta = head, bufferMeta(head, body)
+	// by its text, whatever id was typed: the marks do not know that one
+	m.tellWrote(feed.Wrote{Path: m.relOf(b.path), Was: was, Now: b.savedBody})
 	b.isBoard = kanban.IsBoard(head) || kanban.HasSettingsBlock(body)
 	if n, err := filesystem.ReadNote(b.path); err == nil {
 		b.note = n
@@ -93,6 +97,9 @@ func (m Model) typingHeader(b *noteBuffer) bool {
 		return false
 	}
 	has, _, err := filesystem.ReadRaw(b.path)
+	if os.IsNotExist(err) {
+		has = b.head // what the save writes
+	}
 	return has == "" && (err == nil || os.IsNotExist(err))
 }
 

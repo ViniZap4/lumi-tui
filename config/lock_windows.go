@@ -2,5 +2,9 @@
 
 package config
 
-// lockFile is a no-op on Windows: the write is still atomic (rename).
-func lockFile(string) (func(), error) { return func() {}, nil }
+import "github.com/vinizap/lumi/tui-client/internal/filelock"
+
+// lockFile takes the lock on path (settings.yaml.lock). Windows has no flock.
+func lockFile(path string) (func(), error) {
+	return filelock.Exclusive(path, filelock.Timeout, filelock.Timeout)
+}

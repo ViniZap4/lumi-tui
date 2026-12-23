@@ -11,6 +11,7 @@ import (
 	"golang.org/x/term"
 
 	"github.com/vinizap/lumi/tui-client/filesystem"
+	"github.com/vinizap/lumi/tui-client/internal/termsafe"
 )
 
 // Piped output: `lumi` whose stdout is not a terminal (`lumi | grep x`,
@@ -54,7 +55,7 @@ func runPiped(rootDir, note string, stdout, stderr io.Writer) int {
 		if n, _ := filesystem.ReadNote(p); n != nil && n.Title != "" {
 			title = n.Title
 		}
-		_, werr := fmt.Fprintf(stdout, "%s\t%s\n", filepath.ToSlash(rel), oneLine(title))
+		_, werr := fmt.Fprintf(stdout, "%s\t%s\n", termsafe.Name(filepath.ToSlash(rel)), termsafe.Name(oneLine(title)))
 		return werr
 	})
 	if err != nil {

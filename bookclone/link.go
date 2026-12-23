@@ -30,6 +30,9 @@ func LinkFolder(update func(fn func(reg *books.Registry) bool) error, b books.Bo
 			inner = fmt.Errorf(i18n.T(i18n.CliLinkAlready), other.Name)
 			return false
 		}
+		if inner = reg.KeptBy(abs); inner != nil {
+			return false
+		}
 		cur.Path = books.EncodeHome(abs)
 		return true
 	})
